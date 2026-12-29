@@ -13,6 +13,6 @@ fn a_widening_product_in_a_loop_at_o1_is_the_call() {
     let ir = include_str!("data/shellsort_o1.ll");
     let lines = llrm_z80::compile::lines(ir, "bench_shellsort", 0, &Request::new(Level::O1))
         .unwrap_or_else(|why| panic!("{why}"));
-    let (bytes, _) = price_emitted(&lines, true);
+    let (bytes, _) = price_emitted(&lines);
     assert!(bytes <= 450, "bench_shellsort is {bytes} B at -O1; with the products inline it is 523 B");
 }

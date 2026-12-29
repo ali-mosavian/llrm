@@ -151,6 +151,42 @@ define i32 @f(i16 %arg) {
     assert!(cost(sexts[1]).is_some_and(|one| one > 0), "a sext of an argument is a movsx: {:?}", cost(sexts[1]));
 }
 
+/// A `sitofp` of a loaded `i16` needs no `movsx`, so the pin's
+/// `print<cost-model>` has it one below that of an argument. We priced both
+/// alike: two such lanes looked 2 dearer than they are, and -Os made a vector
+/// that is bigger than its scalars.
+#[test]
+fn a_scalar_sitofp_of_a_load_saves_the_extension() {
+    use llrm_mir::tti::{CastKind, CostKind, Ty};
+    let module = parsed(
+        "@g = internal global i16 1, align 2
+define float @f(i16 %arg) {
+  %l = load volatile i16, ptr @g, align 2
+  %fromload = sitofp i16 %l to float
+  %fromarg = sitofp i16 %arg to float
+  %s = fadd float %fromload, %fromarg
+  ret float %s
+}
+",
+    );
+    let function = module.functions().find(|(_, _, f)| !f.is_declaration()).map(|(_, _, f)| f).unwrap();
+    let casts: Vec<_> = function
+        .walk()
+        .map(|(_, inst)| inst)
+        .filter(|&inst| matches!(
+            function.instruction(inst).opcode,
+            llrm_mir::opcode::Opcode::Cast(_)
+        ))
+        .collect();
+    let tti = llrm_x86::tti::X86::of_cpu("x86-64").unwrap();
+    for (kind, expected) in [(CostKind::RecipThroughput, [3, 4]), (CostKind::CodeSize, [1, 2])] {
+        let costs = casts
+            .iter()
+            .map(|&inst| super::scalar_cast_cost(&tti, function, inst, CastKind::SIToFP, Ty::Float, Ty::Int(16), kind));
+        assert_eq!(costs.collect::<Vec<_>>(), expected.map(Some), "{kind:?}: a load, an argument");
+    }
+}
+
 /// Odd lanes add the two products the other way round. Both are `fmul`, so the
 /// shallow score tied and kept the written order: two gathers of alternating
 /// loads, and the loop-free tree stayed scalar. Only the loads below tell the
@@ -175,6 +211,7 @@ fn sharing_a_gather_renumbers_a_shuffled_gathers_source() {
         lanes: lanes.map(|id| Operand::Value(ValueId(id))).to_vec(),
         insts: Vec::new(),
         operands: Vec::new(),
+        user: None,
         lane_ty: int,
         reuse: Vec::new(),
         blocks: Vec::new(),
@@ -206,6 +243,7 @@ fn a_shuffle_of_a_trimmed_entry_is_a_plain_gather() {
         lanes: vec![Operand::Value(ValueId(1)), Operand::Value(ValueId(2))],
         insts: Vec::new(),
         operands: Vec::new(),
+        user: None,
         lane_ty: int,
         reuse: Vec::new(),
         blocks: Vec::new(),
@@ -216,6 +254,40 @@ fn a_shuffle_of_a_trimmed_entry_is_a_plain_gather() {
     let mut entries = vec![entry(super::Kind::Gather, None), entry(super::Kind::Gather, Some(0))];
     super::compact(&mut entries, &[true, true], &[0, 1]);
     assert_eq!(entries[1].source, None);
+}
+
+/// A load read by a product and by the sum over it: trimming the product took
+/// the load too, and the sum then read the entry that got its number.
+#[test]
+fn an_entry_a_kept_one_reads_outlives_the_one_it_was_made_for() {
+    use llrm_mir::module::{Operand, ValueId};
+
+    let int = llrm_mir::context::Context::default().types.int(64);
+    let entry = |kind, id: u32, operands: &[usize], user| super::Entry {
+        kind,
+        lanes: vec![Operand::Value(ValueId(id)), Operand::Value(ValueId(id + 1))],
+        insts: Vec::new(),
+        operands: operands.to_vec(),
+        user,
+        lane_ty: int,
+        reuse: Vec::new(),
+        blocks: Vec::new(),
+        insert: None,
+        source: None,
+        copyable: Vec::new(),
+    };
+    let binary = super::Kind::Binary;
+    let entries = [
+        entry(super::Kind::Store, 0, &[1], None),
+        entry(binary(llrm_mir::opcode::BinaryOp::Add), 2, &[2, 3], Some(0)),
+        entry(binary(llrm_mir::opcode::BinaryOp::Mul), 4, &[3, 4], Some(1)),
+        entry(super::Kind::Load, 6, &[], Some(2)),
+        entry(super::Kind::Gather, 8, &[], Some(2)),
+    ];
+    assert_eq!(super::subtrees(&entries)[2], [3, 4]);
+    let deleted = [false, false, false, true, true];
+    let gather_of = [None, None, Some(3), None, None];
+    assert_eq!(super::still_read(&entries, &deleted, &gather_of), [3]);
 }
 
 /// Every block of a function rebuilt the whole function's instruction

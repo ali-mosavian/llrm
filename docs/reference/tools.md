@@ -113,6 +113,7 @@ name them in an environment variable, listed in the tool's header.
 | `e2e/e2e.py` | BC compiles, `llrm-omf` recompiles, LINK links, DOSBox runs both, output compared, for one BC configuration |
 | `e2e/matrix.py`, `e2e/configs.py` | `e2e` over every BC configuration, in parallel, as one table; the switch sets |
 | `e2e/fuzzgen.py`, `e2e/fuzzcheck.py` | Random BASIC programs with a reference evaluator, run through BC's build and `llrm-omf`'s |
+| `e2e/float_calls.py` | Random C programs whose doubles live across calls, `llrm-cc` against the pinned clang on x86-64 and x86-32; by hand or nightly |
 | `e2e/mkgolden.py`, `e2e/qbprint.py` | The suite's expected outputs computed from what each program means; BASIC's wraparound and `PRINT` formatting |
 | `e2e/mkfixtures.py` | Rebuilds `tests/inputs/omf` with the BC toolchains; `--check` recompiles and compares |
 | `e2e/dosbox.py`, `e2e/cache.py` | The headless DOSBox-X runner; its launch cache |

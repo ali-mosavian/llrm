@@ -35,6 +35,8 @@
 
 use std::cell::{Cell, RefCell};
 
+use llrm_mir::module::BlockId;
+
 /// A build stage's results by the settings of that stage and of every stage
 /// before it. A trial declares the first stage it changes by the settings it
 /// changes: a stage whose key is as before is taken, not built again.
@@ -82,13 +84,32 @@ mod switch {
 }
 
 thread_local! {
-    /// The switches read since [`observed`] began.
-    static READ: Cell<u32> = const { Cell::new(0) };
+    /// What was read since [`observed`] began.
+    static READ: RefCell<Read> = const { RefCell::new(Read { switches: 0, left_out: Vec::new() }) };
+}
+
+/// What a run read of the trial it is in.
+#[derive(Debug, Default, PartialEq)]
+pub(crate) struct Read {
+    /// By the bits of [`switch`].
+    switches: u32,
+    /// The loops it asked [`left_out`] for, and the answers.
+    left_out: Vec<(LoopAt, bool)>,
+}
+
+impl Read {
+    fn add(
+        &mut self,
+        more: &Read,
+    ) {
+        self.switches |= more.switches;
+        self.left_out.extend_from_slice(&more.left_out);
+    }
 }
 
 /// Notes that the code being made depends on the switch `one`.
 fn read(one: u32) {
-    READ.with(|cell| cell.set(cell.get() | one));
+    READ.with(|read| read.borrow_mut().switches |= one);
 }
 
 /// Every switch as it stands, for a run's result to be kept under those it
@@ -121,16 +142,19 @@ impl Settings {
         Self { unroll: TRIAL.with(Cell::get), speed: SPEED_UNROLL.with(Cell::get), on }
     }
 
-    /// Whether a run that read the switches `read` reads the same in `other`.
+    /// Whether a run made under these that read `read` reads the same in the
+    /// trial running, whose switches are `now`.
     pub(crate) fn agrees(
         &self,
-        other: &Self,
-        read: u32,
+        now: &Self,
+        read: &Read,
     ) -> bool {
-        read & switch::SITES == 0
-            && (self.on ^ other.on) & read == 0
-            && (read & switch::UNROLL == 0 || self.unroll == other.unroll)
-            && (read & switch::SPEED_UNROLL == 0 || self.speed == other.speed)
+        let switches = read.switches;
+        switches & switch::SITES == 0
+            && (self.on ^ now.on) & switches == 0
+            && (switches & switch::UNROLL == 0 || self.unroll == now.unroll)
+            && (switches & switch::SPEED_UNROLL == 0 || self.speed == now.speed)
+            && read.left_out.iter().all(|(one, out)| is_left_out(one) == *out)
     }
 }
 
@@ -138,7 +162,8 @@ impl Settings {
 /// noted again where its result is taken.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Notes {
-    eligible: (Vec<String>, u64),
+    eligible: Candidates,
+    taken: Candidates,
     left: (Vec<String>, usize),
     /// In the order of `NAMED`.
     named: [Vec<String>; 7],
@@ -162,6 +187,7 @@ impl Notes {
         let mut sites = with.sites.into_iter();
         Notes {
             eligible: ELIGIBLE.with(|list| list.replace(with.eligible)),
+            taken: TAKEN.with(|list| list.replace(with.taken)),
             left: LEFT.with(|list| list.replace(with.left)),
             named: NAMED.map(|list| list.with(|list| list.replace(named.next().unwrap_or_default()))),
             lookups: LOOKUPS_BUILT.with(|count| count.replace(with.lookups)),
@@ -183,11 +209,13 @@ impl Notes {
                 }
             }
         }
-        ELIGIBLE.with(|list| {
-            let mut list = list.borrow_mut();
-            join(&mut list.0, &self.eligible.0);
-            list.1 += self.eligible.1;
-        });
+        for (list, more) in [(&ELIGIBLE, &self.eligible), (&TAKEN, &self.taken)] {
+            list.with(|list| {
+                let mut list = list.borrow_mut();
+                join(&mut list.functions, &more.functions);
+                list.loops.extend_from_slice(&more.loops);
+            });
+        }
         LEFT.with(|list| {
             let mut list = list.borrow_mut();
             join(&mut list.0, &self.left.0);
@@ -214,15 +242,16 @@ impl Notes {
     }
 }
 
-/// `run`, the switches it read and what it noted, which is noted.
-pub(crate) fn observed<T>(run: impl FnOnce() -> T) -> (T, u32, Notes) {
-    let outer = READ.with(|cell| cell.replace(0));
+/// `run`, what it read of the trial and what it noted, which is noted.
+pub(crate) fn observed<T>(run: impl FnOnce() -> T) -> (T, Read, Notes) {
+    let mut outer = READ.with(RefCell::take);
     let before = Notes::swap(Notes::default());
     let made = run();
     let noted = Notes::swap(before);
     noted.note();
-    let own = READ.with(|cell| cell.replace(0));
-    READ.with(|cell| cell.set(outer | own));
+    let own = READ.with(RefCell::take);
+    outer.add(&own);
+    READ.with(|read| read.replace(outer));
     (made, own, noted)
 }
 
@@ -230,9 +259,9 @@ thread_local! {
     /// The unrolled size under which every loop is unrolled, set while the
     /// trial compile runs.
     static TRIAL: Cell<Option<u32>> = const { Cell::new(None) };
-    /// The functions with a loop the threshold refused that a trial may take,
-    /// and the unrolled size of those loops together.
-    static ELIGIBLE: RefCell<(Vec<String>, u64)> = const { RefCell::new((Vec::new(), 0)) };
+    static ELIGIBLE: RefCell<Candidates> = const { RefCell::new(Candidates { functions: Vec::new(), loops: Vec::new() }) };
+    /// The loops the trial compile unrolled ([`attempt`]).
+    static TAKEN: RefCell<Candidates> = const { RefCell::new(Candidates { functions: Vec::new(), loops: Vec::new() }) };
     /// The functions whose noted loop has a subloop (UNROLL-NEST-O1), kept
     /// until [`clear_nested`].
     static NESTED: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
@@ -563,24 +592,135 @@ pub fn with<T>(
     value
 }
 
-/// Notes that `function` has a loop of `size` unrolled that the threshold
-/// refused and a trial may take.
+/// Notes the loop headed at `header` of `function`, `size` once unrolled, that
+/// the threshold refused and a trial may take; `nest`, that it holds another.
 pub(crate) fn note(
     function: &str,
+    header: BlockId,
     size: u64,
+    nest: bool,
 ) {
-    ELIGIBLE.with(|list| {
-        let mut list = list.borrow_mut();
-        if !list.0.iter().any(|one| one == function) {
-            list.0.push(function.to_owned());
-        }
-        list.1 += size;
-    });
+    ELIGIBLE.with(|list| list.borrow_mut().add(function, header, size, nest));
 }
 
-/// The functions noted since the last call, and the unrolled size of their
-/// loops together.
-pub fn take() -> (Vec<String>, u64) {
+/// Notes that the trial compile running unrolled that loop.
+pub(crate) fn note_taken(
+    function: &str,
+    header: BlockId,
+    size: u64,
+    nest: bool,
+) {
+    TAKEN.with(|list| list.borrow_mut().add(function, header, size, nest));
+}
+
+/// A loop by its function and the header it has where a trial first unrolls it:
+/// the compile is deterministic up to there, so the next trial finds it again.
+/// The pass then marks it, as a later pass may give it another header
+/// (`mark_left_out`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LoopAt {
+    pub function: String,
+    pub header: BlockId,
+}
+
+/// A loop the threshold refused.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Noted {
+    pub at: LoopAt,
+    /// Its unrolled size.
+    pub size: u64,
+    /// Whether it holds a loop.
+    pub nest: bool,
+}
+
+/// The loops the threshold refused that a trial may take, or that one took.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Candidates {
+    /// The functions that hold one, each once.
+    pub functions: Vec<String>,
+    pub loops: Vec<Noted>,
+}
+
+impl Candidates {
+    pub fn is_empty(&self) -> bool {
+        self.functions.is_empty()
+    }
+
+    fn add(
+        &mut self,
+        function: &str,
+        header: BlockId,
+        size: u64,
+        nest: bool,
+    ) {
+        if !self.functions.iter().any(|name| name == function) {
+            self.functions.push(function.to_owned());
+        }
+        self.loops.push(Noted { at: LoopAt { function: function.to_owned(), header }, size, nest });
+    }
+
+    /// The unrolled size of the loops together.
+    pub fn units(&self) -> u64 {
+        self.loops.iter().map(|one| one.size).sum()
+    }
+
+    /// The loops the next trial for these leaves out, where the one without
+    /// `out` unrolled `taken`, saved `saved` clocks and did not pay: also the
+    /// loops it took that hold a loop, or else the largest it took, where that
+    /// leaves a loop. `None` where the unrolls saved nothing to keep, unless
+    /// the first trial left a function's loops untried (an unrolled callee
+    /// stays a call, and its caller keeps its loops).
+    pub fn narrower(
+        &self,
+        taken: &Candidates,
+        out: &[LoopAt],
+        saved: i64,
+    ) -> Option<Vec<LoopAt>> {
+        let untried = out.is_empty() && self.functions.iter().any(|name| !taken.functions.contains(name));
+        if saved <= 0 && !untried {
+            return None;
+        }
+        let leaves = |next: &Vec<LoopAt>| self.loops.iter().chain(&taken.loops).any(|one| !next.contains(&one.at));
+        let with = |more: Vec<&Noted>| {
+            let next: Vec<LoopAt> = out.iter().chain(more.iter().map(|one| &one.at)).cloned().collect();
+            (!more.is_empty()).then_some(next).filter(leaves)
+        };
+        with(taken.loops.iter().filter(|one| one.nest).collect())
+            .or_else(|| with(taken.loops.iter().max_by_key(|one| one.size).into_iter().collect()))
+    }
+}
+
+/// `body` compiled as the trial under `limit` without the loops `out`, and the
+/// loops it unrolled.
+pub fn attempt<T>(
+    limit: u32,
+    out: &[LoopAt],
+    body: impl FnOnce() -> T,
+) -> (T, Candidates) {
+    let taken = TAKEN.with(|list| std::mem::take(&mut *list.borrow_mut()));
+    let before = LEFT_OUT.with(|list| list.replace(out.to_vec()));
+    let made = with(limit, body);
+    LEFT_OUT.with(|list| list.replace(before));
+    (made, TAKEN.with(|list| list.replace(taken)))
+}
+
+/// Whether the trial compile running leaves out the loop headed at `header`.
+pub(crate) fn left_out(
+    function: &str,
+    header: BlockId,
+) -> bool {
+    let at = LoopAt { function: function.to_owned(), header };
+    let out = is_left_out(&at);
+    READ.with(|read| read.borrow_mut().left_out.push((at, out)));
+    out
+}
+
+fn is_left_out(at: &LoopAt) -> bool {
+    LEFT_OUT.with(|list| list.borrow().contains(at))
+}
+
+/// The loops noted since the last call.
+pub fn take() -> Candidates {
     ELIGIBLE.with(|list| std::mem::take(&mut *list.borrow_mut()))
 }
 
@@ -588,6 +728,8 @@ thread_local! {
     /// Set while a trial compile runs that leaves the loops with a subloop
     /// to the threshold the target states.
     static NESTS_REFUSED: Cell<bool> = const { Cell::new(false) };
+    /// The loops the trial compile running leaves out ([`attempt`]).
+    static LEFT_OUT: RefCell<Vec<LoopAt>> = const { RefCell::new(Vec::new()) };
 }
 
 /// Runs `body` with the nest trial's loops refused ([`nests_refused`]).
@@ -626,7 +768,7 @@ pub fn clear_nested() {
 
 /// Puts back what [`take`] returned, for the compile whose candidates they
 /// were.
-pub fn restore(noted: (Vec<String>, u64)) {
+pub fn restore(noted: Candidates) {
     ELIGIBLE.with(|list| *list.borrow_mut() = noted);
 }
 
@@ -652,6 +794,72 @@ pub fn keeps_at_o1(
 
 #[cfg(test)]
 mod tests {
+    use llrm_mir::module::BlockId;
+
+    use super::{Candidates, LoopAt};
+
+    /// `function` with loops of these header, size and whether they hold a
+    /// loop.
+    fn loops(
+        function: &str,
+        loops: &[(u32, u64, bool)],
+    ) -> Candidates {
+        let mut made = Candidates::default();
+        for &(header, size, nest) in loops {
+            made.add(function, BlockId(header), size, nest);
+        }
+        made
+    }
+
+    fn at(headers: &[u32]) -> Option<Vec<LoopAt>> {
+        Some(headers.iter().map(|&one| LoopAt { function: "f".to_owned(), header: BlockId(one) }).collect())
+    }
+
+    /// long_equality -O2: its loop of 362 units measures 326 in the next unroll
+    /// pass; left out by size it came back, +501 B, and without it -15 B.
+    #[test]
+    fn the_next_trial_leaves_out_the_largest_loop_whatever_it_measures_later() {
+        let taken = loops("f", &[(4, 362, false), (9, 120, false)]);
+        let out = taken.narrower(&taken, &[], 1);
+        assert_eq!(out, at(&[4]));
+        super::attempt(1100, &out.unwrap(), || {
+            assert!(super::left_out("f", BlockId(4)));
+            assert!(!super::left_out("f", BlockId(9)) && !super::left_out("g", BlockId(4)));
+        });
+        assert!(!super::left_out("f", BlockId(4)));
+    }
+
+    #[test]
+    fn the_next_trial_leaves_out_the_nests_first_where_another_loop_stays() {
+        let mixed = loops("f", &[(1, 100, false), (2, 900, true), (3, 50, false)]);
+        assert_eq!(mixed.narrower(&mixed, &[], 1), at(&[2]));
+        let single = loops("f", &[(1, 100, false), (3, 50, false)]);
+        assert_eq!(mixed.narrower(&single, &at(&[2]).unwrap(), 1), at(&[2, 1]));
+        let nests = loops("f", &[(2, 900, true), (5, 100, true)]);
+        assert_eq!(nests.narrower(&nests, &[], 1), at(&[2]));
+    }
+
+    /// Each trial compiles the program again: retrying them all took 46% more
+    /// instructions over tests/run/c at -O2, 20 points of it on
+    /// div_constants_short, whose unrolls cost clocks.
+    #[test]
+    fn there_is_no_next_trial_with_nothing_to_gain() {
+        let two = loops("f", &[(1, 400, false), (2, 100, false)]);
+        assert_eq!(two.narrower(&two, &[], 0), None);
+        let one = loops("f", &[(1, 400, false)]);
+        assert_eq!(one.narrower(&one, &[], 1), None);
+    }
+
+    /// stack_arrays_copy: the callee's loop unrolled kept the call, so the
+    /// trial never reached the caller's loops, which fold (174 B, 17
+    /// without it).
+    #[test]
+    fn the_next_trial_reaches_the_loops_the_first_hid() {
+        let mut noted = loops("main", &[(0, 422, false), (7, 422, false)]);
+        noted.add("f", BlockId(2), 562, false);
+        assert_eq!(noted.narrower(&loops("f", &[(2, 562, false)]), &[], -2565), at(&[2]));
+    }
+
     #[test]
     fn the_work_is_priced_only_on_a_tie_in_bytes() {
         let unpriced = || -> Result<f64, ()> { panic!("priced though the bytes decide") };
@@ -1201,7 +1409,7 @@ mod moved_tests {
     }
 }
 
-/// DEVIATE Z80-UNROLL-SPEED-TRIAL (beyond the pin; owner z80, exit 2027-01-14):
+/// DEVIATE Z80-UNROLL-SPEED-TRIAL (beyond the pin; owner z80, exit 2027-03-25):
 /// a decision of the full unroll at -O2 and -O3 that a driver compiles the
 /// module again without, or with, and keeps the smaller object. Neither the
 /// pin's threshold nor the price (bytes added, clocks saved) can see what an
@@ -1231,6 +1439,13 @@ pub enum SpeedUnroll {
     /// Both of the above: switch_table_in_code -O2 is 138 B smaller with both,
     /// 78 B with the inline alone.
     NoGrowBoth,
+    /// `NoGrow`, [`Self::NoInlineGrowthAll`] and `NoUnswitch`, and what those
+    /// leave to the pin's thresholds: no iteration is peeled
+    /// (div_constants_short -O3: two of twelve, 566 B), and the loops of a nest
+    /// of known trips are priced. An unroll of the whole nest can fold to a
+    /// constant (crc -O3) or only copy the inner loop (jpeg_single -O3: eight
+    /// copies of a product and a sum, 622 B).
+    NoGrowAll,
     /// The full unroll's threshold is this one, where the pin's -O2 is 150 and
     /// its -O3 300.
     Wide(u32),
@@ -1243,25 +1458,31 @@ pub enum SpeedUnroll {
 impl SpeedUnroll {
     /// Whether the variant makes no non-trivial unswitch.
     pub fn refuses_unswitch(self) -> bool {
-        matches!(self, Self::NoUnswitch)
+        matches!(self, Self::NoUnswitch | Self::NoGrowAll)
     }
 
     /// Whether the variant makes only the full unrolls that add no bytes.
     pub fn refuses_unroll_growth(self) -> bool {
-        matches!(self, Self::NoGrow | Self::NoGrowBoth)
+        matches!(self, Self::NoGrow | Self::NoGrowBoth | Self::NoGrowAll)
+    }
+
+    /// Whether the variant refuses the growth the others leave to the pin's
+    /// thresholds: a peel, an unroll in a nest.
+    pub fn refuses_every_growth(self) -> bool {
+        self == Self::NoGrowAll
     }
 
     /// Whether the variant makes only the inlines that add no bytes.
     pub fn refuses_inline_growth(self) -> bool {
         matches!(
             self,
-            Self::NoInlineGrowth | Self::NoInlineGrowthAll | Self::NoGrowBoth
+            Self::NoInlineGrowth | Self::NoInlineGrowthAll | Self::NoGrowBoth | Self::NoGrowAll
         )
     }
 
     /// Whether the SZ2 inline trial also refuses a copy that adds bytes.
     pub fn refuses_trial_growth(self) -> bool {
-        self == Self::NoInlineGrowthAll
+        matches!(self, Self::NoInlineGrowthAll | Self::NoGrowAll)
     }
 }
 
@@ -1285,20 +1506,30 @@ pub struct UnrollDecisions {
     /// The non-trivial unswitches that `NoUnswitch` would not make.
     pub unswitched: usize,
     /// The inlines the SZ2 trial took that add bytes, which only
-    /// `NoInlineGrowthAll` refuses: a driver tries that variant after a
-    /// `NoInlineGrowth` compile with a count over 0.
+    /// `NoInlineGrowthAll` and `NoGrowAll` refuse: a driver tries the first
+    /// after a `NoInlineGrowth` compile with a count over 0.
     pub trial_inlined: usize,
+    /// The peels and the unrolls in a nest left to the pin's thresholds, which
+    /// only `NoGrowAll` refuses.
+    pub ungated: usize,
     /// The loops in which the target's alternate LSR order (LSR-KEY-TRIAL)
     /// picks another solution than its own: a driver compiles the module
     /// again under that order only where this is not 0.
     pub lsr_orders: usize,
 }
 
+impl UnrollDecisions {
+    /// Whether any variant could change a decision.
+    pub fn any(&self) -> bool {
+        self.made + self.refused + self.inlined + self.unswitched + self.trial_inlined + self.ungated > 0
+    }
+}
+
 thread_local! {
     /// The variant of Z80-UNROLL-SPEED-TRIAL running, if any.
     static SPEED_UNROLL: Cell<Option<SpeedUnroll>> = const { Cell::new(None) };
     /// The decisions since [`take_speed_unrolls`].
-    static SPEED_UNROLLS: Cell<UnrollDecisions> = const { Cell::new(UnrollDecisions { made: 0, refused: 0, inlined: 0, unswitched: 0, trial_inlined: 0, lsr_orders: 0 }) };
+    static SPEED_UNROLLS: Cell<UnrollDecisions> = const { Cell::new(UnrollDecisions { made: 0, refused: 0, inlined: 0, unswitched: 0, trial_inlined: 0, ungated: 0, lsr_orders: 0 }) };
 }
 
 thread_local! {
@@ -1366,6 +1597,15 @@ pub(crate) fn note_speed_trial_inline() {
     SPEED_UNROLLS.with(|cell| {
         let mut seen = cell.get();
         seen.trial_inlined += 1;
+        cell.set(seen);
+    });
+}
+
+/// Notes a peel, or an unroll in a nest left to the pin's threshold.
+pub(crate) fn note_speed_growth() {
+    SPEED_UNROLLS.with(|cell| {
+        let mut seen = cell.get();
+        seen.ungated += 1;
         cell.set(seen);
     });
 }

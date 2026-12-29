@@ -23,24 +23,22 @@
 //! ```
 //!
 //! # Deviations
-//! - R1 No `DominatorTree`, `LoopInfo`, `ScalarEvolution`, `MemorySSA` or
-//!   `AssumptionCache` to update (D8 of the plan page): they are derived from
-//!   the function. `process_loop` reads one `LoopInfo` made before the
-//!   rotation; the blocks the rotation adds belong to the loops outside the
-//!   rotated one, which the driver derives again before it reaches them.
+//! - R1 No `ScalarEvolution`, `MemorySSA` or `AssumptionCache` to update (D8 of
+//!   the plan page): they are derived from the function. The `LoopInfo` is
+//!   updated as the pin's; the dominator tree is brought up to date where it is
+//!   read, and at the end. The manager's `ScalarEvolution` is lent to the exit
+//!   count questions until a rotation, then dropped, where the pin forgets only
+//!   the loop.
 //! - R2 `check-exit-count` is the late slot's option
-//!   (PassBuilderPipelines.cpp#L1621); R7 below prices it.
-//! - R7 `profitableToRotateLoopExitingLatch` under that option makes a
-//!   ScalarEvolution session of its own for the question.
+//!   (PassBuilderPipelines.cpp#L1621).
 //! - R3 New blocks go at the end of the layout: `Function::insert_block` after
 //!   a block scans the layout. LLVM puts them next to their neighbours.
 //! - R4 No `llvm.experimental.noalias.scope.decl` scope cloning and no
 //!   `llvm.coro` check: MIR has no local noalias scope declarations, and no
 //!   coroutines. Debug records stand before an instruction and move with it, so
 //!   only the preheader's old terminator needs `flushTerminatorDbgRecords`.
-//! - R5 The dominator tree and assumptions `simplifyInstruction` is given are
-//!   built from the function when first asked and dropped when a loop rotates
-//!   (the pin keeps its own up to date).
+//! - R5 The assumptions `simplifyInstruction` is given are collected from the
+//!   function for each header copied (the pin keeps its cache up to date).
 //! - R6 A target with no cost model (`Machine::tti`) is priced by the generic
 //!   profile, `llrm_mir::tti::Basic`: a pass names no target crate.
 //!
@@ -88,20 +86,25 @@
 //! [`simplifyLoopLatch`](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/Utils/LoopRotationUtils.cpp#L908),
 //! [`processLoop`](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/Utils/LoopRotationUtils.cpp#L946).
 
+use std::rc::Rc;
+
+use llrm_analysis::cfg::Dominance;
 use llrm_analysis::ssaupdater::SsaUpdater;
 use llrm_mir::codemetrics::{CodeMetrics, Convergence, Query, collect_ephemeral_values};
 use llrm_mir::context::{ConstantKind, Context, GlobalId};
 use llrm_mir::datalayout::DataLayout;
 use llrm_mir::dense::{IdMap, IdSet};
+use llrm_mir::domtree::DomTree;
 use llrm_mir::edit::Position;
-use llrm_mir::loopinfo::{Loop, LoopInfo};
+use llrm_mir::loopinfo::{Loop, LoopId, LoopInfo};
 use llrm_mir::memory::Callees;
 use llrm_mir::module::{
     BlockId, Function, GlobalValue, InstId, MetadataId, MetadataNode, MetadataOperand, Operand, ValueDef, ValueId,
 };
 use llrm_mir::opcode::{BinaryOp, CastOp, Flags, Opcode};
-use llrm_mir::passes::{Analyses, Declared, FunctionPass, PreservedAnalyses, Unit};
+use llrm_mir::passes::{Analyses, Declared, Dominators, FunctionPass, Loops, PreservedAnalyses, Unit};
 use llrm_mir::tti::Tti;
+use llrm_mir::valuetracking::FunctionAnalyses;
 
 use crate::lcssa::{arms, from_arms};
 use crate::{cfg, edges, local, trial};
@@ -153,6 +156,8 @@ pub struct Run<'a> {
     pub context: &'a mut Context,
     pub layout: &'a DataLayout,
     pub globals: &'a [GlobalValue],
+    /// Whether `globals` declare `llvm.assume`.
+    pub assume_declared: bool,
     pub callees: &'a Callees,
     pub this: Option<GlobalId>,
     pub tti: &'a dyn Tti,
@@ -166,14 +171,45 @@ pub struct Run<'a> {
     /// Blocks emptied by a merge, erased together by `finish` (R3's twin:
     /// erasing one scans the layout).
     pub dead: IdSet<BlockId>,
-    /// The expressions `profitable_to_rotate_loop_exiting_latch` asks about,
-    /// kept while no loop has changed (R7); a rotation drops them.
+    /// The expressions the exit-count questions are asked of, over a tree and
+    /// loops made at the first question; a rotation drops them.
     scev: std::cell::RefCell<Option<llrm_analysis::scev::analysis::ScevSession>>,
-    /// `SQ`'s dominator tree and assumptions (R5), kept like `scev`.
-    dom: std::cell::RefCell<Option<llrm_mir::valuetracking::FunctionAnalyses>>,
+    /// The manager's `ScalarEvolution`, lent to the first session; a rotation
+    /// drops it, since it describes the function as it was.
+    lent: std::cell::RefCell<Option<llrm_analysis::scev::ScalarEvolution>>,
+    /// The dominator tree, and the point of the function it was last true at:
+    /// brought up to date where a rotation reads it (`DT`, which the pin's
+    /// updates as it goes).
+    tree: Option<(Rc<DomTree>, llrm_mir::module::Mark)>,
 }
 
 impl Run<'_> {
+    /// `DT`, of the function as it stands.
+    fn dominators(&mut self) -> Rc<DomTree> {
+        let tree = match self.tree.take() {
+            Some((tree, mark)) => Dominance::pending(tree, mark),
+            None => Dominance::of(self.function),
+        }
+        .shared_tree(self.function);
+        self.tree = Some((Rc::clone(&tree), self.function.mark()));
+        tree
+    }
+
+    /// `SQ`'s dominator tree and assumptions (R5), of the function as it
+    /// stands: asked for before a copy of a terminator is in it.
+    fn simplify_query(&mut self) -> FunctionAnalyses {
+        let tree = self.dominators();
+        FunctionAnalyses::of_held(
+            self.context,
+            self.globals,
+            self.metadata,
+            self.layout,
+            self.function,
+            self.assume_declared,
+            tree,
+        )
+    }
+
     /// Erases the blocks the rotations emptied.
     pub fn finish(&mut self) {
         let dead = std::mem::take(&mut self.dead).iter().collect::<Vec<_>>();
@@ -422,8 +458,10 @@ fn should_speculate_instrs(
 /// the tail instructions, typically a single post-increment.
 fn simplify_loop_latch(
     run: &mut Run,
-    lp: Loop,
+    info: &mut Rc<LoopInfo>,
+    id: LoopId,
 ) -> Option<BlockId> {
+    let lp = info.get_loop(id);
     let latch = lp.get_loop_latch(run.function)?;
     if run.function.has_address_taken(latch) {
         return None;
@@ -447,6 +485,7 @@ fn simplify_loop_latch(
     }
     if cfg::merge_block_into_predecessor(run.context, run.function, latch, true) {
         run.dead.insert(latch);
+        Rc::make_mut(info).remove_block(latch);
         return Some(last_exit);
     }
     None
@@ -548,37 +587,45 @@ fn profitable_to_rotate_loop_exiting_latch(
     if !run.options.check_exit_count {
         return false;
     }
-    // DEVIATE R7: expressions made for this one question (the pass keeps no
-    // ScalarEvolution), one session for the loops until a rotation changes the
-    // function; exit 2026-11-20 with a session the driver holds.
     let Some(latch) = lp.get_loop_latch(run.function) else { return false };
+    use llrm_analysis::scev::backedge::ExitCountKind::Exact;
+    ask_exit_counts(run, |se, cx| {
+        let latch_count = se.get_exit_count(cx, header, latch, Exact);
+        let header_count = se.get_exit_count(cx, header, header, Exact);
+        se.is_could_not_compute(latch_count) && !se.is_could_not_compute(header_count)
+    })
+}
+
+/// Runs `query` on the pass's `ScalarEvolution`: the manager's, lent for the
+/// run, over the loops and dominator tree of the function as it stands.
+fn ask_exit_counts<R>(
+    run: &Run,
+    query: impl FnOnce(&mut llrm_analysis::scev::ScalarEvolution, &llrm_analysis::scev::Cx) -> R,
+) -> R {
     let mut held = run.scev.borrow_mut();
     let session = held.get_or_insert_with(|| {
-        llrm_analysis::scev::analysis::ScevSession::within(run.context, run.globals, run.metadata, run.function)
+        let mut session =
+            llrm_analysis::scev::analysis::ScevSession::within(run.context, run.globals, run.metadata, run.function);
+        if let Some(lent) = run.lent.borrow_mut().take() {
+            session.adopt(lent);
+        }
+        session
     });
-    let (se, env) = session.split(run.layout, run.globals, run.metadata);
-    let cx = env.cx(&*run.context, &*run.function);
-    use llrm_analysis::scev::backedge::ExitCountKind::Exact;
-    let latch_count = se.get_exit_count(&cx, header, latch, Exact);
-    let header_count = se.get_exit_count(&cx, header, header, Exact);
-    se.is_could_not_compute(latch_count) && !se.is_could_not_compute(header_count)
+    session.ask_within(run.context, run.layout, run.globals, run.metadata, run.function, query)
 }
 
 /// `simplifyInstruction(copy, SQ)`: with the dominator tree, which finds the
 /// guard a dominating test implies (R5).
 fn simplified_copy(
     run: &mut Run,
+    analyses: &FunctionAnalyses,
     copy: InstId,
 ) -> Option<Operand> {
-    let mut held = run.dom.borrow_mut();
-    let analyses = held.get_or_insert_with(|| {
-        llrm_mir::valuetracking::FunctionAnalyses::of(run.context, run.globals, run.metadata, run.layout, run.function)
-    });
     llrm_mir::simplify::simplify_instruction_in(
         run.context,
         run.globals,
         run.layout,
-        Some(&*analyses),
+        Some(analyses),
         run.function,
         copy,
     )
@@ -648,11 +695,12 @@ fn create_phis_for_split_loop_exit(
 /// edge `pred` is a block of the loop `lp` (if any) leaves by.
 fn split_critical_edge(
     run: &mut Run,
-    info: &LoopInfo,
+    info: &mut Rc<LoopInfo>,
     pred: BlockId,
     dest: BlockId,
 ) -> Option<BlockId> {
     let split = edges::split_critical_edge(run.function, pred, dest)?;
+    Rc::make_mut(info).add_split_block(split, pred, dest);
     // If `pred` is in a loop and `dest` is outside it, `split` is a new exit
     // block: its LCSSA form is made here.
     if let Some(pred_loop) = info.get_loop_for(pred)
@@ -670,16 +718,12 @@ fn header_exit_count_known(
     lp: Loop,
     header: BlockId,
 ) -> bool {
-    let mut held = run.scev.borrow_mut();
-    let session = held.get_or_insert_with(|| {
-        llrm_analysis::scev::analysis::ScevSession::within(run.context, run.globals, run.metadata, run.function)
-    });
-    let (se, env) = session.split(run.layout, run.globals, run.metadata);
-    let cx = env.cx(&*run.context, &*run.function);
     let _ = lp;
     use llrm_analysis::scev::backedge::ExitCountKind::Exact;
-    let count = se.get_exit_count(&cx, header, header, Exact);
-    !se.is_could_not_compute(count)
+    ask_exit_counts(run, |se, cx| {
+        let count = se.get_exit_count(cx, header, header, Exact);
+        !se.is_could_not_compute(count)
+    })
 }
 
 /// Whether the header's exit test is a constant once its phis read the
@@ -692,6 +736,7 @@ fn guard_folds(
     header_end: InstId,
 ) -> Guard {
     let entry = run.function.terminator(orig_preheader).expect("a terminated preheader");
+    let analyses = run.simplify_query();
     let mut map = IdMap::<ValueId, Operand>::new();
     let mut copies: Vec<InstId> = Vec::new();
     let mut remains = false;
@@ -717,7 +762,7 @@ fn guard_folds(
                 run.function.set_operand(copy, index, mapped);
             }
         }
-        match simplified_copy(run, copy) {
+        match simplified_copy(run, &analyses, copy) {
             Some(value) => {
                 map.insert(result, value);
             }
@@ -787,13 +832,14 @@ impl Guard {
 /// branch, and the rotation would have happened had it not been folded.
 fn rotate_loop(
     run: &mut Run,
-    info: &LoopInfo,
-    lp: Loop,
+    info: &mut Rc<LoopInfo>,
+    id: LoopId,
     simplified_latch: bool,
 ) -> Option<BlockId> {
+    let lp = info.get_loop(id);
     // If the loop has only one block there is not much to rotate: a block
     // merged away by `simplify_loop_latch` is no longer one of them.
-    if lp.get_blocks().iter().filter(|&&block| !run.dead.contains(&block)).count() == 1 {
+    if lp.get_num_blocks() == 1 {
         return None;
     }
     let orig_header = lp.get_header();
@@ -958,6 +1004,7 @@ fn rotate_loop(
         .filter(|&inst| crate::noaliasscopes::declares(run.function, inst))
         .collect();
     let mut cloned_declarations: Vec<(InstId, InstId)> = Vec::new();
+    let mut analyses = run.simplify_query();
     for &inst in &header_instructions[rest..] {
         let operation = run.function.instruction(inst);
         // If the instruction's operands are invariant and it doesn't read or
@@ -996,7 +1043,7 @@ fn rotate_loop(
         // With the operands remapped, see if the instruction constant folds or
         // is otherwise simplifiable. This commonly occurs because the entry
         // from phis allows compares and other instructions to fold.
-        let simplified = simplified_copy(run, copy);
+        let simplified = simplified_copy(run, &analyses, copy);
         let original = run.function.instruction(inst).result;
         match simplified {
             Some(value) if replacement_preserves_lcssa_form(info, run.function, copy, value) => {
@@ -1021,6 +1068,9 @@ fn rotate_loop(
                 }
                 if declarations.contains(&inst) {
                     cloned_declarations.push((inst, copy));
+                }
+                if is_assume(run.context, run.globals, run.function, copy) {
+                    analyses.register_assumption(run.context, run.globals, run.metadata, run.function, copy);
                 }
             }
         }
@@ -1098,6 +1148,8 @@ fn rotate_loop(
         }
     };
 
+    Rc::make_mut(info).move_to_header(id, new_header);
+
     update_branch_weights(run, guard, header_end, has_conditional_pre_header, bi_succs_swapped);
 
     if has_conditional_pre_header {
@@ -1112,11 +1164,11 @@ fn rotate_loop(
         // only one predecessor. The exit could be an exit block for multiple
         // nested loops, causing both of the edges to be critical and to need
         // splitting.
-        let exit_preds = run.function.predecessors(exit);
+        // A switch has an edge for each of its cases.
+        let exit_preds = run.function.predecessor_edges(exit);
         for exit_pred in exit_preds {
             // Only loop exit edges need splitting.
-            let Some(pred_loop) = info.get_loop_for(exit_pred) else { continue };
-            if pred_loop.contains(exit) {
+            if info.get_loop_for(exit_pred).is_none_or(|pred_loop| pred_loop.contains(exit)) {
                 continue;
             }
             if let Some(exit_split) = split_critical_edge(run, info, exit_pred, exit) {
@@ -1142,6 +1194,7 @@ fn rotate_loop(
     // isn't too gross in this common case.
     let latch = if cfg::merge_block_into_predecessor(run.context, run.function, orig_header, false) {
         run.dead.insert(orig_header);
+        Rc::make_mut(info).remove_block(orig_header);
         orig_latch
     } else {
         orig_header
@@ -1160,24 +1213,33 @@ fn assume_calls(
     lp.get_blocks()
         .iter()
         .flat_map(|&block| function.iter_block(block))
-        .filter(|&inst| {
-            llrm_mir::memory::callee(run.context, function, inst)
-                // A callee made after the pass manager's snapshot of the
-                // globals is not the `llvm.assume` declared with the module.
-                .and_then(|callee| run.globals.get(callee.0 as usize))
-                .is_some_and(|callee| callee.name.as_deref() == Some("llvm.assume"))
-        })
+        .filter(|&inst| is_assume(run.context, run.globals, function, inst))
         .collect()
+}
+
+/// Whether `inst` calls `llvm.assume`.
+fn is_assume(
+    context: &Context,
+    globals: &[GlobalValue],
+    function: &Function,
+    inst: InstId,
+) -> bool {
+    llrm_mir::memory::callee(context, function, inst)
+        // A callee made after the pass manager's snapshot of the globals is
+        // not the `llvm.assume` declared with the module.
+        .and_then(|callee| globals.get(callee.0 as usize))
+        .is_some_and(|callee| callee.name.as_deref() == Some("llvm.assume"))
 }
 
 /// `LoopRotate::processLoop`: whether the loop changed.
 pub fn process_loop(
     run: &mut Run,
-    info: &LoopInfo,
-    lp: Loop,
+    info: &mut Rc<LoopInfo>,
+    id: LoopId,
 ) -> bool {
     // Save the loop metadata.
-    let loop_md = lp
+    let loop_md = info
+        .get_loop(id)
         .get_loop_latch(run.function)
         .and_then(|latch| run.function.terminator(latch))
         .and_then(|term| {
@@ -1196,9 +1258,9 @@ pub fn process_loop(
     // Simplify the loop latch before attempting to rotate the header upward:
     // rotation may not be needed if the loop tail can be folded into the loop
     // exit.
-    let simplified_latch = if run.options.rotation_only { None } else { simplify_loop_latch(run, lp) };
+    let simplified_latch = if run.options.rotation_only { None } else { simplify_loop_latch(run, info, id) };
 
-    let rotated_latch = rotate_loop(run, info, lp, simplified_latch.is_some());
+    let rotated_latch = rotate_loop(run, info, id, simplified_latch.is_some());
 
     // Restore the loop metadata onto the new latch's branch.
     if let Some(latch) = rotated_latch.or(simplified_latch)
@@ -1210,56 +1272,33 @@ pub fn process_loop(
     let changed = rotated_latch.is_some() || simplified_latch.is_some();
     if changed {
         run.scev.take();
-        run.dom.take();
+        run.lent.take();
     }
     changed
 }
 
 /// `LoopRotatePass` over a function: every loop, each after the loops it holds,
 /// as the loop pass manager visits them.
-///
-/// `LoopInfo` is made once. A rotation adds blocks to the loops outside the
-/// rotated one and the driver derives it again before it reaches one of them;
-/// any other loop is read from the first.
 pub fn rotate_loops(run: &mut Run) -> bool {
-    rotate_loops_cached(run, None)
+    let tree = run.dominators();
+    let mut info = Rc::new(LoopInfo::analyze(run.function, || tree));
+    rotate_loops_of(run, &mut info)
 }
 
-/// [`rotate_loops`], the first loops being `held` where the manager's stand
-/// for the function.
-fn rotate_loops_cached(
+/// [`rotate_loops`] of the loops `info`, which are the function's afterwards
+/// too.
+fn rotate_loops_of(
     run: &mut Run,
-    held: Option<std::rc::Rc<LoopInfo>>,
+    info: &mut Rc<LoopInfo>,
 ) -> bool {
-    let analyze = |run: &Run| LoopInfo::analyze(run.function, || llrm_mir::domtree::DomTree::of(run.function));
-    let mut info = match held {
-        Some(held) => (*held).clone(),
-        None => analyze(run),
-    };
     // The loop pass manager's worklist is popped from the back: a loop's
     // children before it, siblings in program order.
-    let mut headers: Vec<BlockId> =
-        info.get_loops_in_reverse_sibling_preorder().iter().rev().map(|one| one.get_header()).collect();
-    crate::loopfilter::retain(&mut headers);
-    let mut stale = IdSet::<BlockId>::new();
+    let headers = crate::loopfilter::headers(info);
     let mut changed = false;
     for header in headers {
-        if stale.contains(&header) {
-            run.finish();
-            info = analyze(run);
-            stale.clear();
-        }
-        if !info.is_loop_header(header) {
-            continue;
-        }
-        let lp = info.get_loop_for(header).expect("a loop headed by this block");
-        if process_loop(run, &info, lp) {
-            changed = true;
-            let mut outer = lp.get_parent_loop();
-            while let Some(one) = outer {
-                stale.insert(one.get_header());
-                outer = one.get_parent_loop();
-            }
+        if info.is_loop_header(header) {
+            let id = info.get_loop_for(header).expect("a loop headed by this block").id();
+            changed |= process_loop(run, info, id);
         }
     }
     run.finish();
@@ -1313,37 +1352,18 @@ impl FunctionPass for LoopRotate {
     ) -> PreservedAnalyses {
         // `FunctionToLoopPassAdaptor`'s `LoopCanonicalizationFPM`: the loops
         // reach the pass in simplified, LCSSA form; the rotation takes the
-        // new header to have the old one as its only predecessor.
-        // The manager's dominator tree and loops stand for the function as it
-        // is (`LoopSimplifyPass::run`, LoopSimplify.cpp:817, reads them cached
-        // too): the first look asks them, and a function they say is
-        // canonical is not scanned again for what they already hold.
-        let cached = (
-            analyses.get::<llrm_mir::passes::Dominators>(unit.context, unit.layout, unit.function),
-            analyses.get::<llrm_mir::passes::Loops>(unit.context, unit.layout, unit.function),
-        );
-        // The manager's `Shape` (its dominators and loops as the graph walks
-        // read them), not a second one built here: 96 builds of 4.2 M
-        // instructions each on synth.c, 118 more of the manager's own.
-        let held = (*analyses.get::<llrm_analysis::cfg::Shape>(unit.context, unit.layout, unit.function)).clone();
+        // new header to have the old one as its only predecessor. The passes
+        // of a loop pass manager keep them so: a run for one of its loops
+        // (`loopfilter`) finds them as the manager was given them.
         let outer = std::rc::Rc::clone(analyses.outer());
-        let canonical = crate::loopsimplify::simplified_given(
-            crate::loopsimplify::Env {
-                context: &*unit.context,
-                globals: &outer.globals,
-                metadata: &outer.metadata,
-                layout: unit.layout,
-            },
-            unit.function,
-            Some(held),
-        );
-        let closed = if canonical {
-            crate::lcssa::closed(unit.context, unit.layout, unit.function)
-        } else {
-            crate::lcssa::form_on_all_loops(unit.context, unit.layout, unit.function, &cached.0, &cached.1)
+        let (canonical, closed) =
+            if crate::loopfilter::scoped() { (false, false) } else { canonicalized(unit, analyses) };
+        if canonical || closed {
+            analyses.invalidate(unit.function, &PreservedAnalyses::none());
         }
-        .unwrap_or(false);
-        let cached = (!canonical && !closed).then_some(cached.1);
+        let tree = analyses.get::<Dominators>(unit.context, unit.layout, unit.function);
+        let mut loops = analyses.get::<Loops>(unit.context, unit.layout, unit.function);
+        let held = analyses.get::<llrm_analysis::scev::analysis::Scevs>(unit.context, unit.layout, unit.function);
         let tti = target_tti(outer.target());
         let options = Options {
             max_header_size: header_limit(self.duplicate_headers, self.size, outer.target(), &*tti),
@@ -1355,10 +1375,12 @@ impl FunctionPass for LoopRotate {
             prepare_for_lto: false,
             check_exit_count: self.check_exit_count,
         };
+        let mark = unit.function.mark();
         let mut run = Run {
             context: unit.context,
             layout: unit.layout,
             globals: &outer.globals,
+            assume_declared: outer.assume_declared(),
             callees: outer.callees(),
             this: unit.id,
             tti: &*tti,
@@ -1369,14 +1391,60 @@ impl FunctionPass for LoopRotate {
             has_one_live_use: &|_| false,
             dead: IdSet::new(),
             scev: Default::default(),
-            dom: Default::default(),
+            lent: std::cell::RefCell::new(Some(held.take())),
+            tree: Some((tree, mark)),
         };
-        if rotate_loops_cached(&mut run, cached) || canonical || closed {
-            PreservedAnalyses::none()
-        } else {
-            PreservedAnalyses::all()
+        if !rotate_loops_of(&mut run, &mut loops) {
+            // Nothing changed: the expressions, those of the questions too,
+            // go back to the manager.
+            let kept = run.scev.take().map(|session| session.into_scev()).or_else(|| run.lent.take());
+            if let Some(kept) = kept {
+                held.put(kept);
+            }
+            return if canonical || closed { PreservedAnalyses::none() } else { PreservedAnalyses::all() };
         }
+        let tree = run.dominators();
+        drop(run);
+        analyses.replace::<Dominators>(unit.function, Rc::unwrap_or_clone(tree));
+        analyses.replace::<Loops>(unit.function, Rc::unwrap_or_clone(loops));
+        PreservedAnalyses::none().preserve_updated::<Dominators>().preserve_updated::<Loops>()
     }
+}
+
+/// Every loop of the function put in simplified form, then in LCSSA form:
+/// whether each changed it.
+fn canonicalized(
+    unit: &mut Unit,
+    analyses: &mut Analyses,
+) -> (bool, bool) {
+    // The manager's dominator tree and loops stand for the function as it is
+    // (`LoopSimplifyPass::run`, LoopSimplify.cpp:817, reads them cached too):
+    // the first look asks them, and a function they say is canonical is not
+    // scanned again for what they already hold.
+    let tree = analyses.get::<llrm_mir::passes::Dominators>(unit.context, unit.layout, unit.function);
+    let loops = analyses.get::<llrm_mir::passes::Loops>(unit.context, unit.layout, unit.function);
+    // The manager's `Shape` (its dominators and loops as the graph walks read
+    // them), not a second one built here: 96 builds of 4.2 M instructions each
+    // on synth.c, 118 more of the manager's own.
+    let held = (*analyses.get::<llrm_analysis::cfg::Shape>(unit.context, unit.layout, unit.function)).clone();
+    let outer = std::rc::Rc::clone(analyses.outer());
+    let canonical = crate::loopsimplify::simplified_given(
+        crate::loopsimplify::Env {
+            context: &*unit.context,
+            globals: &outer.globals,
+            metadata: &outer.metadata,
+            layout: unit.layout,
+        },
+        unit.function,
+        Some(held),
+    );
+    let closed = if canonical {
+        crate::lcssa::closed(unit.context, unit.layout, unit.function)
+    } else {
+        crate::lcssa::form_on_all_loops(unit.context, unit.layout, unit.function, &tree, &loops)
+    }
+    .unwrap_or(false);
+    (canonical, closed)
 }
 
 /// The cost model the pass prices headers with: the target's, or the generic
@@ -1426,6 +1494,7 @@ pub fn rotate_function_knowing(
             context,
             layout: &layout,
             globals: &globals,
+            assume_declared: llrm_mir::valuetracking::assume_declared(&globals),
             callees: &callees,
             this: Some(id),
             tti,
@@ -1436,7 +1505,8 @@ pub fn rotate_function_knowing(
             has_one_live_use: &|_| false,
             dead: IdSet::new(),
             scev: Default::default(),
-            dom: Default::default(),
+            lent: Default::default(),
+            tree: None,
         };
         rotate_loops(&mut run)
     };

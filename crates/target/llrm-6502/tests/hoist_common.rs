@@ -59,6 +59,23 @@ fn a_constant_the_loop_never_changes_is_loaded_before_it() {
     assert_eq!(asm.text(), other_entry, "another path enters the loop");
 }
 
+/// Four times the loops take about four times the work: a scan of the program
+/// for each label took 16, a tenth of div_constants_long's compile.
+#[test]
+fn the_walk_for_loop_constants_is_linear_in_the_program() {
+    let work = |loops: usize| {
+        let one = |at| format!("l{at}:\n  lda (rc2),y\n  iny\n  bne l{at}\n");
+        let asm = Asm::parse(&(0..loops).map(one).collect::<String>());
+        let run = || {
+            let mut asm = asm.clone();
+            llrm_support::debug::work_of(|| llrm_6502::peephole::hoist_loop_constant(&mut asm)).1
+        };
+        (0..3).map(|_| run()).min().expect("three runs") as f64
+    };
+    let ratio = work(2000) / work(500);
+    assert!(ratio < 7.0, "4x the loops took {ratio:.1}x the work");
+}
+
 #[test]
 fn a_reload_after_a_step_of_the_same_cell_is_dropped_when_a_is_dead() {
     use llrm_6502::peephole::drop_flag_reload;

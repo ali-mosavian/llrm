@@ -514,12 +514,12 @@ pub fn compiled_dumping(
     options.libcalls.extend(libgcc_calls(default, format.name()));
     let objects = bound.target.objects();
     let bytes = |built: &masm::Module| {
-        objbuild::written_in(built, name, layout_of(flags, format), format, objects)
+        objbuild::written_in(built, name, weighed_layout(flags, format), format, objects)
             .ok()
             .map(|object| object.len() as i64)
     };
     let unpadded = |built: &masm::Module| {
-        objbuild::unpadded_split(built, name, layout_of(flags, format), format, objects)
+        objbuild::unpadded_split(built, name, weighed_layout(flags, format), format, objects)
             .ok()
             .map(|(code, data)| llrm_codegen::driver::trial::Sizes { code, data })
     };
@@ -1001,15 +1001,27 @@ mod text_tests {
     }
 }
 
-/// One COMDAT per function where `-ffunction-sections` asks for it and the
-/// format has them (OMF); one segment for the module's code otherwise.
-fn layout_of(
+/// The definitions `-ffunction-sections` and `-fdata-sections` set apart, as
+/// the format has it: ELF sections, an OMF COMDAT per function.
+pub(crate) fn layout_of(
     flags: &Flags,
     format: llrm_target::object::Format,
 ) -> objbuild::CodeLayout {
-    if flags.function_sections && format == llrm_target::object::Format::Omf {
-        objbuild::CodeLayout::PerProcedure
-    } else {
-        objbuild::CodeLayout::OneSegment
+    match format {
+        llrm_target::object::Format::Elf => objbuild::CodeLayout::Own(flags.own_sections),
+        llrm_target::object::Format::Omf if flags.own_sections.functions => objbuild::CodeLayout::PerProcedure,
+        _ => objbuild::CodeLayout::OneSegment,
+    }
+}
+
+/// The layout a trial weighs an object in: ELF sections change where the code
+/// is, never what it is, and each one's header is no byte of the program.
+fn weighed_layout(
+    flags: &Flags,
+    format: llrm_target::object::Format,
+) -> objbuild::CodeLayout {
+    match layout_of(flags, format) {
+        objbuild::CodeLayout::Own(_) => objbuild::CodeLayout::OneSegment,
+        other => other,
     }
 }

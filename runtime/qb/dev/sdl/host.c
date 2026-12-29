@@ -11,6 +11,7 @@
 #include <unistd.h>
 
 #include "dev.h"
+#include "keys.h"
 #include "llrm_os.h"
 #include "qbsdl.h"
 #include "tick.h"
@@ -90,7 +91,7 @@ int main(int argc, char **argv)
     pthread_join(worker, 0);
     frame();
     if (getenv("QB_SDL_HOLD") && !sdl_interrupted()) {
-        while (!sdl_interrupted() && !sdl_key_waiting()) {
+        while (!sdl_interrupted() && !host_key_waiting()) {
             frame();
             SDL_Delay(FRAME_MS);
         }

@@ -6,7 +6,8 @@
 //! instructions as text; `-O<n>`: the mid-end's level, -O2 by default, as
 //! clang's `-O` of the same IR; `--no-opt`: no mid-end, for IR that is already
 //! optimized; `-f[no-]PASS`: a mid-end pass as gcc names it,
-//! `-fno-unroll-loops`; `--isel=dag`: accepted, the only selector). The
+//! `-fno-unroll-loops`; `-f[no-]function-sections`, `-f[no-]data-sections`: a
+//! section for each, on Linux; `--isel=dag`: accepted, the only selector). The
 //! platform is the module's `target triple`.
 
 use llrm_arm64::driver;
@@ -35,7 +36,7 @@ fn main() {
 
 fn run() -> i32 {
     let mut assembly = false;
-    let mut debug = false;
+    let mut emit = driver::Emit::default();
     let mut level = driver::Level::O2;
     let mut output = None;
     let mut input = None;
@@ -43,7 +44,7 @@ fn run() -> i32 {
     while let Some(argument) = arguments.next() {
         match argument.as_str() {
             "-S" => assembly = true,
-            "-g" => debug = true,
+            "-g" => emit.debug = true,
             "-debug-only=inline-cost" => {
                 llrm_env::preset("LLRM_INLINE_REMARKS");
                 llrm_env::preset("LLRM_EXP_INLINETRACE");
@@ -56,6 +57,7 @@ fn run() -> i32 {
                 eprintln!("llrm-arm64-llc: {other}: the DAG path is the only selector (--isel=dag)");
                 return 2;
             }
+            other if emit.own.take(other) => {}
             other if other.starts_with("-f") && driver::pass_flag(other) => {}
             other if other.starts_with("-O") => match driver::Level::parse(&other[2..]) {
                 Ok(parsed) => level = parsed,
@@ -92,7 +94,7 @@ fn run() -> i32 {
     let result = if assembly {
         driver::assembly(&text, platform, level).map(String::into_bytes)
     } else {
-        driver::object_file_with(&text, platform, &name, level, debug)
+        driver::object_file_with(&text, platform, &name, level, emit)
     };
     match result {
         Ok(bytes) => {

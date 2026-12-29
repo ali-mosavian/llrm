@@ -39,6 +39,16 @@ Clang's `BackendUtil` builds these only when passes are enabled. llrm must suppl
 | Pipeline tuning that does not ride in IR: loop unrolling, interchange, fusion, interleaving, loop and SLP vectorization, merge-functions, call-graph profile | `-f[no-]unroll-loops` forwarded; llrm has no vectorizer |
 | TLI preset: `-fveclib`, `-fno-builtin` (the latter rides as `nobuiltin`) | not forwarded; no vector library calls without a vectorizer |
 
+## Aligned data on the Z80
+
+sdldz80 packs areas byte to byte and takes no alignment. A global asked to be aligned to N is in an area of its own, `_CONST`, `_DATA` or
+`_BSS` with N after it, and the link must give that area an address that is a multiple of N:
+
+    sdldz80 -b _CODE=0x100 -b _DATA4=0x9000 out.ihx crt0.rel a.rel b.rel
+
+Without the option the object is misaligned and nothing warns. The assembly text names each option it needs in a comment. The program's
+start clears `_BSS4` as it does `_BSS`.
+
 ## Status (2026-10-26)
 
 | Target | State |
@@ -51,6 +61,15 @@ Clang's `BackendUtil` builds these only when passes are enabled. llrm must suppl
 | `x86_16-bcc` | Borland headers and medium libc |
 | `x86_32-dos`, `x86_16-dos` | `tests/cc/dos` programs against the llrm OS layer |
 | Corpus m16 | 65 of 65 modules compile at -Os and draw the Borland build's frames, polys and BMP md5 (`tools/qcport-run-cc.py`) |
+
+## Static links on m68k
+
+Compile with `-mcmodel=medium` what goes into a static glibc link. The default reaches data with a 16-bit offset from
+the code, as the pin's does, and a static image puts more than 32 KiB between them: the link fails with `relocation
+truncated to fit: R_68K_PC16`. Medium uses absolute addresses, as gcc does by default, at 2 more bytes a reference.
+Dynamic links of small programs need no flag.
+
+## The i8086 patch
 
 The i8086 patch (the fork branch `llrm/clang-i8086`, all in-tree, no patch files here):
 

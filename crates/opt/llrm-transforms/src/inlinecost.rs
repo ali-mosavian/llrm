@@ -147,7 +147,7 @@
 
 use std::collections::BTreeSet;
 
-use llrm_analysis::entryweight::Frequencies;
+use llrm_analysis::entryweight::{Flow, Frequencies};
 use llrm_mir::context::{ConstantId, ConstantKind, Context, GlobalId};
 use llrm_mir::datalayout::DataLayout;
 use llrm_mir::dense::{IdMap, IdSet};
@@ -598,10 +598,6 @@ struct Analyzer<'a> {
     /// (`onLoweredCall`, :732): the pin's verdict alone, no further boost.
     nested: bool,
     blocked_by_bound: bool,
-    /// A loop's exit test compares against a bound that this site's arguments
-    /// make constant: the copy knows its trip count (see
-    /// `Tti::inline_hints_known_loop_bound`).
-    loop_bound_known: bool,
     sroa_arg_costs: IdMap<ValueId, i64>,
     /// Selects whose condition this site's arguments made constant.
     folded_selects: u32,
@@ -651,7 +647,6 @@ impl<'a> Analyzer<'a> {
             decided_by_threshold: false,
             nested: false,
             blocked_by_bound: false,
-            loop_bound_known: false,
             sroa_arg_costs: IdMap::new(),
             folded_selects: 0,
         }
@@ -1427,9 +1422,6 @@ impl<'a> Analyzer<'a> {
             return false;
         }
         let Some(result) = operation.result else { return false };
-        if matches!(operation.opcode, Opcode::ICmp(_)) && !self.loop_bound_known {
-            self.loop_bound_known = self.tests_a_loop_against_an_argument_bound(inst, lhs, rhs);
-        }
         if let Operand::Value(left) = lhs
             && let Some((base, left_offset)) = self.offsets.get(&left).copied()
             && let Operand::Value(right) = rhs
@@ -1456,64 +1448,6 @@ impl<'a> Analyzer<'a> {
             }
         }
         self.handle_sroa(lhs, null_rhs)
-    }
-
-    /// Whether the compare `inst` ends a loop trip (it sits in a loop header or
-    /// in a block that branches back to one) and one side is a value this
-    /// site's arguments made constant while the other is not.
-    fn tests_a_loop_against_an_argument_bound(
-        &self,
-        inst: InstId,
-        lhs: Operand,
-        rhs: Operand,
-    ) -> bool {
-        let from_arguments =
-            |operand: Operand| matches!(operand, Operand::Value(_)) && self.constant(operand).is_some();
-        if from_arguments(lhs) == from_arguments(rhs) || (self.constant(lhs).is_some() && self.constant(rhs).is_some())
-        {
-            return false;
-        }
-        // The copy folds only where the loop unrolls whole: a bound over the
-        // pin's full-unroll threshold (`pin_full_unroll_threshold`, an
-        // unrolled body of at least one instruction a trip) leaves the copy
-        // as big as the callee (switch -O2: `bench_switch(2000)` kept beside
-        // its call, +402 B for the same clocks).
-        let bound = if from_arguments(lhs) { lhs } else { rhs };
-        if let Some(Simple::Int(_, trips)) = self.constant(bound) {
-            if trips > u128::from(crate::loopunrollpass::pin_full_unroll_threshold(3)) {
-                return false;
-            }
-        }
-        let Some(block) = self.callee.parent(inst) else { return false };
-        let headers = loop_headers(self.callee);
-        // the loop the compare ends: its own header, or the header it branches
-        // to
-        let header = if headers.contains(&block) {
-            Some(block)
-        } else {
-            self.callee.successors(block).into_iter().find(|next| headers.contains(next))
-        };
-        // Only an innermost loop is copied out whole (`LoopFullUnrollPass`
-        // takes a loop with no inner loop): the constant bound of an
-        // outer loop leaves its copy as big as the callee (idiv_loop_os -O2:
-        // `total(300)` kept beside the call, +128 B).
-        let Some(body) = header.and_then(|header| innermost_body(self.callee, header, &headers)) else { return false };
-        // The copy folds only where the loop's unrolled size is under the
-        // threshold too: the units of one trip's body, as many times as the
-        // bound (copy_runs -O2: `sum` inlined at two sites beside the calls).
-        if let Some(Simple::Int(_, trips)) = self.constant(bound) {
-            let trip: i64 = body
-                .iter()
-                .flat_map(|&block| self.callee.iter_block(BlockId(block)))
-                .map(|inst| self.code_size_of(inst).max(0))
-                .sum();
-            if trips.saturating_mul(trip.max(1) as u128)
-                > u128::from(crate::loopunrollpass::pin_full_unroll_threshold(3))
-            {
-                return false;
-            }
-        }
-        true
     }
 
     /// `isKnownNonNullInCallee` (:1974).
@@ -2993,7 +2927,6 @@ impl<'a> Analyzer<'a> {
             false
         } else if self.site.caller_size == CallerSize::Speed && !rate_off {
             self.grows_more_than_it_saves()
-                && !(self.loop_bound_known && self.site.tti.is_some_and(|tti| tti.inline_hints_known_loop_bound()))
         } else {
             // `yields`: whether the hint's yield stands at this site; the trial
             // compile that keeps the calls of a hinted callee does not take it.
@@ -3449,39 +3382,6 @@ fn only_reads_memory(info: &CallInfo) -> bool {
     !llrm_mir::memory::stated(&info.attrs).writes
 }
 
-/// The blocks of the natural loop of `header` where it holds no other loop.
-fn innermost_body(
-    function: &Function,
-    header: BlockId,
-    headers: &IdSet<BlockId>,
-) -> Option<llrm_support::hash::HashSet<u32>> {
-    let blocks: Vec<BlockId> = function.layout().to_vec();
-    let mut predecessors: HashMap<u32, Vec<BlockId>> = HashMap::default();
-    for &block in &blocks {
-        for next in function.successors(block) {
-            predecessors.entry(next.0).or_default().push(block);
-        }
-    }
-    let mut reached: llrm_support::hash::HashSet<u32> = llrm_support::hash::HashSet::default();
-    let mut stack = vec![header];
-    while let Some(block) = stack.pop() {
-        if reached.insert(block.0) {
-            stack.extend(function.successors(block));
-        }
-    }
-    let mut body: llrm_support::hash::HashSet<u32> = llrm_support::hash::HashSet::from_iter([header.0]);
-    let mut work: Vec<BlockId> =
-        predecessors.get(&header.0).into_iter().flatten().copied().filter(|latch| reached.contains(&latch.0)).collect();
-    while let Some(block) = work.pop() {
-        if body.insert(block.0) {
-            work.extend(
-                predecessors.get(&block.0).into_iter().flatten().copied().filter(|one| reached.contains(&one.0)),
-            );
-        }
-    }
-    body.iter().all(|&block| block == header.0 || !headers.contains(&BlockId(block))).then_some(body)
-}
-
 /// The headers of the callee's loops: targets of a retreating edge (D7).
 pub(crate) fn loop_headers(function: &Function) -> IdSet<BlockId> {
     let Some(&entry) = function.layout().first() else { return IdSet::new() };
@@ -3690,17 +3590,6 @@ fn relative_to_entry(
     llrm_analysis::entryweight::relative_to_entry(frequencies, block)
 }
 
-/// [`llrm_analysis::entryweight::entry_weight`].
-fn caller_entry_weight(
-    module: &Module,
-    layout: &DataLayout,
-    function: GlobalId,
-    addressed: &BTreeSet<GlobalId>,
-    frequencies: &Frequencies,
-) -> f64 {
-    llrm_analysis::entryweight::entry_weight(module, layout, function, addressed, frequencies)
-}
-
 fn caller_global_name(
     module: &Module,
     id: GlobalId,
@@ -3873,7 +3762,7 @@ pub fn sites(
         tti,
         decided,
         None,
-        &Frequencies::default(),
+        &Frequencies::default().over(module, layout, addressed),
     )
 }
 
@@ -3895,12 +3784,12 @@ pub fn sites_with_trials(
     tti: Option<&dyn llrm_mir::tti::Tti>,
     mut decided: Option<&mut Vec<(InstId, GlobalId, InlineCost)>>,
     mut trials: Option<&mut llrm_support::hash::SparseIdMap<InstId, crate::inline::Candidate>>,
-    held: &Frequencies,
+    flow: &Flow,
 ) -> llrm_support::hash::SparseIdMap<InstId, crate::inline::Candidate> {
     let mut out = llrm_support::hash::SparseIdMap::default();
     let GlobalKind::Function(caller) = &module.global(caller_id).kind else { return out };
-    let context = DecideContext { counts, addressed, recursive, params, size, always_only, tti, frequencies: held };
-    let frequencies = held.of(module, layout, caller_id, caller);
+    let context = DecideContext { counts, addressed, recursive, params, size, always_only, tti, flow };
+    let frequencies = flow.of(caller_id);
     // The calls to each callee here: a private callee all of whose calls are
     // here goes with the last one inlined.
     let mut here: llrm_support::hash::IndexMap<GlobalId, i64> = Default::default();
@@ -3981,7 +3870,7 @@ pub fn sites_with_trials(
 }
 
 /// What `decide` reads of the module besides the site.
-pub struct DecideContext<'a> {
+pub struct DecideContext<'a, 'm> {
     /// Direct calls by callee (`inline::call_counts`).
     pub counts: &'a crate::inline::Counter,
     /// The functions whose address is taken.
@@ -3992,8 +3881,8 @@ pub struct DecideContext<'a> {
     /// `-fno-inline-functions`: only `alwaysinline` is inlined.
     pub always_only: bool,
     pub tti: Option<&'a dyn llrm_mir::tti::Tti>,
-    /// The frequencies of the module's functions, kept from site to site.
-    pub frequencies: &'a Frequencies,
+    /// How often the module's functions and their blocks run.
+    pub flow: &'a Flow<'m>,
 }
 
 thread_local! {
@@ -4021,23 +3910,9 @@ fn other_sites_inline(
 ) -> bool {
     let before = PROBING_SITES.with(|flag| flag.replace(true));
     let mut all = true;
-    'callers: for (at, global) in module.globals.iter().enumerate() {
-        let GlobalKind::Function(other) = &global.kind else { continue };
-        if other.layout().is_empty() {
-            continue;
-        }
-        let other_id = GlobalId(at as u32);
-        let calls: Vec<InstId> = other
-            .walk()
-            .map(|(_, one)| one)
-            .filter(|&one| llrm_mir::memory::callee(&module.context, other, one) == Some(callee_id))
-            .filter(|&one| (other_id, one) != except)
-            .collect();
-        if calls.is_empty() {
-            continue;
-        }
-        let frequencies = context.frequencies.of(module, layout, other_id, other);
-        for one in calls {
+    'callers: for (&other_id, calls) in context.flow.callers().get(&callee_id).into_iter().flatten() {
+        let frequencies = context.flow.of(other_id);
+        for &one in calls.iter().filter(|&&one| (other_id, one) != except) {
             let inlined = decide(module, layout, other_id, one, context, &frequencies, None, &Default::default())
                 .is_some_and(|decision| {
                     decision.inline && !matches!(decision.cost, InlineCost::Cost { blocked: true, .. })
@@ -4083,7 +3958,7 @@ pub fn decide(
     if callee.layout().is_empty() || callee_id == caller_id || !crate::inline::copyable(module, callee) {
         return None;
     }
-    let entry_weight = || caller_entry_weight(module, layout, caller_id, context.addressed, context.frequencies);
+    let entry_weight = || context.flow.entry_weight(caller_id);
     let calls_left = context.counts.get(&callee_id).map(|count| count - taken.get(&callee_id).copied().unwrap_or(0));
     let mut site = Site {
         module,

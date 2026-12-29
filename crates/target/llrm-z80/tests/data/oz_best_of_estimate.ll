@@ -3,16 +3,16 @@ target datalayout = "e-p:16:8-i16:8-i32:8-i64:8-f32:8-f64:8-a:8-n8:16-S8"
 source_filename = "switch_peeled_table.c"
 target triple = "msp430"
 
-@start = dso_local global i32 0, align 2
+@start = dso_local global i32 0, align 1
 
 ; Function Attrs: minsize nounwind optsize
 define dso_local i32 @pick(i16 noundef %0, i16 noundef %1) #0 {
-  %3 = alloca i32, align 2
-  %4 = alloca i16, align 2
-  %5 = alloca i16, align 2
-  store i16 %0, ptr %4, align 2, !tbaa !7
-  store i16 %1, ptr %5, align 2, !tbaa !7
-  %6 = load i16, ptr %4, align 2, !tbaa !7
+  %3 = alloca i32, align 1
+  %4 = alloca i16, align 1
+  %5 = alloca i16, align 1
+  store i16 %0, ptr %4, align 1, !tbaa !7
+  store i16 %1, ptr %5, align 1, !tbaa !7
+  %6 = load i16, ptr %4, align 1, !tbaa !7
   switch i16 %6, label %14 [
     i16 192, label %7
     i16 194, label %8
@@ -45,70 +45,70 @@ define dso_local i32 @pick(i16 noundef %0, i16 noundef %1) #0 {
   ]
 
 7:                                                ; preds = %2
-  store i32 3, ptr %3, align 2
+  store i32 3, ptr %3, align 1
   br label %15
 
 8:                                                ; preds = %2
-  store i32 4, ptr %3, align 2
+  store i32 4, ptr %3, align 1
   br label %15
 
 9:                                                ; preds = %2
-  store i32 2, ptr %3, align 2
+  store i32 2, ptr %3, align 1
   br label %15
 
 10:                                               ; preds = %2
-  store i32 1, ptr %3, align 2
+  store i32 1, ptr %3, align 1
   br label %15
 
 11:                                               ; preds = %2, %2, %2, %2, %2, %2, %2, %2, %2, %2, %2, %2, %2, %2, %2, %2, %2, %2, %2, %2, %2, %2, %2, %2
-  %12 = load i16, ptr %5, align 2, !tbaa !7
+  %12 = load i16, ptr %5, align 1, !tbaa !7
   %13 = sext i16 %12 to i32
-  store i32 %13, ptr %3, align 2
+  store i32 %13, ptr %3, align 1
   br label %15
 
 14:                                               ; preds = %2
-  store i32 0, ptr %3, align 2
+  store i32 0, ptr %3, align 1
   br label %15
 
 15:                                               ; preds = %14, %11, %10, %9, %8, %7
-  %16 = load i32, ptr %3, align 2
+  %16 = load i32, ptr %3, align 1
   ret i32 %16
 }
 
 ; Function Attrs: minsize nounwind optsize
 define dso_local i16 @main() #0 {
-  %1 = alloca i16, align 2
-  %2 = alloca i32, align 2
-  %3 = alloca i16, align 2
-  %4 = alloca i32, align 2
-  store i16 0, ptr %1, align 2
+  %1 = alloca i16, align 1
+  %2 = alloca i32, align 1
+  %3 = alloca i16, align 1
+  %4 = alloca i32, align 1
+  store i16 0, ptr %1, align 1
   call void @llvm.lifetime.start.p0(ptr %2) #3
-  store i32 0, ptr %2, align 2, !tbaa !8
+  store i32 0, ptr %2, align 1, !tbaa !8
   call void @llvm.lifetime.start.p0(ptr %3) #3
-  %5 = load volatile i32, ptr @start, align 2, !tbaa !8
+  %5 = load volatile i32, ptr @start, align 1, !tbaa !8
   %6 = trunc i32 %5 to i16
-  store i16 %6, ptr %3, align 2, !tbaa !7
+  store i16 %6, ptr %3, align 1, !tbaa !7
   br label %7
 
 7:                                                ; preds = %22, %0
-  %8 = load i16, ptr %3, align 2, !tbaa !7
+  %8 = load i16, ptr %3, align 1, !tbaa !7
   %9 = icmp slt i16 %8, 256
   br i1 %9, label %10, label %25
 
 10:                                               ; preds = %7
   call void @llvm.lifetime.start.p0(ptr %4) #3
-  %11 = load i16, ptr %3, align 2, !tbaa !7
+  %11 = load i16, ptr %3, align 1, !tbaa !7
   %12 = call i32 @pick(i16 noundef %11, i16 noundef 9) #4
-  store i32 %12, ptr %4, align 2, !tbaa !8
-  %13 = load i32, ptr %4, align 2, !tbaa !8
+  store i32 %12, ptr %4, align 1, !tbaa !8
+  %13 = load i32, ptr %4, align 1, !tbaa !8
   %14 = icmp ne i32 %13, 0
   br i1 %14, label %15, label %21
 
 15:                                               ; preds = %10
-  %16 = load i16, ptr %3, align 2, !tbaa !7
+  %16 = load i16, ptr %3, align 1, !tbaa !7
   %17 = mul nsw i16 %16, 16
   %18 = sext i16 %17 to i32
-  %19 = load i32, ptr %4, align 2, !tbaa !8
+  %19 = load i32, ptr %4, align 1, !tbaa !8
   %20 = add nsw i32 %18, %19
   call void @report(i32 noundef %20) #4
   br label %21
@@ -118,9 +118,9 @@ define dso_local i16 @main() #0 {
   br label %22
 
 22:                                               ; preds = %21
-  %23 = load i16, ptr %3, align 2, !tbaa !7
+  %23 = load i16, ptr %3, align 1, !tbaa !7
   %24 = add nsw i16 %23, 1
-  store i16 %24, ptr %3, align 2, !tbaa !7
+  store i16 %24, ptr %3, align 1, !tbaa !7
   br label %7, !llvm.loop !10
 
 25:                                               ; preds = %7

@@ -211,7 +211,7 @@ fn whole_program_internalized(
 /// live names is deleted (`GlobalDCE`), after the mid-end.
 fn whole_program_swept(program: &mut Program) -> Result<(), String> {
     let mut manager = llrm_mir::passes::PassManager::default();
-    manager.add_program(llrm_transforms::globaldce::GlobalDce);
+    manager.add_program(llrm_transforms::globaldce::GlobalDce::Remove);
     manager.run(program).map(|_| ())
 }
 
@@ -255,9 +255,6 @@ fn program(
     } else {
         llrm_transforms::pipeline::unoptimized(&mut program)?;
     }
-    // the frame takes each `alloca`'s stated alignment: clamped here at every
-    // level, `-O0` included, and for any a pass added
-    llrm_transforms::pipeline::constrain_allocas(&mut program)?;
     if request.level != Level::O0 {
         let static_locals = !request.passes.iter().any(|flag| flag == "-fno-static-locals")
             && !llrm_support::env_set("LLRM_6502_NO_STATIC_LOCALS");
@@ -537,7 +534,7 @@ fn trial_inlined(
     let other_unroll = trial::take();
     // The loops the inlined copies hold that the threshold refused: the unroll
     // trial may take them with the pin's inlines made (`trial_unrolled`).
-    let joint = request.level == Level::Os && !other_unroll.0.is_empty();
+    let joint = request.level == Level::Os && !other_unroll.is_empty();
     let cut = trial::differing(&built.modules[0], &other.modules[0]);
     // The kept side is priced from its own assembly, which the result carries
     // to the unroll trial and the output; only the second compile's chain
@@ -624,7 +621,7 @@ fn judged_inlines(
     let all_unroll = trial::take();
     // The loops the copies hold that the threshold refused: the unroll trial
     // may take them with the pin's inlines made.
-    let joint = !all_unroll.0.is_empty();
+    let joint = !all_unroll.is_empty();
     // The inline+unroll pair makes every inline of the pin's, so it is the
     // kept side's alone: a candidate would build the same program again.
     let finished = |built: Program, noted, inlined: &[trial::Site], joint: bool| {
@@ -1005,11 +1002,10 @@ fn tail(
     // (`outline_rate`) and not at -Os, where bytes come first: the pass is
     // the pin's, bytes alone.
     let rate = outline_rate(request.level);
-    // at -O1 to -O3 a place is given up by the share of the module's clocks its
-    // calls add against the share of its bytes they save (`[share.speed]
-    // outline`)
-    let share = matches!(request.level, Level::O1 | Level::O2 | Level::O3)
-        .then(|| crate::routines::speed_share_percent("outline"));
+    // at -O2 and -O3 a place is given up by the share of the module's clocks
+    // its calls add against the share of its bytes they save
+    // (`[share.speed] outline`); -O1 is bytes first
+    let share = matches!(request.level, Level::O2 | Level::O3).then(|| crate::routines::speed_share_percent("outline"));
     // The outliner is also tried on the module as the allocator wrote it
     // before the transfer of known constants, which that pass makes differ
     // between copies of one run; it then runs on the outlined text, and the
@@ -1115,14 +1111,15 @@ fn trial_unrolled(
     let Some(limit) = tti.as_ref().and_then(|tti| tti.unroll_trial_threshold()) else {
         return kept_text(built, assembled);
     };
-    let (eligible, units) = trial::take();
+    let candidates = trial::take();
+    let eligible = &candidates.functions;
     let level_tried = matches!(request.level, Level::O1 | Level::O2 | Level::O3 | Level::Os);
     if !level_tried || (eligible.is_empty() && !joint) {
         return kept_text(built, assembled);
     }
     let debug = llrm_support::env_set("LLRM_DEBUG_TRIAL");
     if debug {
-        eprintln!("trial candidates: {} functions, {units} units", eligible.len());
+        eprintln!("trial candidates: {} functions, {} units", eligible.len(), candidates.units());
     }
     // The program the trials are priced against, as the kept side is written.
     let size = instructions(&built);
@@ -1132,34 +1129,58 @@ fn trial_unrolled(
     let own = |program: &mut Option<Program>| if joint { program.clone() } else { program.take() };
     let mut best: Option<Assembled> = None;
     let mut kept = assembled;
-    if !eligible.is_empty() {
-        let other = trial::with(limit, || program(text, request))?;
-        let growth = instructions(&other).saturating_sub(size);
-        if !trial_fits(growth) {
-            if debug {
-                eprintln!("trial unroll: {growth} instructions more: put back unpriced");
-            }
-        } else {
+    let mut next = (!eligible.is_empty()).then(Vec::new);
+    let mut retries = 0;
+    let mut grown = 0;
+    while let Some(out) = next.take() {
+        let (other, taken) = trial::attempt(limit, &out, || program(text, request));
+        let other = other?;
+        grown += instructions(&other).saturating_sub(size);
+        if trial_fits(grown) {
             let priced = match kept.take() {
                 Some(done) => done,
                 None => tail(own(&mut built).expect("the program"), request, true, false)?,
             };
-            let tried = tail(other, request, true, false)?;
-            let (saved, added) = (priced.clocks - tried.clocks, tried.bytes - priced.bytes);
-            let pays = trial_pays(request.level, saved, added, eligible.len());
+            let price = |tried: &Assembled| {
+                let (saved, added) = (priced.clocks - tried.clocks, tried.bytes - priced.bytes);
+                (saved, added, trial_pays(request.level, saved, added, eligible.len()))
+            };
+            // A retry is written with one layout first: a function's variants
+            // only make it cheaper, and most retries are put back.
+            let once = (!out.is_empty())
+                .then(|| crate::alloc::with_variant((true, true, true), || tail(other.clone(), request, true, false)))
+                .transpose()?;
+            let tried = match once {
+                Some(once) if !price(&once).2 => once,
+                _ => tail(other, request, true, false)?,
+            };
+            let (saved, added, pays) = price(&tried);
             if debug {
                 eprintln!(
-                    "trial unroll: {added:+} bytes, {saved:+} clocks saved: {}",
+                    "trial unroll without {out:?}: {added:+} bytes, {saved:+} clocks saved: {}",
                     if pays { "kept" } else { "put back" }
                 );
             }
+            kept = Some(priced);
             if pays {
                 best = Some(tried);
-                kept = Some(priced);
             } else {
-                best = Some(priced);
+                // One loop that grows the code took the unrolls beside it along
+                // (spill_store_order -O1: 410 B and 354,159 clk, 444 B and
+                // 826,719 with a fourth loop in the trial).
+                if retries < NARROWER_TRIALS {
+                    next = candidates.narrower(&taken, &out, saved);
+                    retries += 1;
+                }
             }
+        } else if debug {
+            // not tried again: fcmp_all's second trial did not pay and took its
+            // compile from 1.0 to 4.2 times the work at -O2
+            eprintln!("trial unroll without {out:?}: {grown} instructions more in all: put back unpriced");
         }
+    }
+    if best.is_none() {
+        best = kept.take();
     }
     // An unroll the trial kept is the baseline the pair is priced against: at
     // -O2 and -O3 it may have grown the code (loop_fusion: +1,701 B kept, the
@@ -1223,14 +1244,22 @@ fn trial_unrolled(
     Ok(if pays { tried } else { priced })
 }
 
-/// The instructions a trial may add before it is priced: the byte limit below
+/// How many times a refused unroll trial runs again without some of the loops
+/// it took. Together they add 10.5% to the compile's instructions over
+/// tests/run/c at -O2 and 3.3% at -Os; the second takes fill_nest -O1 from 393
+/// to 220 B and 285,319 to 54,304 clk.
+const NARROWER_TRIALS: usize = 2;
+
+/// The instructions the unroll trials of a compile may add together before one
+/// is not priced (each had the whole of it: loop_interchange -Os spent 131%
+/// more on two retries than without them): the byte limit below
 /// at about eight bytes an instruction (the programs' trials cost 5 to 60).
 /// Pricing selects every function, which is where the time goes: `fcmp_all`'s
 /// trial grew 1,423 instructions to 4,231 and took 14 s to price, 85,508 bytes
 /// more.
 const TRIAL_GROWTH_INSTRUCTIONS: usize = 2048;
 
-/// Whether a trial that adds `growth` instructions is priced at all.
+/// Whether a trial is priced at all, `growth` instructions added so far.
 pub fn trial_fits(growth: usize) -> bool {
     growth <= TRIAL_GROWTH_INSTRUCTIONS
 }
@@ -1317,9 +1346,9 @@ pub fn trial_pays(
     }
 }
 
-/// Whether `name` as the loops in `alt` costs less than the calls in
-/// `selected`: fewer bytes, the clocks (a trip through a loop weighs ten) only
-/// breaking a tie. A function either can't be priced for keeps its calls.
+/// Whether `name` as `alt` costs less than as `selected`, by
+/// [`alternative_pays`]; a trip through a loop weighs ten. A function either
+/// can't be priced for keeps `selected`.
 fn cheaper(
     module: &llrm_mir::module::Module,
     name: &str,
@@ -1366,15 +1395,28 @@ fn cheaper(
         eprintln!("cheaper {name}: alternative (clocks, bytes) {alt_cost:?} against kept {kept_cost:?}");
     }
     Ok(match (alt_cost, kept_cost) {
-        // -O1 keeps no more bytes and no more clocks (6502-UNROLL-O1)
-        (Some(alt), Some(kept)) if strict_at_o1 && request.level == Level::O1 => {
-            alt.0 <= kept.0 && alt.1 <= kept.1 && alt != kept
-        }
-        // bytes first at every level, clocks break a tie (user ruling
-        // 2026-11-14)
-        (Some(alt), Some(kept)) => (alt.1, alt.0) < (kept.1, kept.0),
+        (Some(alt), Some(kept)) => alternative_pays(request.level, alt, kept, strict_at_o1),
         _ => false,
     })
+}
+
+/// Whether a function's other form, `alt` (clocks, bytes), replaces `kept`.
+/// -O2 and -O3: fewer clocks, a byte worth the judge's rate (`routines.toml`
+/// `[judge]`, user ruling 2026-11-25). Else bytes first, clocks break a tie;
+/// with `strict_at_o1`, -O1 takes no more of either (6502-UNROLL-O1).
+pub fn alternative_pays(
+    level: Level,
+    alt: (u64, u64),
+    kept: (u64, u64),
+    strict_at_o1: bool,
+) -> bool {
+    let judged =
+        |(clocks, bytes): (u64, u64)| (clocks + u64::from(crate::routines::judge_clocks_per_byte()) * bytes, clocks);
+    match level {
+        Level::O2 | Level::O3 => judged(alt) < judged(kept),
+        Level::O1 if strict_at_o1 => alt.0 <= kept.0 && alt.1 <= kept.1 && alt != kept,
+        _ => (alt.1, alt.0) < (kept.1, kept.0),
+    }
 }
 
 /// The modules `tail` selects a function from beside the program's own: each
@@ -1492,9 +1534,10 @@ impl Keys {
         Self {
             texts: std::iter::once(Some(module)).chain(alternatives.each()).map(|one| one.map(printed)).collect(),
             settings: format!(
-                "{:?} {:?} {} {} {}\n{}",
+                "{:?} {:?} {:?} {} {} {}\n{}",
                 request.cpu,
                 request.level,
+                crate::alloc::fixed_variant(),
                 request.platform.zero_page,
                 request.platform.c_symbol_prefix,
                 crate::dagisel::function::switches(),
@@ -1590,25 +1633,6 @@ pub(crate) fn bytes_first_tuning() -> llrm_mir::target::Tuning {
 struct Mos6502Machine;
 
 impl llrm_mir::target::Machine for Mos6502Machine {
-    /// DEVIATE 6502-ALLOCA-ALIGN (owner 6502, exit 2027-03-13): the
-    /// frame keeps `STACK_ALIGN` (1); an `align 2` local from the front end is
-    /// clamped to it at pipeline entry, so `ptr & 1` is no longer folded to 0
-    /// for an object on an odd frame. The pin states what a frame keeps the
-    /// same way (`TargetFrameLowering::getStackAlignment`). Exit: even frames
-    /// and argument areas, then 2.
-    /// Off minus on, 6502 sim65, tests/run/c, 162 programs: Os +2,835 B / -49 K
-    /// clk (39 cells), O1 +1,296 B / -622 K clk, O2 +803 B / +1.45 M clk.
-    /// Renewed 2026-12-15, exit 2027-03-13, re-measure by 2027-01-14, owner
-    /// 6502.
-    fn kept_stack_align(&self) -> Option<u64> {
-        Some(crate::frame::STACK_ALIGN as u64)
-    }
-
-    /// An `alloca` aligned past this realigns the stack.
-    fn realigned_above(&self) -> Option<u64> {
-        Some(crate::frame::REALIGN_ABOVE)
-    }
-
     /// `lda (zp),y`: the index is `y`.
     fn index_register_bits(&self) -> Option<u32> {
         Some(8)
@@ -1700,6 +1724,9 @@ fn data_text(
         let GlobalKind::Variable(variable) = &global.kind else { continue };
         let Some(initializer) = variable.initializer else { continue };
         let name = global.name.owned().ok_or("an unnamed variable")?;
+        if llrm_mir::structors::Structors::of(&name).is_some() {
+            return Err(format!("{name}: the start-up runs no such list"));
+        }
         let mut bytes = vec![0u8; layout.alloc_size(&module.context.types, variable.ty) as usize];
         let mut words = Vec::new();
         write_constant(module, layout, initializer, variable.ty, &mut bytes, 0, &mut words)?;
@@ -1710,15 +1737,14 @@ fn data_text(
         if crate::select::exported(global.linkage) && label == name {
             out.push_str(&format!(".export {label}\n"));
         }
-        // up to the widest scalar the front end states a type's own alignment,
-        // asked for or not, and nothing is placed for it (row 6502-DATA-ALIGN).
-        // `.align` counts from the segment's start, which the linker's cfg
-        // must align as far: `machines/*.cfg` align to `MAX_DATA_ALIGN`
+        // no type is aligned here, so the source asked for this one. `.align`
+        // counts from the segment's start, which the linker's cfg must align
+        // as far: `machines/*.cfg` align to `MAX_DATA_ALIGN`
         let (align, aligned) = match variable.align {
             Some(align) if align > MAX_DATA_ALIGN => {
                 return Err(format!("{name} is aligned to {align}: past {MAX_DATA_ALIGN}"));
             }
-            Some(align) if align > crate::frame::REALIGN_ABOVE => (format!(".align {align}\n"), true),
+            Some(align) if align > 1 => (format!(".align {align}\n"), true),
             _ => (String::new(), false),
         };
         // a variable of zeros is BSS, which the platform's startup clears: it

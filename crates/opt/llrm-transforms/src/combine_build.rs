@@ -167,7 +167,7 @@ impl Combiner<'_> {
         };
         let mut operands = args.to_vec();
         operands.push(callee);
-        self.insert_before(at, Opcode::Call(Box::new(info)), ty, operands, Flags::default())
+        self.insert_before(at, Opcode::Call(llrm_mir::opcode::Shared::new(info)), ty, operands, Flags::default())
     }
 
     /// `Builder.CreateIntrinsic(umul/smul.with.overflow, {a, b})`: the call,
@@ -198,7 +198,13 @@ impl Combiner<'_> {
             attrs: Vec::new(),
             tail: Tail::default(),
         };
-        let new = self.insert_before(at, Opcode::Call(Box::new(info)), pair, vec![a, b, callee], Flags::default());
+        let new = self.insert_before(
+            at,
+            Opcode::Call(llrm_mir::opcode::Shared::new(info)),
+            pair,
+            vec![a, b, callee],
+            Flags::default(),
+        );
         self.value_of(new)
     }
 
@@ -279,6 +285,32 @@ impl Combiner<'_> {
         }
         let new = self.insert_before(at, Opcode::Cast(op), ty, vec![v], flags);
         self.value_of(new)
+    }
+
+    /// `Builder.CreateBitOrPointerCast(v, ty)` before `at`.
+    ///
+    /// <https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/include/llvm/IR/IRBuilder.h#L2340>
+    pub fn create_bit_or_pointer_cast(
+        &mut self,
+        at: InstId,
+        v: Operand,
+        ty: TypeId,
+    ) -> Operand {
+        let from = self.type_of(v);
+        if from == ty {
+            return v;
+        }
+        let types = &self.context.types;
+        let scalar = |ty| match types.get(ty) {
+            Type::Vector { element, .. } => types.get(*element),
+            other => other,
+        };
+        let op = match (scalar(from), scalar(ty)) {
+            (Type::Pointer(_), Type::Int(_)) => CastOp::PtrToInt,
+            (Type::Int(_), Type::Pointer(_)) => CastOp::IntToPtr,
+            _ => CastOp::BitCast,
+        };
+        self.create_cast(at, op, v, ty, Flags::default())
     }
 
     /// `Builder.CreateICmp(pred, a, b)`.

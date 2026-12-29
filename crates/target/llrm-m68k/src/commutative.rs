@@ -26,7 +26,7 @@
 //! drops the per-trip `move.l %d1,%d0`. The pin's `SrcRegMap`/`DstRegMap` rule
 //! has only the physical form of this.
 //!
-//! DEVIATE M68K-ACC-COMMUTE (owner m68k, exit 2026-12-31): that
+//! DEVIATE M68K-ACC-COMMUTE (owner m68k, exit 2027-03-31): that
 //! virtual-register form. Reason: gcc ties the accumulator. Without it
 //! (2026-12-07) the corpus programs that change are 1.1-2.7% slower at
 //! -O1..-O3 (geomean; fib 68020 -O2 +24%), corpus bytes -12 to +158 per level

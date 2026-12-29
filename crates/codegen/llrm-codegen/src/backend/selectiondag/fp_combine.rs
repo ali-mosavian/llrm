@@ -30,11 +30,34 @@ use super::fp_value::{self, FpClass};
 use super::isd::ISD;
 use super::mvt::{EVT, MVT};
 
-/// `TargetLowering::NegatibleCost`, in the pin's order; `Expensive` is `None`.
+/// `TargetLowering::NegatibleCost`, in the pin's order, with what a target of
+/// positive constants adds on each side of `Neutral`. An expression that
+/// cannot be negated is `None`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Cost {
-    Cheaper,
-    Neutral,
+    /// A negation goes away.
+    Cheaper = -2,
+    /// A negative constant becomes positive.
+    PositiveConstant = -1,
+    Neutral = 0,
+    /// A positive constant becomes negative.
+    NegativeConstant = 1,
+}
+
+impl Cost {
+    fn is_gain(self) -> bool {
+        self < Cost::Neutral
+    }
+
+    /// Whether negating both factors of a product or a quotient is a gain. A
+    /// sign that only moves from one constant to the other is none, or it
+    /// would move back.
+    fn pair_is_gain(
+        self,
+        other: Cost,
+    ) -> bool {
+        self as i32 + (other as i32) < 0
+    }
 }
 
 /// `MaxRecursionDepth`.
@@ -220,10 +243,13 @@ impl<H: CombineHooks> DagCombiner<'_, H> {
                     return None;
                 }
                 // DEVIATE FP3: where constants are canonically positive,
-                // negating a negative one is a gain.
-                let positive = self.tli.is_some_and(|tli| tli.positive_fp_constants())
-                    && self.fp_const(op).is_some_and(|c| c.negative);
-                Some((made, if positive { Cost::Cheaper } else { Cost::Neutral }))
+                // negating a negative one is a gain and a positive one a loss.
+                let cost = match self.tli.is_some_and(|tli| tli.positive_fp_constants()) {
+                    false => Cost::Neutral,
+                    true if self.fp_const(op).is_some_and(|c| c.negative) => Cost::PositiveConstant,
+                    true => Cost::NegativeConstant,
+                };
+                Some((made, cost))
             }
             ISD::BuildVector => {
                 // Only a build vector of constants.
@@ -312,7 +338,7 @@ impl<H: CombineHooks> DagCombiner<'_, H> {
         op: SDValue,
     ) -> Option<SDValue> {
         let (negated, cost) = self.negated_expression(op, 0)?;
-        (cost <= Cost::Cheaper).then_some(negated)
+        cost.is_gain().then_some(negated)
     }
 
     /// `visitFADD`.
@@ -499,7 +525,7 @@ impl<H: CombineHooks> DagCombiner<'_, H> {
         let (neg, cost) = self.negated_expression(n1, 0)?;
         // DEVIATE FP3: with positive constants `fadd A, (fmul B, -K)` is
         // `fsub`, so a neutral negation would flip it back and forth.
-        if cost > Cost::Cheaper && self.tli.is_some_and(|tli| tli.positive_fp_constants()) {
+        if !cost.is_gain() && self.tli.is_some_and(|tli| tli.positive_fp_constants()) {
             return None;
         }
         Some(self.dag.get_node_flags(ISD::FAdd, vt, &[n0, neg], flags))
@@ -651,8 +677,7 @@ impl<H: CombineHooks> DagCombiner<'_, H> {
         // (fdiv (fneg X), (fneg Y)) -> (fdiv X, Y)
         let (neg0, cost0) = self.negated_expression(n0, 0)?;
         let (neg1, cost1) = self.negated_expression(n1, 0)?;
-        (cost0 == Cost::Cheaper || cost1 == Cost::Cheaper)
-            .then(|| self.dag.get_node_flags(ISD::FDiv, vt, &[neg0, neg1], flags))
+        cost0.pair_is_gain(cost1).then(|| self.dag.get_node_flags(ISD::FDiv, vt, &[neg0, neg1], flags))
     }
 
     fn int_const(
@@ -818,7 +843,6 @@ impl<H: CombineHooks> DagCombiner<'_, H> {
         // -N0 * -N1 --> N0 * N1
         let (neg0, cost0) = self.negated_expression(n0, 0)?;
         let (neg1, cost1) = self.negated_expression(n1, 0)?;
-        (cost0 == Cost::Cheaper || cost1 == Cost::Cheaper)
-            .then(|| self.dag.get_node_flags(ISD::FMul, vt, &[neg0, neg1], flags))
+        cost0.pair_is_gain(cost1).then(|| self.dag.get_node_flags(ISD::FMul, vt, &[neg0, neg1], flags))
     }
 }

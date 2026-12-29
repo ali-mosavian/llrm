@@ -13,8 +13,17 @@ fn a_constant_the_loop_reads_is_made_ahead_of_it() {
     let body: Vec<&str> =
         asm.lines().skip_while(|l| !l.contains("_sum proc")).take_while(|l| !l.contains("_sum endp")).collect();
     let made = body.iter().position(|l| l.contains("780903145")).unwrap_or_else(|| panic!("{asm}"));
-    let top = body.iter().position(|l| l.trim_start().starts_with("align")).unwrap_or_else(|| panic!("{asm}"));
+    let top = loop_top(&body).unwrap_or_else(|| panic!("{asm}"));
     assert!(made < top, "the constant is made inside the loop: {asm}");
+}
+
+/// The loop's header: the label the first backward jump goes to. (-O1 aligns no
+/// loop on x86-32, DEVIATE ALIGN-O1, so no `align` marks it.)
+fn loop_top(body: &[&str]) -> Option<usize> {
+    (0..body.len()).find_map(|at| {
+        let target = body[at].trim_start().strip_prefix('j')?.split_whitespace().nth(1)?;
+        body[..at].iter().position(|line| line.strip_suffix(':') == Some(target))
+    })
 }
 
 fn recsum(march: &str) -> String {
@@ -41,7 +50,7 @@ fn a_trip_of_a_magic_multiply_loop_has_no_extra_copy() {
     let asm = recsum("-march=i486");
     let body: Vec<&str> =
         asm.lines().skip_while(|l| !l.contains("_sum proc")).take_while(|l| !l.contains("_sum endp")).collect();
-    let top = body.iter().position(|l| l.trim_start().starts_with("align")).unwrap_or_else(|| panic!("{asm}"));
+    let top = loop_top(&body).unwrap_or_else(|| panic!("{asm}"));
     let trip =
         body[top + 1..].iter().filter(|l| !l.ends_with(':')).take_while(|l| !l.trim_start().starts_with("jne")).count()
             + 1;

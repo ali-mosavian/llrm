@@ -136,7 +136,7 @@ rep_stos_cell           =    =    =    =    =    =    =    =
 rep_movs                =   =    =    =    =    =    =    =    # Intel's 80386 table: REP MOVS is 8+4n.
 rep_movs_cell           =    =    =    =    =    =    =    =
 mul_r32                =    =    =     =    =    =    =    =
-leave                   =    =    2    =    =    =    =    =
+leave                   =    =    =    =    =    =    =    =
 x87_load                =    =    =    =    =    =    =    =   # GCC's i386 table: x87 loads/stores eight units, arithmetic 23/27/88. Memory arithmetic includes both components.
 x87_exchange           =     =    =    =    =    =    =    =   # 80387 register exchange is eighteen clocks.
 x87_copy               =     =    =    =    =    =    =    =
@@ -222,7 +222,7 @@ rep_stos_cell           =    =    =    =    =    =    =    =
 rep_movs                =   =    =    =    =    =    =    = 
 rep_movs_cell           =    =    =    =    =    =    =    =
 mul_r32                =    =    =     =    =    =    =    =
-leave                   =    =    2    =    =    =    =    =
+leave                   =    =    =    =    =    =    =    =
 x87_load                =    =    =    =    =    =    =    =
 x87_exchange           =     =    =    =    =    =    =    =
 x87_copy               =     =    =    =    =    =    =    =

@@ -52,8 +52,16 @@ use crate::support::hash::HashSet;
 
 pub const IMPLICIT_DEF: &str = "implicit_def";
 
+#[cfg(test)]
+thread_local! {
+    /// How many instructions were asked whether they are an `implicit_def`.
+    pub(crate) static ASKED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// `one` defines a value and nothing else: an `implicit_def`.
 pub(crate) fn implicit_def_of(one: &Insn) -> Option<u32> {
+    #[cfg(test)]
+    ASKED.with(|asked| asked.set(asked.get() + 1));
     let what = one.what.as_ref()?;
     (what.name.as_deref() == Some(IMPLICIT_DEF) && one.defines.len() == 1 && one.uses.is_empty())
         .then(|| one.defines[0])

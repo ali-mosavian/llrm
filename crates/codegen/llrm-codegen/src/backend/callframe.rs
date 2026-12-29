@@ -86,12 +86,16 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use llrm_lir::registers::RegId;
+use llrm_mir::hash::HashMap;
 
 use crate::backend::liveness;
 use crate::backend::storedhomes::may_write;
 use crate::model::ir::{Imm, Loc, Operation, Reg, Semantics};
 use crate::model::lir::{Insn, LirBody};
 use crate::model::passes::LIRTransform;
+
+#[cfg(test)]
+thread_local! { static BLOCKS_READ: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
 
 pub struct CallFrameOpt {
     /// `SlotSize`: the bytes a push moves the stack pointer by.
@@ -609,6 +613,49 @@ enum Class {
     Exit,
 }
 
+/// The values one instruction or phi of a body reads, for
+/// `MRI->hasOneNonDBGUse`. The pass keeps it true of the loads it folds: a
+/// store of a value becomes the one push of it, and a folded load's address is
+/// read by the push instead.
+struct Reads {
+    /// The reader of each value, None where there are several.
+    reader: HashMap<u32, Option<usize>>,
+}
+
+impl Reads {
+    fn of(body: &LirBody) -> Self {
+        let mut reader = HashMap::default();
+        let mut readers = 0;
+        let mut read = |values: &mut dyn Iterator<Item = u32>| {
+            for value in values {
+                let one = reader.entry(value).or_insert(Some(readers));
+                if *one != Some(readers) {
+                    *one = None;
+                }
+            }
+            readers += 1;
+        };
+        for block in body.blocks.iter() {
+            #[cfg(test)]
+            BLOCKS_READ.set(BLOCKS_READ.get() + 1);
+            for insn in block.insns.iter() {
+                read(&mut insn.uses.iter().copied());
+            }
+            for phi in block.phis.iter() {
+                read(&mut phi.incoming.iter().map(|&(_, value)| value));
+            }
+        }
+        Self { reader }
+    }
+
+    fn once(
+        &self,
+        value: u32,
+    ) -> bool {
+        matches!(self.reader.get(&value), Some(Some(_)))
+    }
+}
+
 /// One call sequence (`CallContext`), its instructions held by identity.
 struct CallContext {
     block: usize,
@@ -638,22 +685,24 @@ impl CallFrameOpt {
                 }
             }
         }
+        if contexts.iter().all(|one| !one.use_push) {
+            return body.clone();
+        }
         let dynamic = self.has_var_sized || self.allocates_dynamically(body);
         // The stack at the first local: the return address and the registers
         // the prologue will push, not known before allocation.
         let pushed = if self.in_bytes && self.call_alignment > self.slot { self.saved_pushes(body) } else { 0 };
         let entry = (self.slot + self.slot * pushed) % self.call_alignment.max(1);
         let phase = self.call_phase(entry, &contexts, dynamic, Self::has_locals(body));
-        if !self.is_profitable_in_bytes(body, &contexts, dynamic, phase, entry) {
+        let reads = Reads::of(body);
+        if !self.is_profitable_in_bytes(body, &reads, &contexts, dynamic, phase, entry) {
             return body.clone();
         }
         let mut out = body.clone();
-        let mut changed = false;
         for context in contexts.iter().filter(|c| c.use_push) {
-            self.adjust_call_sequence(&mut out, context);
-            changed = true;
+            self.adjust_call_sequence(&mut out, &reads, context);
         }
-        if changed { out } else { body.clone() }
+        out
     }
 
     /// The phase `isProfitable` prices the pads at: the calls' alone
@@ -940,14 +989,15 @@ impl CallFrameOpt {
     /// pops, a one-slot pad as a push, and the reserved area's own
     /// prologue `sub` and epilogue `add`s. Still one verdict per function.
     ///
-    /// DEVIATE CFO-BYTES (owner x87, exit 2026-12-31): the pin
-    /// prices ~3 bytes a form and realigns by `isAligned(StackAlign,
+    /// DEVIATE CFO-BYTES (owner x87, exit 2027-03-24, checked 2026-12-24): the
+    /// pin prices ~3 bytes a form and realigns by `isAligned(StackAlign,
     /// ExpectedDist)` from phase 0; ours realigns at the frame's chosen phase
     /// ([`Self::call_phase`]), where the estimates chose pushes the encoder
     /// makes longer. Rows M32-CFO-BYTES-OS / -O2.
     fn is_profitable_in_bytes(
         &self,
         body: &LirBody,
+        reads: &Reads,
         contexts: &[CallContext],
         has_var_sized: bool,
         phase: i64,
@@ -1108,10 +1158,10 @@ impl CallFrameOpt {
                 };
                 // A once-read load of the argument folds into `push [m]`: its
                 // `mov` goes too.
-                let insns: Vec<Arc<Insn>> = body.blocks[context.block].insns.iter().cloned().collect();
+                let insns = &body.blocks[context.block].insns;
                 let folded = match &source {
                     Loc::Held(held) if !self.slow_two_mem_ops => self
-                        .can_fold_into_reg_push(body, &insns, &context.setup, held.value)
+                        .can_fold_into_reg_push(reads, insns, &context.setup, held.value)
                         .and_then(|at| insns[at].what.clone()),
                     _ => None,
                 };
@@ -1348,6 +1398,7 @@ impl CallFrameOpt {
     fn adjust_call_sequence(
         &self,
         body: &mut LirBody,
+        reads: &Reads,
         context: &CallContext,
     ) {
         let mut insns: Vec<Arc<Insn>> = body.blocks[context.block].insns.iter().cloned().collect();
@@ -1397,7 +1448,7 @@ impl CallFrameOpt {
             // If a push from memory is not slow here, fold the argument's load.
             if let Loc::Held(held) = source_loc
                 && !self.slow_two_mem_ops
-                && let Some(def_at) = self.can_fold_into_reg_push(body, &insns, &setup, held.value)
+                && let Some(def_at) = self.can_fold_into_reg_push(reads, &insns, &setup, held.value)
             {
                 let def = Arc::clone(&insns[def_at]);
                 let [Loc::Mem(cell)] = def.what.as_ref().expect("semantics").sources.as_slice() else { unreachable!() };
@@ -1429,21 +1480,13 @@ impl CallFrameOpt {
     /// nothing from there to the setup may write its cell.
     fn can_fold_into_reg_push(
         &self,
-        body: &LirBody,
+        reads: &Reads,
         insns: &[Arc<Insn>],
         setup: &Arc<Insn>,
         value: u32,
     ) -> Option<usize> {
         // Make sure this is the only use of the value.
-        let reads: usize = body
-            .blocks
-            .iter()
-            .map(|block| {
-                block.insns.iter().filter(|one| one.uses.contains(&value)).count()
-                    + block.phis.iter().filter(|phi| phi.incoming.iter().any(|&(_, v)| v == value)).count()
-            })
-            .sum();
-        if reads != 1 {
+        if !reads.once(value) {
             return None;
         }
         let setup_at = insns.iter().position(|one| Arc::ptr_eq(one, setup))?;
@@ -1482,7 +1525,7 @@ mod tests {
     use llrm_lir::{Held, Imm, Mem};
 
     use super::*;
-    use crate::model::lir::LirBlock;
+    use crate::model::lir::{LirBlock, Phi};
     use crate::support::hash::IndexMap;
 
     fn pass() -> CallFrameOpt {
@@ -1642,6 +1685,66 @@ mod tests {
         let push = &after.blocks[0].insns[2];
         assert!(matches!(push.what.as_ref().unwrap().sources.as_slice(), [Loc::Mem(_)]), "{push:?}");
         assert_eq!((push.uses.clone(), push.undefs.clone()), (vec![8], vec![7]), "{push:?}");
+    }
+
+    #[test]
+    fn a_value_is_read_once_by_one_reader_however_often_it_names_it() {
+        let mut whole = body(vec![
+            insn(0, Operation::Move, "mov", vec![], vec![], vec![], vec![1, 1, 2]),
+            insn(0, Operation::Move, "mov", vec![], vec![], vec![], vec![2]),
+        ]);
+        let mut block = LirBlock::new(1, vec![]);
+        block.phis =
+            vec![Phi { result: 9, incoming: vec![(0, 3), (1, 3)] }, Phi { result: 10, incoming: vec![(0, 1), (1, 4)] }]
+                .into();
+        whole.blocks.push(block.into());
+        let reads = Reads::of(&whole);
+        assert_eq!([1, 2, 3, 4, 5].map(|value| reads.once(value)), [false, false, true, true, false]);
+    }
+
+    /// Who reads an argument's value was counted over the whole function for
+    /// every pushed argument: 6.6 M instructions became 23.7 M where the
+    /// function doubled.
+    #[test]
+    fn the_blocks_are_read_once_whatever_the_number_of_calls() {
+        let calls = |count: u32| {
+            let mut whole = body(vec![]);
+            whole.blocks = (0..count)
+                .map(|at| {
+                    let (first, second) = (2 * at + 1, 2 * at + 2);
+                    let load = |value: u32| {
+                        let cell = Mem { through: RegId::DI, offset: value as i64 * 4, ..Mem::new(None, 4) };
+                        insn(0, Operation::Move, "mov", vec![held(value)], vec![Loc::Mem(cell)], vec![value], vec![900])
+                    };
+                    let mut block = LirBlock::new(
+                        at as i64,
+                        vec![
+                            load(first),
+                            load(second),
+                            setup(8),
+                            store(4, held(first), vec![first]),
+                            store(0, held(second), vec![second]),
+                            call(),
+                            destroy(8),
+                        ],
+                    );
+                    block.succ = vec![at as i64 + 1].into();
+                    block
+                })
+                .collect();
+            BLOCKS_READ.set(0);
+            let after = pass().run(&whole);
+            for block in after.blocks.iter() {
+                let names: Vec<_> = block.insns.iter().filter_map(|one| name_of(one)).collect();
+                assert_eq!(
+                    names,
+                    ["call_frame_setup", "push", "push", "call", "call_frame_destroy"],
+                    "premise: folded"
+                );
+            }
+            BLOCKS_READ.get()
+        };
+        assert_eq!((calls(4), calls(8)), (4, 8));
     }
 
     /// `f(a, v)` with `v` volatile folded `mov eax,[v]` into `push [v]` and

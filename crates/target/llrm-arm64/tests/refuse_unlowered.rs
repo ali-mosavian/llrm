@@ -3,17 +3,15 @@
 
 use std::process::Command;
 
+#[path = "support/cross_tools.rs"]
+mod cross_tools;
+
 const HEAD: &str = "target datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32\"\ntarget triple = \"aarch64-unknown-linux-gnu\"\n";
 
 /// Compiles `body` and runs `f` from a C `main` under qemu: its exit status is
 /// `f(n) & 63`.
 fn address_modulo_64(body: &str) -> i32 {
-    for tool in ["aarch64-linux-gnu-gcc", "qemu-aarch64"] {
-        assert!(
-            Command::new(tool).arg("--version").output().is_ok_and(|said| said.status.success()),
-            "environment fault: {tool} is missing"
-        );
-    }
+    cross_tools::require();
     let scratch = tempfile::tempdir().unwrap();
     let dir = scratch.path();
     let (source, object, main, elf) = (dir.join("g.ll"), dir.join("g.o"), dir.join("m.c"), dir.join("g.elf"));

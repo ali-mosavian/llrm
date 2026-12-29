@@ -209,7 +209,7 @@ impl FixupBw {
         // The rest of the register is live afterwards but was not before: the
         // `implicit-def` of the super register on a `MOV8rm`, `MOV16rm`,
         // `MOV8rr` or `MOV16rr` with no implicit use (L254).
-        (undef_super || make::rest_of_root(regs, dest).is_subset(dead)).then(|| {
+        (undef_super || make::rest_of_root(regs, dest).is_some_and(|rest| rest.is_subset(dead))).then(|| {
             let Loc::Reg(wide) = make::dword_of(regs, dest) else { unreachable!("a register") };
             wide
         })

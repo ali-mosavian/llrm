@@ -22,7 +22,8 @@ fn without_the_file_an_arm64_register_is_no_lane_and_after_it_the_x86_lanes_are_
     assert!(std::panic::catch_unwind(|| Lanes::span(reg::V3, 0, 1)).is_err(), "premise: the x86 table has no v3");
     {
         let _file = lanes::enter(Regs(&REGISTER_INFO));
-        assert_eq!(Lanes::count(), 32 + 31 + 2 + 32, "32 flags, x0-x30, sp, xzr, v0-v31");
+        let flags = Lanes::flags(u32::MAX).iter().count();
+        assert_eq!(Lanes::count(), flags + 31 + 2 + 32, "the flags, x0-x30, sp, xzr, v0-v31");
     }
     assert_eq!(Lanes::count(), 119, "x86's table again");
 }

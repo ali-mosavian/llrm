@@ -6,10 +6,12 @@
 //! declaration standing for the definition it resolves to.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
-use crate::context::{ConstantExpr, ConstantKind, GlobalId};
+use crate::bodymemo::BodyState;
+use crate::context::{ConstantExpr, ConstantKind, Context, GlobalId};
 use crate::memory;
-use crate::module::{Function, GlobalKind, InstId, Linkage, MetadataOperand, Module, Operand};
+use crate::module::{Function, GlobalKind, InstId, Linkage, Mark, MetadataOperand, Module, Operand};
 use crate::opcode::Opcode;
 use crate::passes::{ModuleAnalyses, ModuleAnalysis};
 use crate::program::{Program, ProgramAnalyses, ProgramAnalysis};
@@ -63,20 +65,31 @@ fn calls(
     )
 }
 
+/// The functions the calls of `function` name or list, and whether one may
+/// reach any.
+fn reached_by(
+    module: &Module,
+    function: &Function,
+) -> (BTreeSet<GlobalId>, bool) {
+    let (mut called, mut any) = (BTreeSet::new(), false);
+    for (_, inst) in function.walk().filter(|&(_, inst)| calls(function, inst)) {
+        match reached(module, function, inst) {
+            Some(found) => called.extend(found),
+            None => any = true,
+        }
+    }
+    (called, any)
+}
+
 impl CallGraph {
     pub fn new(module: &Module) -> Self {
         crate::counts::bump(crate::counts::Event::CallGraphs);
         let mut callees = BTreeMap::new();
         let mut unknown = BTreeSet::new();
         for (id, _, function) in module.functions().filter(|(_, _, function)| !function.is_declaration()) {
-            let mut called = BTreeSet::new();
-            for (_, inst) in function.walk().filter(|&(_, inst)| calls(function, inst)) {
-                match reached(module, function, inst) {
-                    Some(found) => called.extend(found),
-                    None => {
-                        unknown.insert(id);
-                    }
-                }
+            let (called, any) = reached_by(module, function);
+            if any {
+                unknown.insert(id);
             }
             callees.insert(id, called);
         }
@@ -374,7 +387,7 @@ fn addressed_skipping(
 ) -> BTreeSet<GlobalId> {
     let mut out = module_named(module, stale);
     for (_, _, function) in module.functions() {
-        out.extend(body_calls(module, function).named);
+        out.extend(named_by(&module.context, function).iter());
     }
     out
 }
@@ -441,39 +454,44 @@ pub struct BodyCalls {
     /// Its direct calls, in the body's order.
     pub calls: Vec<DirectCall>,
     /// The functions it names but as a callee, and its personality.
-    pub named: BTreeSet<GlobalId>,
+    pub named: Arc<BTreeSet<GlobalId>>,
 }
 
 thread_local! {
     static BODY_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static NAME_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-/// How many bodies this thread has read with [`body_calls`], for a test that
+/// How many bodies this thread has read with [`calls_in`], for a test that
 /// a pass keeping the reads across edits does not read every body again.
 pub fn body_reads() -> usize {
     BODY_READS.with(std::cell::Cell::get)
 }
 
+/// How many bodies this thread has read for the globals they name
+/// ([`named_by`]).
+pub fn name_reads() -> usize {
+    NAME_READS.with(std::cell::Cell::get)
+}
+
+/// What `function` says of the module's calls and names.
 pub fn body_calls(
     module: &Module,
     function: &Function,
 ) -> BodyCalls {
+    BodyCalls { calls: calls_in(module, function), named: named_by(&module.context, function) }
+}
+
+/// The direct calls of `function`, in the body's order.
+pub fn calls_in(
+    module: &Module,
+    function: &Function,
+) -> Vec<DirectCall> {
     BODY_READS.with(|reads| reads.set(reads.get() + 1));
-    let context = &module.context;
-    let mut found = BodyCalls::default();
-    let mut work = Vec::new();
-    work.extend(function.personality);
+    let mut calls = Vec::new();
     for (_, inst) in function.walk() {
         let instruction = function.instruction(inst);
-        let callee = memory::callee(context, function, inst);
-        let skip = usize::from(callee.is_some());
-        let kept = instruction.operands.len() - skip;
-        work.extend(
-            instruction.operands[..kept]
-                .iter()
-                .filter_map(|&operand| if let Operand::Constant(id) = operand { Some(id) } else { None }),
-        );
-        let Some(callee) = callee else { continue };
+        let Some(callee) = memory::callee(&module.context, function, inst) else { continue };
         // DeadArgumentElimination.cpp `surveyFunction`: a call whose function
         // type is not the callee's own is a use that keeps the signature.
         let plain = match &instruction.opcode {
@@ -482,10 +500,41 @@ pub fn body_calls(
             }),
             _ => false,
         };
-        found.calls.push(DirectCall { callee, inst, plain });
+        calls.push(DirectCall { callee, inst, plain });
     }
-    found.named = named_through(context, work);
-    found
+    calls
+}
+
+/// The globals `function` names but as a callee, its personality among them:
+/// read once per state of the body, however many passes ask of the module.
+pub fn named_by(
+    context: &Context,
+    function: &Function,
+) -> Arc<BTreeSet<GlobalId>> {
+    let read = || {
+        let mut work: Vec<_> = function.personality.into_iter().collect();
+        for (_, inst) in function.walk() {
+            let operands = &function.instruction(inst).operands;
+            let skip = usize::from(memory::callee(context, function, inst).is_some());
+            work.extend(
+                operands[..operands.len() - skip]
+                    .iter()
+                    .filter_map(|&operand| if let Operand::Constant(id) = operand { Some(id) } else { None }),
+            );
+        }
+        named_through(context, work)
+    };
+    let named = function
+        .named
+        .get(
+            BodyState::of(context, function),
+            || {
+                NAME_READS.with(|reads| reads.set(reads.get() + 1));
+                Arc::new(read())
+            },
+        );
+    debug_assert_eq!(*named, read(), "the names kept are not the body's: an edit was not logged");
+    named
 }
 
 /// A function attribute a frontend states: nothing outside the module's code
@@ -529,13 +578,13 @@ pub struct DirectCalls {
 }
 
 impl DirectCalls {
-    /// Takes in the calls `body`, `caller`'s, makes.
+    /// Takes in the calls `caller` makes.
     pub fn add(
         &mut self,
         caller: GlobalId,
-        body: &BodyCalls,
+        calls: &[DirectCall],
     ) {
-        for call in &body.calls {
+        for call in calls {
             if call.plain {
                 self.sites.entry(call.callee).or_default().push((caller, call.inst));
             } else {
@@ -545,12 +594,12 @@ impl DirectCalls {
     }
 }
 
-/// Each defined function and what its body says, in the module's order.
-fn bodies(module: &Module) -> impl Iterator<Item = (GlobalId, BodyCalls)> {
+/// Each defined function and the calls its body makes, in the module's order.
+fn bodies(module: &Module) -> impl Iterator<Item = (GlobalId, Vec<DirectCall>)> {
     module
         .functions()
         .filter(|(_, _, function)| !function.is_declaration())
-        .map(|(id, _, function)| (id, body_calls(module, function)))
+        .map(|(id, _, function)| (id, calls_in(module, function)))
 }
 
 pub fn direct_calls(module: &Module) -> DirectCalls {
@@ -561,14 +610,103 @@ pub fn direct_calls(module: &Module) -> DirectCalls {
     found
 }
 
-/// Every direct call of each function, plain or not, with its caller: a
-/// caller's calls together and in its body's order.
-pub fn callers(module: &Module) -> BTreeMap<GlobalId, Vec<(GlobalId, InstId)>> {
-    let mut found: BTreeMap<GlobalId, Vec<(GlobalId, InstId)>> = BTreeMap::new();
-    for (caller, body) in bodies(module) {
-        for call in body.calls {
-            found.entry(call.callee).or_default().push((caller, call.inst));
+/// The functions that call themselves, directly or not, kept across edits: a
+/// body is read again only where it changed, and the graph searched again only
+/// where its calls did. For a stretch in which no global is renumbered.
+#[derive(Debug, Default)]
+pub struct Recursive {
+    read: BTreeMap<GlobalId, Mark>,
+    callees: BTreeMap<GlobalId, BTreeSet<GlobalId>>,
+    found: BTreeSet<GlobalId>,
+}
+
+impl Recursive {
+    /// Those of `module` as it is now.
+    pub fn of(
+        &mut self,
+        module: &Module,
+    ) -> &BTreeSet<GlobalId> {
+        let defined = || module.functions().filter(|(_, _, function)| !function.is_declaration());
+        let here = |id: GlobalId| module.globals.get(id.0 as usize)?.function().filter(|one| !one.is_declaration());
+        let gone: Vec<GlobalId> = self.read.keys().copied().filter(|&id| here(id).is_none()).collect();
+        let mut moved = !gone.is_empty();
+        for id in gone {
+            self.read.remove(&id);
+            self.callees.remove(&id);
+        }
+        for (id, _, function) in defined() {
+            let mark = function.mark();
+            if self.read.insert(id, mark) == Some(mark) {
+                continue;
+            }
+            let called = reached_by(module, function).0;
+            if self.callees.get(&id) != Some(&called) {
+                self.callees.insert(id, called);
+                moved = true;
+            }
+        }
+        if moved {
+            let graph = CallGraph::from_edges(std::mem::take(&mut self.callees));
+            self.found = graph.callees.keys().copied().filter(|&id| graph.recursive(id)).collect();
+            self.callees = graph.callees;
+        }
+        &self.found
+    }
+}
+
+/// The calls of each function, by the caller that holds them, in its body's
+/// order.
+pub type CallersOf = BTreeMap<GlobalId, BTreeMap<GlobalId, Vec<InstId>>>;
+
+/// Every direct call of each function, plain or not, with its caller, kept
+/// across edits: a body is read again only where it changed. For a stretch in
+/// which no global is renumbered.
+#[derive(Debug, Default)]
+pub struct Callers {
+    /// Each defined function as it was read, and the functions it calls.
+    read: BTreeMap<GlobalId, (Mark, BTreeSet<GlobalId>)>,
+    found: CallersOf,
+}
+
+impl Callers {
+    /// The callers in `module` as it is now.
+    pub fn of(
+        &mut self,
+        module: &Module,
+    ) -> &CallersOf {
+        let defined =
+            |id: GlobalId| module.globals.get(id.0 as usize)?.function().filter(|function| !function.is_declaration());
+        let gone: Vec<GlobalId> = self.read.keys().copied().filter(|&id| defined(id).is_none()).collect();
+        for id in gone {
+            self.forget(id);
+        }
+        for (id, _, function) in module.functions().filter(|(_, _, function)| !function.is_declaration()) {
+            let mark = function.mark();
+            if self.read.get(&id).is_some_and(|one| one.0 == mark) {
+                continue;
+            }
+            self.forget(id);
+            let calls = calls_in(module, function);
+            self.read.insert(id, (mark, calls.iter().map(|call| call.callee).collect()));
+            for call in calls {
+                self.found.entry(call.callee).or_default().entry(id).or_default().push(call.inst);
+            }
+        }
+        &self.found
+    }
+
+    /// Drops what the body of `caller` said.
+    fn forget(
+        &mut self,
+        caller: GlobalId,
+    ) {
+        for callee in self.read.remove(&caller).map(|one| one.1).unwrap_or_default() {
+            if let Some(callers) = self.found.get_mut(&callee) {
+                callers.remove(&caller);
+                if callers.is_empty() {
+                    self.found.remove(&callee);
+                }
+            }
         }
     }
-    found
 }

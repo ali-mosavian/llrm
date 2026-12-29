@@ -264,6 +264,8 @@ pub struct Left {
     /// The global the next declaration was to be.
     next: u32,
     pending: Vec<Pending>,
+    /// The node the next one made was to be.
+    first_node: u32,
     nodes: Vec<crate::module::MetadataNode>,
     special: std::collections::BTreeMap<crate::module::MetadataId, crate::module::Special>,
     raised: Vec<(GlobalId, u64, bool)>,
@@ -445,14 +447,13 @@ impl Declared {
         self.pending.is_empty() && self.nodes.is_empty() && self.raised.is_empty()
     }
 
-    /// What the run since [`Declared::begin`] asked and left, before `place`:
-    /// the module's metadata nodes, which number the ones made, are the
-    /// caller's to compare.
+    /// What the run since [`Declared::begin`] asked and left, before `place`.
     pub fn left(&self) -> Left {
         Left {
             asked: self.asked.clone(),
             next: self.next - self.pending.len() as u32,
             pending: self.pending.clone(),
+            first_node: self.first_node,
             nodes: self.nodes.clone(),
             special: self.special.clone(),
             raised: self.raised.clone(),
@@ -466,6 +467,7 @@ impl Declared {
         left: &Left,
     ) -> bool {
         (left.pending.is_empty() || left.next == self.next)
+            && (left.nodes.is_empty() || left.first_node == self.first_node)
             && left.asked.iter().all(|one| match one {
                 Asked::Name(name, was) => self.names().get(name).copied() == *was,
                 Asked::Prefix(prefix, was) => self.names().keys().any(|name| name.starts_with(prefix)) == *was,
@@ -532,6 +534,7 @@ impl Declared {
         context: &Context,
     ) -> Vec<GlobalValue> {
         let first = self.next as usize - self.pending.len();
+        debug_assert!(from >= first, "outer facts of {from} globals, where the module had {first}");
         self.pending
             .iter()
             .skip(from.saturating_sub(first))
@@ -790,13 +793,21 @@ impl Declared {
         self.raised.push((id, align, if_free));
     }
 
+    /// The globals whose alignment `place` raises: their declaration moves
+    /// though no body does, so the analyses that list declarations are told.
+    pub fn raised_ids(&self) -> impl Iterator<Item = GlobalId> + '_ {
+        self.raised.iter().map(|(id, ..)| *id)
+    }
+
     /// Whether a table is among the declarations made: its initializer may
     /// hold the address of a global no code took before.
     pub fn tables_pending(&self) -> bool {
         self.pending.iter().any(|one| matches!(one, Pending::Table(..)))
     }
 
-    /// The declarations made, added to `module`; how many.
+    /// The declarations made, added to `module`, and the alignments raised;
+    /// how many of both: what a caller that goes on trusting the analyses'
+    /// listing of the declarations tests for.
     pub fn place(
         &mut self,
         module: &mut Module,
@@ -823,6 +834,7 @@ impl Declared {
             };
             assert_eq!(Some(&id), self.names().get(&name), "declared in order");
         }
+        let raised = self.raised.len();
         for (id, align, if_free) in std::mem::take(&mut self.raised) {
             if let GlobalKind::Variable(variable) = &mut module.globals[id.0 as usize].kind {
                 let kept = if if_free { &mut variable.align_if_free } else { &mut variable.align };
@@ -834,7 +846,7 @@ impl Declared {
         module.special.append(&mut self.special);
         self.located.clear();
         self.first_node = module.metadata.len() as u32;
-        Ok(made)
+        Ok(made + raised)
     }
 }
 
@@ -1310,9 +1322,36 @@ impl ModuleAnalysis for FunctionUses {
     }
 }
 
-/// The metadata the type tree was last made from.
-#[derive(Default)]
-struct TbaaSeen(Option<Vec<MetadataNode>>);
+/// The module's metadata nodes, by id: one copy for every proxy made while
+/// they stand.
+pub struct Metadata;
+
+impl ModuleAnalysis for Metadata {
+    type Result = Vec<MetadataNode>;
+    const NAME: &'static str = "metadata";
+    fn run(
+        module: &Module,
+        analyses: &mut ModuleAnalyses,
+    ) -> Self::Result {
+        analyses.metadata_open = false;
+        module.metadata.clone()
+    }
+
+    fn unchanged(
+        module: &Module,
+        analyses: &mut ModuleAnalyses,
+        previous: &Self::Result,
+    ) -> bool {
+        // Function passes add metadata nodes and change none: where only bodies
+        // were edited the length says.
+        let appended_only = !analyses.metadata_open;
+        let same = if appended_only { previous.len() == module.metadata.len() } else { *previous == module.metadata };
+        if same {
+            analyses.metadata_open = false;
+        }
+        same
+    }
+}
 
 /// The module's `!tbaa` type tree.
 pub struct TypeAncestry;
@@ -1324,28 +1363,15 @@ impl ModuleAnalysis for TypeAncestry {
         module: &Module,
         analyses: &mut ModuleAnalyses,
     ) -> Self::Result {
-        analyses.metadata_open = false;
-        analyses.memo::<TbaaSeen>().0 = Some(module.metadata.clone());
-        crate::tbaa::Tbaa::of(&module.metadata)
+        crate::tbaa::Tbaa::of(analyses.get::<Metadata>(module))
     }
 
     fn unchanged(
         module: &Module,
         analyses: &mut ModuleAnalyses,
-        _: &Self::Result,
+        held: &Self::Result,
     ) -> bool {
-        // Function passes add metadata nodes and change none: where only bodies
-        // were edited the length says.
-        let appended_only = !analyses.metadata_open;
-        analyses
-            .memo::<TbaaSeen>()
-            .0
-            .as_ref()
-            .is_some_and(
-                |then| if appended_only { then.len() == module.metadata.len() } else { *then == module.metadata },
-            )
-            .then(|| analyses.metadata_open = false)
-            .is_some()
+        held.is_of(&analyses.get::<Metadata>(module))
     }
 }
 
@@ -1647,6 +1673,24 @@ impl PreservedAnalyses {
         self
     }
 
+    /// `PreservedAnalyses::intersect`: what two passes run one after the other
+    /// preserve, `self` the first's and already told to the manager.
+    pub fn intersect(
+        self,
+        later: Self,
+    ) -> Self {
+        match (self.all, later.all) {
+            (true, _) => later,
+            (_, true) => self,
+            _ => Self {
+                all: false,
+                cfg: self.cfg && later.cfg,
+                kept: self.kept.intersection(&later.kept).copied().collect(),
+                updated: later.updated,
+            },
+        }
+    }
+
     /// `preserveSet<CFGAnalyses>`: the pass changed no block or edge, so the
     /// analyses that read only the CFG (dominators, loops) stand.
     pub fn preserve_cfg(mut self) -> Self {
@@ -1667,6 +1711,12 @@ impl PreservedAnalyses {
     /// Whether `A` is kept, named or with everything.
     pub fn kept<A: Analysis>(&self) -> bool {
         self.keeps(TypeId::of::<A>())
+    }
+
+    /// Whether `A`'s result is the one it was, so that what was made from it
+    /// stands: not where the pass put an updated one in its place.
+    pub fn unchanged<A: Analysis>(&self) -> bool {
+        A::preserved(self) && !self.updated_by_pass(TypeId::of::<A>())
     }
 
     fn keeps(
@@ -1691,7 +1741,7 @@ impl PreservedAnalyses {
 /// no other body; its program; and the module analyses required.
 #[derive(Clone)]
 pub struct Outer {
-    pub metadata: Vec<MetadataNode>,
+    pub metadata: Rc<Vec<MetadataNode>>,
     pub globals: Rc<Vec<GlobalValue>>,
     program: Rc<ProgramProxy>,
     modules: HashMap<TypeId, Rc<dyn Any>>,
@@ -1773,7 +1823,7 @@ impl Outer {
             modules.insert(key, Rc::new(callees));
         }
         Outer {
-            metadata: self.metadata.clone(),
+            metadata: Rc::clone(&self.metadata),
             globals,
             program: Rc::clone(&self.program),
             modules,
@@ -3180,7 +3230,7 @@ impl ModuleAnalyses {
     fn release_outer_holders(&mut self) {
         self.outer = None;
         let stale = Rc::new(Outer {
-            metadata: Vec::new(),
+            metadata: Rc::default(),
             globals: Rc::default(),
             program: Rc::clone(&self.program),
             modules: HashMap::default(),
@@ -3390,7 +3440,7 @@ impl ModuleAnalyses {
             let outer = match &self.outer {
                 Some(outer) => Rc::clone(outer),
                 None => Rc::new(Outer {
-                    metadata: Vec::new(),
+                    metadata: Rc::default(),
                     globals: Rc::default(),
                     program: Rc::clone(&self.program),
                     modules: HashMap::default(),
@@ -3491,6 +3541,7 @@ impl ModuleAnalyses {
             Kind::of::<CallRegisters>(),
             Kind::of::<GlobalSizes>(),
             Kind::of::<Declarations>(),
+            Kind::of::<Metadata>(),
             Kind::of::<TypeAncestry>(),
         ]
         .into_iter()
@@ -3517,13 +3568,9 @@ impl ModuleAnalyses {
         let globals = Rc::clone(&modules[&TypeId::of::<Declarations>()])
             .downcast::<Vec<GlobalValue>>()
             .expect("keyed by its type");
-        let now = Outer {
-            metadata: module.metadata.clone(),
-            globals,
-            program: Rc::clone(&self.program),
-            modules,
-            memo: Memo::default(),
-        };
+        let metadata =
+            Rc::clone(&modules[&TypeId::of::<Metadata>()]).downcast::<Vec<MetadataNode>>().expect("keyed by its type");
+        let now = Outer { metadata, globals, program: Rc::clone(&self.program), modules, memo: Memo::default() };
         if !self.outer.as_ref().is_some_and(|old| old.same(&now)) {
             self.outer = Some(Rc::new(now));
         }
@@ -3576,16 +3623,30 @@ thread_local! {
 /// checks that every phi of the body it left has one input per edge, and notes
 /// the first pass that left one short for [`take_phi_problem`]. Passes that run
 /// others (a slot of several, the fixed-point rounds) run them through here, so
-/// the member is named and not the slot. A release build pays nothing: LLVM
-/// verifies only under `-verify-each`.
+/// the member is named and not the slot. A pass that changed the body and says
+/// it did not fails there too: what runs it would take the body for the one it
+/// was. A release build pays nothing for the checks: LLVM verifies only under
+/// `-verify-each` and `EXPENSIVE_CHECKS`.
+///
+/// What the pass declared is in the outer facts when it returns, so the next
+/// pass, of a loop nest or a slot too, reads the callee.
 pub fn run_checked(
     pass: &mut dyn FunctionPass,
     unit: &mut Unit,
     analyses: &mut Analyses,
 ) -> PreservedAnalyses {
     let before = unit.function.mark();
+    let entered = cfg!(debug_assertions).then(|| crate::print::printed_digest(unit.function));
     let mut preserved = pass.run(unit, analyses);
+    analyses.declared(unit.context, unit.declared);
     check_phi_arity(pass.name(), unit.function);
+    if let Some(entered) = entered.filter(|_| preserved.are_all_preserved() && unit.function.mark() != before) {
+        assert!(
+            crate::print::printed_digest(unit.function) == entered,
+            "{} changed the body and reported no change",
+            pass.name()
+        );
+    }
     // A pass that names nothing kept but left every edge as it was keeps the
     // CFG analyses: the next one does not build the loops and trees again.
     if !preserved.cfg_preserved() && crate::depends::cfg_unchanged_since(unit.context, unit.function, before) {
@@ -3746,6 +3807,10 @@ pub struct Stage {
     pub changes: Vec<Change>,
 }
 
+/// The first passes of a [`PassManager`], to be run over a program
+/// ([`PassManager::run_after`]).
+pub type Opening<'m> = &'m mut dyn FnMut(&mut Program, &mut ProgramAnalyses) -> Result<Vec<Stage>, String>;
+
 #[derive(Default)]
 pub struct PassManager {
     pub(crate) passes: Vec<Pass>,
@@ -3871,7 +3936,37 @@ impl PassManager {
         &mut self,
         program: &mut Program,
     ) -> Result<Vec<Stage>, String> {
-        self.managed(program, &mut ProgramAnalyses::default())
+        self.run_after(program, &mut ProgramAnalyses::default(), 0, |program, analyses, run| run(program, analyses))
+    }
+
+    /// How many passes there are so far.
+    pub fn count(&self) -> usize {
+        self.passes.len()
+    }
+
+    /// `run`, with the first `opening` passes left to `open`, which is given
+    /// them to run: it may instead put in `program` what they made of the same
+    /// one before.
+    pub fn run_after(
+        &mut self,
+        program: &mut Program,
+        analyses: &mut ProgramAnalyses,
+        opening: usize,
+        open: impl FnOnce(&mut Program, &mut ProgramAnalyses, Opening) -> Result<Vec<Stage>, String>,
+    ) -> Result<Vec<Stage>, String> {
+        self.runs = 0;
+        // A module a frontend made wrong is its maker's, not the first pass's.
+        for module in &program.modules {
+            if self.verify_each {
+                let problems = spanned("verify", || crate::verify::verify(module));
+                if !problems.is_empty() {
+                    return Err(format!("before the first pass: {}", problems.join("; ")));
+                }
+            }
+        }
+        let mut stages = open(program, analyses, &mut |program, analyses| self.managed(program, analyses, 0..opening))?;
+        stages.extend(self.managed(program, analyses, opening..self.passes.len())?);
+        Ok(stages)
     }
 
     /// `run` over `module` as a program of its own, for `target`.
@@ -3891,26 +3986,17 @@ impl PassManager {
         &mut self,
         program: &mut Program,
         analyses: &mut ProgramAnalyses,
+        passes: std::ops::Range<usize>,
     ) -> Result<Vec<Stage>, String> {
         let mut stages = Vec::new();
-        self.runs = 0;
         let count = program.modules.len();
         let dumps: Vec<_> = (0..count)
             .map(|at| {
                 self.dump.as_ref().map(|one| if count > 1 { one.join(format!("module{at}")) } else { one.clone() })
             })
             .collect();
-        // A module a frontend made wrong is its maker's, not the first pass's.
-        for module in &program.modules {
-            if self.verify_each {
-                let problems = spanned("verify", || crate::verify::verify(module));
-                if !problems.is_empty() {
-                    return Err(format!("before the first pass: {}", problems.join("; ")));
-                }
-            }
-        }
-        let mut start = 0;
-        while start < self.passes.len() {
+        let mut start = passes.start;
+        while start < passes.end {
             if let Pass::Program(pass) = &mut self.passes[start] {
                 let name = pass.name();
                 if self.bisect.is_none_or(|limit| {
@@ -3946,9 +4032,8 @@ impl PassManager {
                 start += 1;
                 continue;
             }
-            let end = (start..self.passes.len())
-                .find(|&one| matches!(self.passes[one], Pass::Program(_)))
-                .unwrap_or(self.passes.len());
+            let end =
+                (start..passes.end).find(|&one| matches!(self.passes[one], Pass::Program(_))).unwrap_or(passes.end);
             for at in 0..program.modules.len() {
                 for require in &self.program_required {
                     require(program, analyses);
@@ -4059,7 +4144,7 @@ impl PassManager {
             // a function pass and not before every pass (a module pass that
             // changes the module drops them, so they were made
             // for nothing: 2% of the -O1 compile of corpus).
-            let outer = spanned("outer analyses", || analyses.outer(module));
+            let mut outer = spanned("outer analyses", || analyses.outer(module));
             // The module analyses every run of the pass preserved.
             let mut kept: HashSet<TypeId> = analyses.results.keys().copied().collect();
             let mut declared = Declared::of(module);
@@ -4106,6 +4191,9 @@ impl PassManager {
                     })
                 });
                 drop(running);
+                // With what the pass declared here, which the module has before
+                // the next function: an id is an index into both.
+                outer = Rc::clone(cache.outer_unread());
                 if let Some(problem) = take_phi_problem() {
                     return Err(problem);
                 }
@@ -4130,7 +4218,9 @@ impl PassManager {
                 if declared.tables_pending() {
                     analyses.abandon_stateless();
                 }
+                let raised: Vec<GlobalId> = declared.raised_ids().collect();
                 spanned("declared", || declared.place(module))?;
+                analyses.edited.extend(raised);
                 if sized
                     && let Some(size) = declared.sizes.get_mut(&GlobalId(at as u32))
                     && let GlobalKind::Function(function) = &module.globals[at].kind
@@ -4243,7 +4333,7 @@ impl ProgramPass for PassManager {
         program: &mut Program,
         analyses: &mut ProgramAnalyses,
     ) -> Result<(), String> {
-        self.managed(program, analyses).map(|_| ())
+        self.run_after(program, analyses, 0, |program, analyses, run| run(program, analyses)).map(|_| ())
     }
 }
 

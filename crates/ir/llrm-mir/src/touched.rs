@@ -6,8 +6,8 @@
 //!   and the loads, stores and calls added, removed, moved and rewritten. An
 //!   instruction added and erased inside the window is in neither.
 //!   `Function::touched_since` derives it, in time of the changes since the
-//!   mark. `Function::reach_of` derives only what `reach` reads: not `named`,
-//!   which reads every operand list an edit replaced.
+//!   mark. `Function::reach_of` derives only what `reach` reads: not `named` or
+//!   `may_be_dead`, which read every operand list an edit replaced.
 //! - [`Epochs`] are counters the editor bumps as it logs a change, never reset:
 //!   a memo that stores the epochs it read is valid exactly while they are
 //!   equal, in O(1) and without the log (which a pass may no longer hold).
@@ -68,6 +68,10 @@ pub struct Touched {
     /// cloned or rewritten, and the operands an edit replaced: every value
     /// whose reads or definition an edit touched.
     pub named: IdSet<ValueId>,
+    /// `named` less what only a move named: a value can have become dead where
+    /// an edit changed what makes it or who reads it, and a move changes
+    /// neither.
+    pub may_be_dead: IdSet<ValueId>,
     /// A terminator was added, erased or moved.
     pub terminators_made: bool,
     /// A terminator was rewritten (it may name the same blocks).
@@ -496,25 +500,28 @@ impl Function {
         };
         for change in changes {
             match change {
-                Change::Inserted { inst, .. }
-                | Change::Erased { inst, .. }
-                | Change::Moved { inst, .. }
-                | Change::Cloned { to: inst, .. } => {
+                Change::Moved { inst, .. } => {
                     out.terminators_made |= self.instruction(*inst).opcode.is_terminator();
                     if names {
                         name_inst(&mut out.named, *inst);
                     }
                 }
+                Change::Inserted { inst, .. } | Change::Erased { inst, .. } | Change::Cloned { to: inst, .. } => {
+                    out.terminators_made |= self.instruction(*inst).opcode.is_terminator();
+                    if names {
+                        name_inst(&mut out.may_be_dead, *inst);
+                    }
+                }
                 Change::Rewritten(inst) => {
                     out.terminators_rewritten |= self.instruction(*inst).opcode.is_terminator();
                     if names {
-                        name_inst(&mut out.named, *inst);
+                        name_inst(&mut out.may_be_dead, *inst);
                     }
                 }
                 Change::Operand { inst, was, .. } => {
                     out.terminators_rewritten |= self.instruction(*inst).opcode.is_terminator();
                     if let (true, Operand::Value(value)) = (names, was) {
-                        out.named.insert(*value);
+                        out.may_be_dead.insert(*value);
                     }
                 }
                 Change::Operands { inst, was } => {
@@ -524,7 +531,7 @@ impl Function {
                             #[cfg(test)]
                             SCANNED.with(|scanned| scanned.set(scanned.get() + 1));
                             if let Operand::Value(value) = operand {
-                                out.named.insert(*value);
+                                out.may_be_dead.insert(*value);
                             }
                         }
                     }
@@ -532,6 +539,7 @@ impl Function {
                 _ => {}
             }
         }
+        out.named.union_with(&out.may_be_dead);
         for inst in added.iter().chain(moved.iter()).chain(rewritten.iter()) {
             if !self.is_erased(inst) {
                 out.insts.insert(inst);

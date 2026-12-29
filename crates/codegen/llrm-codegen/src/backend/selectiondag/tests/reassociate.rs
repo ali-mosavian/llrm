@@ -82,3 +82,36 @@ fn a_chain_of_stored_increments_is_x_plus_k() {
     let value = dag.operand(root, 1);
     assert_eq!((dag.opcode(value), dag.operand(value, 0), dag.constant(dag.operand(value, 1))), (ISD::Add, x, Some(2)));
 }
+
+/// `(add (add x, y), 8)` used only as an atomic's address was regrouped as
+/// `(add (add x, 8), y)`: the atomic, a memory node with one memory operand,
+/// did not count as an access `x[8]` folds into (`hasUniqueMemOperand`), so
+/// the address split was undone.
+#[test]
+fn an_atomic_user_keeps_the_address_split() {
+    use crate::backend::selectiondag::{MemBase, MemInfo};
+    let mut dag = dag();
+    let (x, y) = (dag.get_register(EVT::I32, 5), dag.get_register(EVT::I32, 6));
+    let eight = dag.get_constant(8, EVT::I32);
+    let ptr = dag.get_node(ISD::Add, EVT::I32, &[x, y]);
+    let ptr = dag.get_node(ISD::Add, EVT::I32, &[ptr, eight]);
+    // `x + 8` exists, so regrouping has something to reuse.
+    let x8 = dag.get_node(ISD::Add, EVT::I32, &[x, eight]);
+    let info = MemInfo {
+        mem_vt: EVT::I32,
+        align: 4,
+        volatile: false,
+        base: MemBase::Unknown,
+        ext: None,
+        space: 0,
+        ordering: None,
+    };
+    let rmw = dag.get_atomic_rmw(ISD::AtomicLoadAdd, dag.entry_node(), ptr, y, info.clone());
+    let chain = SDValue { node: rmw.node, res: 1 };
+    let other = dag.get_register(EVT::I32, 7);
+    let store = dag.get_store(chain, x8, other, info);
+    dag.set_root(store);
+    DagCombiner::new(&mut dag, &mut NoCombines, CombineLevel::BeforeLegalizeTypes).run();
+    let ptr = dag.operand(dag.operand(dag.get_root(), 0), 1);
+    assert_eq!((dag.opcode(ptr), dag.constant(dag.operand(ptr, 1))), (ISD::Add, Some(8)), "{}", dag.dump());
+}

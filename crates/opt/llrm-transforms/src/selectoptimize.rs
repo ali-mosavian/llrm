@@ -113,11 +113,12 @@ pub struct Target<'a> {
     /// operands beside it is a select of that compare, so it joins the
     /// group of the selects that branch on it.
     pub min_max_selects: bool,
-    /// DEVIATE SELOPT-X87 (owner x87, exit 2026-12-31): a select of an
-    /// `x86_fp80` stays. As branches it is correct (the stack bundle order was
-    /// fixed) but loses at the i486: x_ld_max -O2/-O3 12,818 -> 18,450 clk
-    /// (gcc 13,837), x_ldcmp +5.8%; the backend's own expansion of the select
-    /// is cheaper than the branches' compare, `fnstsw` and `sahf` per element.
+    /// DEVIATE SELOPT-X87 (owner x87, exit 2027-03-24, checked 2026-12-24): a
+    /// select of an `x86_fp80` stays. As branches it is correct (the stack
+    /// bundle order was fixed) but loses at the i486: x_ld_max -O2/-O3
+    /// 12,818 -> 18,450 clk (gcc 13,837), x_ldcmp +5.8%; the backend's own
+    /// expansion of the select is cheaper than the branches' compare,
+    /// `fnstsw` and `sahf` per element.
     pub leave_x87_selects: bool,
 }
 
@@ -1455,10 +1456,9 @@ impl llrm_mir::passes::FunctionPass for MinMaxToSelects {
             layout: unit.layout,
             callees: outer.callees(),
         };
-        let before = unit.function.layout().iter().map(|&block| unit.function.iter_block(block).count()).sum::<usize>();
+        let before = unit.function.mark();
         min_max_to_selects(&env, unit.function);
-        let after = unit.function.layout().iter().map(|&block| unit.function.iter_block(block).count()).sum::<usize>();
-        if before == after { PreservedAnalyses::all() } else { PreservedAnalyses::none() }
+        if unit.function.mark() == before { PreservedAnalyses::all() } else { PreservedAnalyses::none() }
     }
 }
 

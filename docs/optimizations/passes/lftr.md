@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/lftr.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/lftr.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/lftr.rs sha256:5dd93160982b3cb1c0f3b6c1c5f791d74ff1e747abfa1e85cddacef9e13d95af -->
+<!-- src: crates/opt/llrm-transforms/src/lftr.rs sha256:d4d6b985c7678795ed2bf22a145af45eab3d8883fd121ac98276c4a6066501c5 -->
 
 # lftr
 
@@ -28,8 +28,12 @@ conditional branch and belongs to the loop itself:
 
 The test it replaces is left to `dead`.
 
+DEVIATE LFTR-SPARE (6502): a test already `==` or `!=` whose counter only
+the test reads moves to another counter of the loop: `i == 4` becomes
+`offset == 16`, and `i` dies.
+
 DEVIATE LFTR1 (owner anyisa; review 2026-12-20; `Tuning::lftr_any_stride`,
-x86 m16/m32/m64 and wasm32; the pin's `isLoopCounter`
+x86 m16/m32/m64, arm64, m68k and z80; the pin's `isLoopCounter`
 (IndVarSimplify.cpp#L913, `m_scev_One`) takes a step of one): a loop that
 steps by two, `for (o = 0; o <= 3998; o += 2)`, kept `ult` for the pin's
 LSR, which turns only equality tests into zero-ending counters. A step that

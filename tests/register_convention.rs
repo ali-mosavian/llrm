@@ -152,8 +152,8 @@ fn c_listing(
 /// Under `-mabi=sysv` a `static` function took the stack too, though no one
 /// outside sees it (gcc passes it in registers, `regparm` for a `local` one):
 /// its arguments were read from [esp+4..], each call pushed them and popped
-/// them after. It takes the description's `private` convention (the pin's
-/// `fastcc`: ECX, EDX, then the stack); the exported function keeps sysv's.
+/// them after. It takes the description's `private` convention (gcc's
+/// `regparm(3)`: EAX, EDX, ECX); the exported function keeps sysv's.
 #[test]
 fn a_private_function_takes_registers_under_sysv_and_an_exported_one_keeps_the_stack() {
     let text = c_listing(
@@ -161,24 +161,14 @@ fn a_private_function_takes_registers_under_sysv_and_an_exported_one_keeps_the_s
         "static int add3(int a, int b, int c) { return a * 3 + b * 5 + c; }\nint twice(int a, int b, int c) { return a * 2 + b + c; }\nint use(int x) { return add3(x, 2, 3) + add3(3, x, 1); }\n",
     );
     let private = procedure(&text, "_add3");
-    // The pin's `fastcc` for a private function: the first two arguments in
-    // ECX and EDX, the third on the stack (c785d0488).
-    let stack: Vec<_> = private.iter().filter(|line| line.contains("[esp+")).collect();
-    assert_eq!(stack.len(), 1, "{private:?}");
-    assert!(stack[0].contains("[esp+4]"), "{private:?}");
+    // gcc's `regparm(3)` for a local function (CC-LOCAL, `localregparm32`): all
+    // three arguments in EAX, EDX and ECX, none on the stack.
+    assert!(private.iter().all(|line| !line.contains("[esp+")), "{private:?}");
     let exported = procedure(&text, "_twice");
     assert!(exported.iter().any(|line| line.contains("[esp+4]")), "{exported:?}");
     let caller = procedure(&text, "_use");
-    // One stack argument per call. The pin stores it into the reserved call
-    // frame (`movl $3, (%esp)`) and pops nothing at its 16-byte stack
-    // alignment; the target keeps a slot's, so the translated
-    // X86CallFrameOptimization pushes it and cleans up with `add esp, 4`
-    // (DEVIATE CF1, `pushfold.rs`).
-    assert!(
-        !caller.iter().any(|line| line.starts_with("push") && line.contains("2"))
-            && caller.iter().filter(|line| line.starts_with("pushd")).count() == 2,
-        "{caller:?}"
-    );
+    // Every argument of a call to it is in a register: no push, no cleanup.
+    assert!(!caller.iter().any(|line| line.starts_with("pushd") || line.starts_with("add esp")), "{caller:?}");
 }
 
 /// A callee keeps ECX under Watcom's convention unless its arguments arrive

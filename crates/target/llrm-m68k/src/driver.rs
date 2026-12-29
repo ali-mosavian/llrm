@@ -263,7 +263,7 @@ fn lowered_trying(
     let read = program_for(text, cpu)?;
     let mut base = lowered_once(&read, cpu, level, dump, policy)?;
     let backend = Options { code_model: model_of(&base, backend.code_model)?, ..backend };
-    let (mut noted, mut units) = trial::take();
+    let mut noted = trial::take();
     let mut refused_sites = trial::take_refused();
     let mut accepted_sites = trial::take_accepted();
     let small = matches!(level, Level::Os | Level::Oz);
@@ -344,7 +344,7 @@ fn lowered_trying(
                         base = other;
                         hint_kept |= !looped;
                         base_kept = Some(calls);
-                        ((noted, units), refused_sites, accepted_sites) = other_state;
+                        (noted, refused_sites, accepted_sites) = other_state;
                     } else {
                         base_kept = Some(yields);
                     }
@@ -440,7 +440,7 @@ fn lowered_trying(
                 };
                 if kept_groups == groups.len() {
                     (base, base_kept, inlined, kept_outlined) = (other, Some(with), sites, outlined);
-                    (noted, units) = other_notes;
+                    noted = other_notes;
                 } else if kept_groups == 0 {
                     base_kept = Some(without);
                 } else {
@@ -451,7 +451,7 @@ fn lowered_trying(
                         if !cut.is_empty() {
                             let kept = lower(&third, &cut)?;
                             (base, base_kept, inlined, kept_outlined) = (third, Some(kept), chosen, chosen_outlined);
-                            (noted, units) = third_notes;
+                            noted = third_notes;
                         }
                     }
                 }
@@ -487,7 +487,7 @@ fn lowered_trying(
     let limit = limit.filter(|_| !llrm_support::env_flag!("LLRM_NO_UNROLL_TRIAL"));
     // the bar of the same trial without the nests' threshold
     let limit_without_nests = M68kMachine { cpu }.tti().and_then(|tti| tti.unroll_trial_at_size()).or(limit);
-    let Some(limit) = limit.filter(|_| !noted.is_empty() && units <= TRIAL_MAX_UNITS) else {
+    let Some(limit) = limit.filter(|_| !noted.is_empty() && noted.units() <= TRIAL_MAX_UNITS) else {
         return Ok(plain(base, base_kept));
     };
     // At -O1 an unrolled nest is kept only where the module does not grow: the
@@ -714,7 +714,7 @@ fn function_items(
     } else {
         near
     };
-    crate::fallthrough::drop_jumps_to_next(&mut functions);
+    crate::fallthrough::drop_jumps_to_next(&mut functions, &places(module));
     Ok(functions)
 }
 
@@ -770,8 +770,14 @@ pub fn assembly_flagged(
     let optimized = lowered(text, cpu, level, dump, policy, backend)?;
     let module = &optimized.module;
     let backend = Options { code_model: model_of(module, model)?, ..backend };
+    let places = places(module);
     let mut out = String::new();
     for (name, items) in function_items(module, cpu, backend, optimized.kept.as_ref(), &optimized.memo)? {
+        let place = places.function(&name);
+        let elsewhere = place.title != llrm_object::Title::Role;
+        if elsewhere {
+            out.push_str(&format!("\t.section\t{}\n", crate::data::section(llrm_object::Role::Text, &place)));
+        }
         let global = module.global(module.named(&name).ok_or("a function with no global")?);
         match llrm_mir::image::Export::of(global.linkage) {
             llrm_mir::image::Export::Public => out.push_str(&format!("\t.globl\t{name}\n")),
@@ -779,11 +785,19 @@ pub fn assembly_flagged(
             llrm_mir::image::Export::Local => {}
         }
         out.push_str(&crate::compile::printed(items, backend.debug).map_err(|why| format!("@{name}: {why}"))?);
+        if elsewhere {
+            out.push_str("\t.text\n");
+        }
     }
     let layout =
         llrm_mir::datalayout::DataLayout::parse(module.datalayout.as_deref().ok_or("a module with no datalayout")?)?;
-    out.push_str(&crate::data::assembly(module, &layout)?);
+    out.push_str(&crate::data::assembly(module, &layout, &places)?);
     Ok(out)
+}
+
+/// Where each definition of `module` goes.
+fn places(module: &Module) -> llrm_object::own::Places {
+    llrm_codegen::backend::globals::places(module, Default::default(), &crate::data::symbol)
 }
 
 /// `model` with [`CodeModel::Auto`] settled by the bytes of globals `module`
@@ -862,7 +876,7 @@ pub fn object_flagged(
         Some(&llrm_codegen::backend::blockaddress::symbol),
     )?;
     let data_bytes = variables.iter().map(|one| one.bytes.len()).sum();
-    let variables = crate::data::with_constructors(variables)?;
+    let places = places(&module);
     let build_with = |settled: CodeModel, measure: bool| -> Result<llrm_object::Object, String> {
         let backend = Options { code_model: settled, measure, ..backend };
         let mut items = Vec::new();
@@ -872,7 +886,7 @@ pub fn object_flagged(
             exports.insert(function_name, llrm_mir::image::Export::of(global.linkage));
             items.extend(one);
         }
-        crate::elf::object_with_branches(name, &items, &exports, &variables, long_branches)
+        crate::elf::object_placed(name, &items, &exports, &variables, &places, long_branches)
     };
     let build = |settled: CodeModel| build_with(settled, false);
     let mut settled = model.resolved(data_bytes);
@@ -944,9 +958,14 @@ fn pulls_runtime(
         )
 }
 
-/// The bytes of `.text` of `object`.
+/// The bytes of code of `object`.
 fn text_bytes(object: &llrm_object::Object) -> usize {
-    object.sections.iter().filter(|section| section.name == ".text").map(|section| section.image.len()).sum()
+    object
+        .sections
+        .iter()
+        .filter(|section| section.role == llrm_object::Role::Text)
+        .map(|section| section.image.len())
+        .sum()
 }
 
 /// The compare routines of the platform's C library, by their IR names:

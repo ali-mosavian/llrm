@@ -56,6 +56,7 @@ pub(super) fn full_unroll_pays(
     // DEVIATE Z80-UNROLL-SPEED-TRIAL: the compile that unrolls only what adds
     // no bytes prices every loop, an inlinable callee's too.
     let no_grow = trial::speed_unroll().is_some_and(trial::SpeedUnroll::refuses_unroll_growth);
+    let prices_every_nest = trial::speed_unroll().is_some_and(trial::SpeedUnroll::refuses_every_growth);
     let rate = if no_grow { NO_GROW_RATE } else { run.tti.unroll_milliclocks_per_byte() };
     // The early LoopFullUnrollPass unrolls a callee before the inliner sees it
     // (the pin's order): a veto in a function the inliner can take leaves a
@@ -105,9 +106,8 @@ pub(super) fn full_unroll_pays(
     // alone and kept rolled, +38,016).
     // Only where nests are priced: at -O3 the pin prices these copies (matmul
     // -O3 700 B; unpriced 1,208 B).
-    // The no-growth variant of Z80-UNROLL-SPEED-TRIAL prices every nest, at any
-    // level and on any target: it keeps no unroll that adds bytes, where
-    // the pin's threshold decides a nest unpriced.
+    // The no-growth variants of Z80-UNROLL-SPEED-TRIAL price a nest that reads
+    // no outer counter, at any level and on any target; `NoGrowAll` every nest.
     let prices_nest_here =
         no_grow || (run.tti.unroll_prices_nest_loops_without_outer_counter() && run.options.opt_level < 3);
     let carried = run.decided.contains(&lp.get_header()) && prices_nest_here;
@@ -129,10 +129,12 @@ pub(super) fn full_unroll_pays(
     // -17.3%, jpeg_single -1.8%, particle -2.9%).
     let prices_nest = prices_nest_here;
     if !lost
+        && !prices_every_nest
         && pin
         && encloses_known_trips(run, se, analyzed, lp, up.full_unroll_max_count)
         && (!prices_nest || reads_outer_counter(run, se, analyzed, lp, up))
     {
+        trial::note_speed_growth();
         why(run, lp, "unpriced unroll: the nest bypass");
         return true;
     }
@@ -141,7 +143,9 @@ pub(super) fn full_unroll_pays(
     // the arrays they index) is cleaned after it (nbody -O2 triangular nest:
     // +8 B for -23,816 instructions, priced +267 B). The bound is the pin's own
     // for what it analyzes, `-unroll-max-iteration-count-to-analyze`.
-    if !lost && pin && bounds_few_trips(run, se, analyzed, lp, up.max_iterations_count_to_analyze) {
+    if !lost && !prices_every_nest && pin && bounds_few_trips(run, se, analyzed, lp, up.max_iterations_count_to_analyze)
+    {
+        trial::note_speed_growth();
         why(run, lp, "unpriced unroll: inner loops of few trips");
         return true;
     }
@@ -598,10 +602,11 @@ fn priced_verdict(
     } else {
         if run.tti.unroll_assumes_unknown_loops_run() { ASSUMED_TRIPS.pow((lp.get_loop_depth() - 1).min(2)) } else { 1 }
     };
-    // DEVIATE UP2-X87 (owner x87, exit 2026-12-31): an element past the stack
-    // is stored and loaded again each run (nbody -O2 m32: the unroll priced
-    // to save 44 clocks a run ran 92 more: 14 more stores, 17 more exchanges;
-    // 12-02, off: nbody +6.3% clocks, +189 B; fpbench +0.7% clocks, +371 B).
+    // DEVIATE UP2-X87 (owner x87, exit 2027-03-24, checked 2026-12-24): an
+    // element past the stack is stored and loaded again each run (nbody -O2
+    // m32: the unroll priced to save 44 clocks a run ran 92 more: 14 more
+    // stores, 17 more exchanges; off: nbody +6.3% clocks, fpbench +0.7%,
+    // +560 B together).
     let spill_clocks = spilled * (clocks.float_store + clocks.float_load)
         + reduced_multiply_clocks(run, analyzed, lp, trips, projection);
     let saved = (saved_units * body_clocks / unit + constant_clocks - spill_clocks) * runs;
@@ -839,15 +844,15 @@ fn constant_operand_uses(
 }
 
 /// The stack slots a full unroll of `lp` costs beyond what the code already
-/// needs. DEVIATE UP2-X87 (owner x87, exit 2026-12-31): the arrays `lp` both
-/// reads and writes (`forwarded`) leave one live value per trip from the loop
-/// to their next read, and those values share the stack with whatever else is
-/// live in the blocks between: the peak of the float values live there, plus
-/// the copies' elements, against the slots the stack has (`room`) and against
-/// the peak the rolled function already has. nbody -O2 m32: the update loop's
-/// 2 arrays x 4 trips lie across the pair loops (peak 6 rolled, 14 unrolled,
-/// 4,005 `fxch`); fpbench -O2 m32: 2 arrays x 6 trips lie across straight-line
-/// code (peak 17 either way).
+/// needs. DEVIATE UP2-X87 (owner x87, exit 2027-03-24, checked 2026-12-24): the
+/// arrays `lp` both reads and writes (`forwarded`) leave one live value per
+/// trip from the loop to their next read, and those values share the stack with
+/// whatever else is live in the blocks between: the peak of the float values
+/// live there, plus the copies' elements, against the slots the stack has
+/// (`room`) and against the peak the rolled function already has. nbody -O2
+/// m32: the update loop's 2 arrays x 4 trips lie across the pair loops (peak 6
+/// rolled, 14 unrolled, 4,005 `fxch`); fpbench -O2 m32: 2 arrays x 6 trips lie
+/// across straight-line code (peak 17 either way).
 fn x87_spilled(
     run: &Run,
     lp: Loop,
@@ -855,6 +860,10 @@ fn x87_spilled(
     trips: u32,
     room: i64,
 ) -> i64 {
+    // Nothing held adds nothing to any block's peak, whatever the peaks are.
+    if forwarded.is_empty() {
+        return 0;
+    }
     let function = &*run.function;
     let is_float = |value: ValueId| {
         llrm_mir::tti::Ty::of(&run.context.types, function.value(value).ty).is_some_and(|ty| ty.is_float())

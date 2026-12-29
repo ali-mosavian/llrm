@@ -2,11 +2,12 @@
 //!
 //! # How it works
 //! A lane is a byte of a general register root (4 each, 7 roots of a 32-bit
-//! target), a byte of a segment register (2 each, 6 segments), or a flag bit
-//! against `RegId::None` (32). Long mode adds 8 roots and a root's upper four
-//! bytes, which no view splits, are one lane: 5 lanes for each of 15 roots, 119
-//! lanes in all, which fit the mask a 32-bit target has always had. The table
-//! sorts the lanes in `(RegId, u32)` order, so flag bit `i` is mask bit `i`,
+//! target), a byte of a segment register (2 each, 6 segments), a vector
+//! register (one lane: no view writes a part and leaves the rest unread), or a
+//! flag bit against `RegId::None` (16). Long mode adds 8 roots and a root's
+//! upper four bytes, which no view splits, are one lane: 5 lanes for each of 15
+//! roots and 16 vector registers, 119 lanes in all. The table sorts the lanes
+//! in `(RegId, u32)` order, so flag bit `i` is mask bit `i`,
 //! and iteration visits lanes in the order a `BTreeSet<Lane>` would. Each
 //! register records the mask bit of its byte 0 and its byte count, so a lane's
 //! bit is a table lookup.
@@ -15,8 +16,8 @@
 //! %%{init: {'theme':'base','themeVariables':{'fontFamily':'Segoe UI, Helvetica Neue, Arial, DejaVu Sans, sans-serif','fontSize':'15px','primaryColor':'#475569','primaryTextColor':'#ffffff','primaryBorderColor':'#334155','lineColor':'#64748b','textColor':'#64748b'}}}%%
 //! block-beta
 //!   columns 8
-//!   o1["bit 32.."] c1["bytes, one run per register"]:3 s1[" "] n1["in RegId order"]:3
-//!   o2["bit 0..31"] c2["flags (RegId::None, 0..31)"]:3 s2[" "] n2[" "]:3
+//!   o1["bit 16.."] c1["bytes, one run per register"]:3 s1[" "] n1["in RegId order"]:3
+//!   o2["bit 0..15"] c2["flags (RegId::None, 0..15)"]:3 s2[" "] n2[" "]:3
 //!   classDef off fill:transparent,stroke:transparent,stroke-width:2px,color:#64748b
 //!   classDef cell fill:#475569,stroke:#334155,stroke-width:2px,color:#ffffff
 //!   class o1,n1,s1,o2,n2,s2 off
@@ -26,14 +27,14 @@
 //! *Lane mask bits*
 //!
 //! Union, difference, intersection, subset and disjointness are single word
-//! operations. Inserting a lane that is none of the 72 panics.
+//! operations. Inserting a lane the table does not hold panics.
 //!
 //! # Other register files
 //! The table above is the x86 one and the default. A file of another target
 //! (arm64's 31 roots and 32 vector registers) has its own, built from the
 //! file's roots: one lane for each root and every view of it (a write of a
 //! `w` register writes the whole `x`, so a finer lane would never be told
-//! apart), the 32 flag lanes, and at most 128 in all. [`enter`] makes a file's
+//! apart), the flag lanes, and at most 128 in all. [`enter`] makes a file's
 //! table the one this thread's `Lanes` read until the guard drops; a mask
 //! belongs to the table it was made under.
 //!
@@ -56,6 +57,10 @@ pub type Lane = (RegId, u32);
 
 const REGISTERS: usize = 256;
 
+/// The flag lanes: the bits an x86 status flag, the x87 condition codes and
+/// [`Lanes::MEMORY`] take.
+const FLAGS: u32 = 16;
+
 struct Table {
     // Every lane, in bit order.
     lanes: Vec<Lane>,
@@ -70,17 +75,20 @@ struct Table {
 /// `UPPER..BYTES` are one.
 const BYTES: u32 = 8;
 const UPPER: u32 = 4;
+/// The bytes of a vector register, all of them its one lane.
+const VECTOR_BYTES: u8 = 16;
 
 static X86: LazyLock<Table> = LazyLock::new(|| {
-    let mut lanes: Vec<Lane> = (0..32).map(|bit| (RegId::None, bit)).collect();
+    let mut lanes: Vec<Lane> = (0..FLAGS).map(|bit| (RegId::None, bit)).collect();
     for root in llrm_x86::registers::ROOTS.into_iter().chain(llrm_x86::registers::ROOTS64) {
         lanes.extend((0..=UPPER).map(|byte| (root, byte)));
     }
     for segment in llrm_x86::registers::SEGMENTS {
         lanes.extend((0..2).map(|byte| (segment, byte)));
     }
+    lanes.extend(llrm_x86::registers::VECTORS.map(|register| (register, 0)));
     lanes.sort();
-    assert!(lanes.len() <= 128 && (0..32).all(|bit| lanes[bit as usize] == (RegId::None, bit)));
+    assert!(lanes.len() <= 128 && (0..FLAGS).all(|bit| lanes[bit as usize] == (RegId::None, bit)));
     let (mut first, mut count, mut bytes) = ([0_u8; REGISTERS], [0_u8; REGISTERS], [0_u8; REGISTERS]);
     for (bit, (register, _)) in lanes.iter().enumerate() {
         let slot = (*register).index();
@@ -98,14 +106,17 @@ static X86: LazyLock<Table> = LazyLock::new(|| {
             *lanes
         };
     }
+    for register in llrm_x86::registers::VECTORS {
+        bytes[register.index()] = VECTOR_BYTES;
+    }
     Table { lanes, first, count, bytes }
 });
 
 impl Table {
-    /// The table of a file that is not x86's: the 32 flag lanes, then one lane
+    /// The table of a file that is not x86's: the flag lanes, then one lane
     /// for each root, which each of its views names.
     fn of_file(regs: Regs) -> Table {
-        let mut lanes: Vec<Lane> = (0..32).map(|bit| (RegId::None, bit)).collect();
+        let mut lanes: Vec<Lane> = (0..FLAGS).map(|bit| (RegId::None, bit)).collect();
         let entries = || regs.table.iter().flatten();
         lanes.extend(entries().filter(|entry| entry.root == entry.id).map(|entry| (entry.id, 0)));
         lanes.sort();
@@ -131,14 +142,14 @@ impl Table {
 }
 
 impl Table {
-    /// The table of a file that states `@lanes bytes`: the 32 flag lanes, then
+    /// The table of a file that states `@lanes bytes`: the flag lanes, then
     /// a lane for each byte of each root. A view covers the bytes `lane / 8
     /// .. (lane + bits) / 8` of its root (the 6502's `rc3` is byte 1 of
     /// `rs1`).
     fn of_bytes(regs: Regs) -> Table {
         let entries = || regs.table.iter().flatten();
         let bytes_of = |entry: &llrm_lir::registers::Entry| ((entry.bits / 8).max(1)) as usize;
-        let mut lanes: Vec<Lane> = (0..32).map(|bit| (RegId::None, bit)).collect();
+        let mut lanes: Vec<Lane> = (0..FLAGS).map(|bit| (RegId::None, bit)).collect();
         for root in entries().filter(|entry| entry.root == entry.id) {
             let top = entries()
                 .filter(|view| view.root == root.id)
@@ -293,16 +304,18 @@ impl Lanes {
         Self(mask)
     }
 
-    /// The flag lanes of an rflags mask. `RegId::None` sorts first, so flag
-    /// bit `i` is lane bit `i`.
+    /// The flag lanes of an rflags mask, `u32::MAX` for every one.
+    /// `RegId::None` sorts first, so flag bit `i` is lane bit `i`.
     pub fn flags(mask: u32) -> Self {
-        Self(u128::from(mask))
+        const HELD: u32 = (1 << FLAGS) - 1;
+        assert!(mask == u32::MAX || mask <= HELD, "flags {mask:#x} have bits with no lane");
+        Self(u128::from(mask & HELD))
     }
 
     /// The flag bit a scheduler stands memory for: a load reads it and a store
     /// writes it, so a store keeps its place against every other access. No
     /// x86 flag uses the bit.
-    pub const MEMORY: u32 = 1 << 30;
+    pub const MEMORY: u32 = 1 << (FLAGS - 1);
 
     /// The flags emitted code reads (`Flag::READ`).
     pub fn read_flags() -> Self {
@@ -652,6 +665,15 @@ mod tests {
         one.declared = Some((reads, writes));
         let effect = liveness::effect(regs, 32, &Arc::new(one)).expect("declared");
         assert_eq!((effect.reads, effect.writes), (reads, writes));
+    }
+
+    /// A flag bit with no lane was dropped, so its reader and its writer had
+    /// no order between them.
+    #[test]
+    #[should_panic(expected = "flags 0x10001 have bits with no lane")]
+    fn a_flag_bit_with_no_lane_is_refused() {
+        assert_eq!(Lanes::flags(u32::MAX).iter().count(), FLAGS as usize, "every flag");
+        Lanes::flags(1 | 1 << FLAGS);
     }
 
     #[test]

@@ -7,6 +7,7 @@
 use crate::context::signed;
 use crate::datalayout::DataLayout;
 use crate::opcode::CastOp;
+use crate::structors::Structors;
 use crate::{ConstantExpr, ConstantId, ConstantKind, FloatKind, GlobalKind, Linkage, Module, Type, TypeId};
 
 /// A pointer in a constant's bytes: where, to what, and the addend.
@@ -216,6 +217,9 @@ pub struct Variable {
     pub constant: bool,
     /// Only zeros and no pointers: a section without contents holds it.
     pub zero: bool,
+    /// The section of a nameless table of functions the loader calls
+    /// (`Structors::section`).
+    pub loader_section: Option<String>,
 }
 
 impl Variable {
@@ -233,16 +237,17 @@ fn uninitialized(
     zero && !constant
 }
 
-/// `llvm.global_ctors` as the object's init-function pointers: the function of
-/// each `{ i32 priority, ptr function, ptr data }` entry (`3 * pointer` bytes),
-/// lowest priority first and in order within one, as
+/// `variable`, which is `list`, as a table of function pointers for each
+/// priority, lowest first: the function of each `{ i32 priority, ptr function,
+/// ptr data }` entry (`3 * pointer` bytes), in order within one, as
 /// `AsmPrinter::emitXXStructorList` sorts them; an entry without a function is
-/// dropped. The table has no name.
-pub fn constructor_table(
+/// dropped.
+fn structor_tables(
     variable: &Variable,
+    list: Structors,
     pointer: usize,
     big_endian: bool,
-) -> Variable {
+) -> Vec<Variable> {
     let size = 3 * pointer;
     let mut entries: Vec<(u32, &Reloc)> = variable
         .bytes
@@ -255,26 +260,30 @@ pub fn constructor_table(
         })
         .collect();
     entries.sort_by_key(|(priority, _)| *priority);
-    Variable {
-        name: String::new(),
-        linkage: Linkage::Internal,
-        export: Export::Local,
-        bytes: vec![0; entries.len() * pointer],
-        relocs: entries
-            .iter()
-            .enumerate()
-            .map(|(index, (_, function))| Reloc { at: index * pointer, ..(*function).clone() })
-            .collect(),
-        align: pointer,
-        constant: false,
-        zero: false,
-    }
+    entries
+        .chunk_by(|(one, _), (other, _)| one == other)
+        .map(|entries| Variable {
+            name: String::new(),
+            linkage: Linkage::Internal,
+            export: Export::Local,
+            bytes: vec![0; entries.len() * pointer],
+            relocs: entries
+                .iter()
+                .enumerate()
+                .map(|(index, (_, function))| Reloc { at: index * pointer, ..(*function).clone() })
+                .collect(),
+            align: pointer,
+            constant: false,
+            zero: false,
+            loader_section: Some(list.section(entries[0].0)),
+        })
+        .collect()
 }
 
 /// Every global variable `module` defines. `llvm.used` and
 /// `llvm.compiler.used` are for the compiler and the linker only and are left
-/// out; `llvm.global_ctors` and `llvm.global_dtors` are returned as they are,
-/// for the target to lay out as its object format wants.
+/// out; `llvm.global_ctors` and `llvm.global_dtors` are tables of function
+/// pointers.
 pub fn variables(
     module: &Module,
     layout: &DataLayout,
@@ -311,10 +320,19 @@ pub fn variables_with_blocks(
         )?;
         let zero = relocs.is_empty() && bytes.iter().all(|byte| *byte == 0);
         let place = crate::datalayout::Placement::bss(uninitialized(zero, variable.constant));
-        let align =
-            layout.global_align(types, variable.ty, variable.align, false, true, true, place, variable.align_if_free)
-                as usize;
-        out.push(Variable {
+        let in_section = module.sections.contains_key(&name);
+        let align = layout.global_align(
+            types,
+            variable.ty,
+            variable.align,
+            in_section,
+            true,
+            true,
+            place,
+            variable.align_if_free,
+        ) as usize;
+        let list = Structors::of(&name);
+        let variable = Variable {
             name,
             linkage: global.linkage,
             export: Export::of(global.linkage),
@@ -323,7 +341,15 @@ pub fn variables_with_blocks(
             align: align.max(1),
             constant: variable.constant,
             zero,
-        });
+            loader_section: None,
+        };
+        match list {
+            Some(list) => {
+                let pointer = layout.pointer(0).bits as usize / 8;
+                out.extend(structor_tables(&variable, list, pointer, layout.big_endian));
+            }
+            None => out.push(variable),
+        }
     }
     Ok(out)
 }

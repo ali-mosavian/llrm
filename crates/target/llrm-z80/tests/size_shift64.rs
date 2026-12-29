@@ -56,23 +56,10 @@ fn two_shifts_at_the_speed_levels_link_no_routine() {
     }
 }
 
-/// shift_int64_variable -Os called the 101 B routine for its shifts (388 T a
-/// bit): 872 B and 12.3M T against SDCC's 1438 B and 11.7M T. Where the
-/// module's clocks are the shifts', the loops (half the clocks a bit) win by
-/// the smaller relative regret, bytes first or not: 14 shifts are 14 loops and
-/// no routine.
+/// The loops are 34 B a site against a 9 B call and the routine's 101 B once.
+/// Many shifts were loops where the module's clocks were the shifts'.
 #[test]
-fn many_shifts_in_a_module_of_shifts_are_loops() {
-    let out = compiled(&module("minsize", 14), Level::Os);
-    assert!(out.matches("djnz").count() == 14 && !out.contains("__s_"), "{out}");
-}
-
-/// Every site is a loop of its own, unless the module's clocks are another
-/// loop's: the loops are 34 B a site against a 9 B call and 101 B once, and the
-/// size routine's 388 T a bit is lost beside 40000 trips of a loop. Six shifts
-/// beside it at -Os are the 101 B routine and six calls.
-#[test]
-fn many_shifts_beside_a_hot_loop_share_the_routine() {
+fn many_shifts_of_a_size_tuned_function_share_the_routine() {
     let hot = "@a = global [200 x i8] zeroinitializer
 define void @g() minsize {
 entry:
@@ -97,8 +84,11 @@ exit:
   ret void
 }
 ";
-    let out = compiled(&format!("{LAYOUT}{hot}{}", module("minsize", 6).replace(LAYOUT, "")), Level::Os);
-    assert!(out.contains("call __s_ashldi3") && !out.contains("djnz"), "{out}");
+    let beside_a_loop = format!("{LAYOUT}{hot}{}", module("minsize", 6).replace(LAYOUT, ""));
+    for ir in [module("minsize", 14), beside_a_loop] {
+        let out = compiled(&ir, Level::Os);
+        assert!(out.contains("call __s_ashldi3") && !out.contains("djnz"), "{out}");
+    }
 }
 
 /// A constant 64-bit shift in a function tuned for size stayed inline

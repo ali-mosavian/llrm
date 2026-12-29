@@ -166,6 +166,44 @@ fn copy_outs(
     dead
 }
 
+/// What stands between `load` and the end of `insts`, and the one call in it:
+/// none where the load is not there, or the way back to it meets a second call
+/// or a write to anything but a local. Read backwards, so a store looks at what
+/// is behind it up to the last such write, not at the block from its start.
+fn since_load<'a>(
+    function: &Function,
+    insts: &'a [InstId],
+    load: InstId,
+) -> Option<(&'a [InstId], InstId)> {
+    let mut call = None;
+    for (at, &one) in insts.iter().enumerate().rev() {
+        #[cfg(test)]
+        LOOKED_AT.with(|looked| looked.set(looked.get() + 1));
+        if one == load {
+            return call.map(|call| (&insts[at + 1..], call));
+        }
+        let instruction = function.instruction(one);
+        match instruction.opcode {
+            Opcode::Call(_) | Opcode::Invoke(_) if call.replace(one).is_some() => return None,
+            // The other arguments' slots are filled between the two: stores to
+            // locals are not writes anyone else sees.
+            Opcode::Store { .. } if !instruction.operands.get(1).is_some_and(|&to| in_a_local(function, to)) => {
+                return None;
+            }
+            Opcode::Atomic(_) => return None,
+            _ => {}
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Instructions `since_load` has looked at, for the test that they grow
+    /// with the block.
+    pub(crate) static LOOKED_AT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 fn is_copy_out(
     module: &Module,
     function: &Function,
@@ -182,34 +220,13 @@ fn is_copy_out(
     else {
         return false;
     };
-    // The load the value comes from, of the same address, earlier in the block.
+    // The load the value comes from, of the same address.
     let ValueDef::Instruction(load) = function.value(value).def else { return false };
-    let Some(from) = insts[..at].iter().position(|&one| one == load) else { return false };
     let reads = function.instruction(load);
     if !matches!(reads.opcode, Opcode::Load { volatile: false, .. }) || reads.operands.first() != Some(&address) {
         return false;
     }
-    // Between the two: one direct call and nothing else that writes.
-    let between = &insts[from + 1..at];
-    let is_call = |one: InstId| matches!(
-        function.instruction(one).opcode,
-        Opcode::Call(_) | Opcode::Invoke(_)
-    );
-    let calls: Vec<InstId> = between.iter().copied().filter(|&one| is_call(one)).collect();
-    let [call] = calls[..] else { return false };
-    // The other arguments' slots are filled between the two: stores to locals
-    // are not writes anyone else sees.
-    let foreign = |one: InstId| {
-        let instruction = function.instruction(one);
-        match instruction.opcode {
-            Opcode::Store { .. } => !instruction.operands.get(1).is_some_and(|&address| in_a_local(function, address)),
-            Opcode::Atomic(_) => true,
-            _ => false,
-        }
-    };
-    if between.iter().any(|&one| foreign(one)) {
-        return false;
-    }
+    let Some((between, call)) = since_load(function, &insts[..at], load) else { return false };
     let invoked = function.instruction(call);
     if !matches!(invoked.opcode, Opcode::Call(_)) {
         return false;

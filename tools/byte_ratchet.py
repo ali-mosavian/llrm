@@ -5,9 +5,9 @@
 
 A target is a table of tools/byte_ratchet.toml: its corpus, its levels, the commands that build one program and where
 the bytes are read; or a `batch` command, run once a level, that writes a `program<TAB>bytes` (or `program<TAB>no:STEP:why`)
-row for every program of the target. Ceilings are in tools/byte_ratchet_TARGET.tsv: a number of bytes, or `no:STEP` for a
-cell that does not build. Exit 1 on a cell over its ceiling, a ceiling cell that does not build, an unbuilt cell that does, or a
-program and a row without each other. A smaller cell passes; --update writes what was measured, and refuses
+row for every program of the target. Ceilings are in tools/byte_ratchet_TARGET.tsv. Exit 1 on a cell over its ceiling, a
+cell that does not build, or a program and a row without each other: a program that is not for the target says so on its
+`// targets:` line. A smaller cell passes; --update writes what was measured, and refuses an unbuilt cell, and
 to raise a ceiling unless --accept names the cell and --why says what stands beside it (a row id, the best bar's
 bytes); each accepted rise is kept in tools/byte_ratchet_TARGET.accepted.
 """
@@ -52,10 +52,7 @@ def judge(target, levels, ceilings, measured, unit="B"):
             continue
         for level, ceiling, got in zip(levels, ceilings[program], measured[program]):
             cell = f"{target} {program} -{level}:"
-            if isinstance(ceiling, str):
-                if not isinstance(got, Unbuilt):
-                    failures.append(f"{cell} builds now ({got} {unit}) but is listed {ceiling}")
-            elif isinstance(got, Unbuilt):
+            if isinstance(got, Unbuilt):
                 failures.append(f"{cell} did not build ({got.step}: {got.why}), ceiling {ceiling} {unit}")
             elif got > ceiling:
                 failures.append(f"{cell} {got} {unit}, ceiling {ceiling} {unit} (+{got - ceiling})")
@@ -68,12 +65,12 @@ def read(path, levels):
     lines = [line.split("\t") for line in Path(path).read_text().splitlines() if line and not line.startswith("#")]
     if not lines or lines[0] != ["program", *levels]:
         sys.exit(f"byte_ratchet: {path} does not have the columns program, {', '.join(levels)}: run --update")
-    return {row[0]: [one if one.startswith("no:") else int(one) for one in row[1:]] for row in lines[1:]}
+    return {row[0]: [int(one) for one in row[1:]] for row in lines[1:]}
 
 
 def write(path, levels, rows, what="code bytes"):
     out = [f"# {what} ceilings; written by tools/byte_ratchet.py --update", "\t".join(["program", *levels])]
-    out += ["\t".join([program, *(f"no:{one.step}" if isinstance(one, Unbuilt) else str(one) for one in rows[program])]) for program in sorted(rows)]
+    out += ["\t".join([program, *map(str, rows[program])]) for program in sorted(rows)]
     Path(path).write_text("\n".join(out) + "\n")
 
 
@@ -83,7 +80,7 @@ def raised(old, new, levels):
         (program, level, was, now)
         for program, row in sorted(new.items())
         for level, was, now in zip(levels, old.get(program, []), row)
-        if isinstance(was, int) and isinstance(now, int) and now > was
+        if now > was
     ]
 
 
@@ -188,7 +185,7 @@ def main():
     args = ap.parse_args()
     config = targets[args.target]
     names = tools(config, llrmbin.bin_dir())
-    names["clang"] = pin_clang.path()
+    names["clang"] = pin_clang.path(config.get("clang", ""))
     ceilings_file = HERE / f"byte_ratchet_{args.target}.tsv"
     levels = list(config["levels"])
     start = time.time()
@@ -198,6 +195,8 @@ def main():
         print(f"unbuilt {program} -{level}: {one.step}: {one.why}")
     print(f"{args.target}: {len(measured)} programs, {len(levels) * len(measured)} cells, {len(unbuilt)} unbuilt, {time.time() - start:.0f}s")
     if args.update:
+        if unbuilt:
+            sys.exit("byte_ratchet: --update has no bytes to write for an unbuilt cell")
         old = read(ceilings_file, levels) if ceilings_file.exists() else {}
         rises = raised(old, measured, levels)
         unaccepted = [one for one in rises if not {f"{one[0]}:{one[1]}", f"*:{one[1]}"} & set(args.accept)]

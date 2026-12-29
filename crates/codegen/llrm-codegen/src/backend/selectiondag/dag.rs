@@ -1,5 +1,6 @@
 //! The arena: nodes, values, the CSE map and node construction.
 
+use llrm_mir::inline::InlineVec;
 use llrm_support::hash::{HashMap, HashSet};
 
 use super::isd::{CondCode, ISD};
@@ -237,29 +238,6 @@ pub struct DivPrices {
     /// the selector emits for it (`combineMul`'s nodes,
     /// `divide_product_clocks`).
     pub product: Option<ProductPrice>,
-    /// The same parts in code bytes, and what a byte is worth in size-optimized
-    /// code (DEVIATE SD446, `-Os` on m16): the divide is chosen by clocks plus
-    /// bytes at that rate; at speed the clocks decide, as the pin's.
-    pub bytes: Option<DivBytes>,
-}
-
-/// [`DivPrices`]' parts in code bytes, and the rate in thousandths of a clock
-/// per byte.
-#[derive(Clone, Debug)]
-pub struct DivBytes {
-    pub prefix: i64,
-    pub add: i64,
-    pub shift: i64,
-    pub extend: i64,
-    pub multiply: i64,
-    pub multiply_long: i64,
-    pub multiply_high: i64,
-    pub divide: i64,
-    pub divide_long: i64,
-    pub milliclocks_per_byte: i64,
-    /// The block's frequency over the entry's: the clocks recur that often,
-    /// the bytes are paid once.
-    pub frequency: f64,
 }
 
 /// A price by the constant `d`.
@@ -290,9 +268,8 @@ pub struct DagConfig {
     /// is `sbc a, a`, a zero extension is a branch or a shift), so `add
     /// (sext i1 c), x` stays an add where the pin makes it `sub x, (zext i1 c)`
     /// (`visitADDLikeCommutative`, which x86 prices with `sbb`), for types up
-    /// to this many bits; 0 is the pin. DEVIATE Z80-SEXT-BOOL /
-    /// 6502-SEXT-BOOL-ADD: a target fact the pin has no hook for. Exit
-    /// 2026-12-15.
+    /// to this many bits; 0 is the pin. The targets that set it
+    /// record the deviation (Z80-SEXT-BOOL, 6502-SEXT-BOOL-ADD).
     pub sext_bool_add_max_bits: u32,
     /// The caller's incoming argument slots are known to every block's DAG, as
     /// `MachineFrameInfo`'s fixed objects are to the whole function: a sibling
@@ -304,8 +281,9 @@ pub struct DagConfig {
     pub offset_folding: bool,
     /// `isConstantIntBuildVectorOrConstantInt` counts a global address whose
     /// offset folds as a constant: it goes to the right of a commutative node
-    /// and reassociation moves it outermost. DEVIATE: off by default so x86's
-    /// rows stay as they are until the judge has seen them. Exit: x86 judged.
+    /// and reassociation moves it outermost. DEVIATE SD210-GLOBALS (owner x86,
+    /// exit 2027-01-31): off by default so x86's rows stay as they are until
+    /// the judge has seen them.
     pub global_addresses_constant: bool,
     /// Every symbol is `dso_local`, as clang marks them under `-fno-pic`: an
     /// `extern` symbol's offset then folds too. The pin takes the flag from
@@ -373,6 +351,9 @@ pub struct DagConfig {
     /// (`FP_EVAL`): a constant operation folds only where its result is exact,
     /// as the IR's folder does.
     pub fp_extended: bool,
+    /// The function is tuned for size (`SelectionDAG::shouldOptForSize`):
+    /// `-Os`, `optsize` or `minsize`.
+    pub opt_size: bool,
     /// Scalar floats live on the x87 register stack: a stored value read back
     /// is not forwarded to the load, since the load's other readers would
     /// share one stack input. The default is x86's. DEVIATE: the pin forwards
@@ -463,6 +444,7 @@ impl Default for DagConfig {
             sdiv_by_magnitude: false,
             divide_by_lane_constants: false,
             fp_extended: false,
+            opt_size: false,
             fp_stack: true,
             known_bits_for_target_node: None,
             num_sign_bits_for_target_node: None,
@@ -786,16 +768,12 @@ impl SelectionDAG {
         &self.config
     }
 
-    /// The frequency of the block this DAG is of, over the entry's, for the
-    /// divide's byte weighing (DEVIATE SD446).
-    pub fn set_divide_frequency(
+    /// The frequency of the block this DAG is of, over the entry's.
+    pub fn set_block_frequency(
         &mut self,
         frequency: f64,
     ) {
         self.config.block_frequency = frequency;
-        if let Some(bytes) = self.config.div_prices.as_mut().and_then(|prices| prices.bytes.as_mut()) {
-            bytes.frequency = frequency;
-        }
     }
 
     /// DEVIATE DIV-LIVE-M16: the most values live across a narrow divide of
@@ -837,14 +815,39 @@ impl SelectionDAG {
         node: u32,
         cap: usize,
     ) -> usize {
-        let mut seen = 0;
-        for user in self.live_users(node) {
-            seen += self.nodes[user as usize].ops.iter().filter(|op| op.node == node).count();
-            if seen >= cap {
+        self.reads_up_to(node, cap, |op| op.node == node)
+    }
+
+    /// The operands of the live users of `node` that `read` says read it, or
+    /// `cap`, whichever is less. A count needs no order: the use list is read
+    /// as it stands, up to the entry that reaches `cap`.
+    fn reads_up_to(
+        &self,
+        node: u32,
+        cap: usize,
+        read: impl Fn(&SDValue) -> bool,
+    ) -> usize {
+        // The list names a user once for each operand; fewer than `cap` users
+        // are counted before the answer is `cap`.
+        let mut counted = InlineVec::<u32, 4>::new();
+        let mut found = 0;
+        for &user in self.use_candidates(node) {
+            if self.is_deleted(user) || counted.contains(&user) {
+                continue;
+            }
+            let reads = self.nodes[user as usize].ops.iter().filter(|&op| read(op)).count();
+            if reads == 0 {
+                continue;
+            }
+            #[cfg(test)]
+            USERS_READ.with(|n| n.set(n.get() + 1));
+            found += reads;
+            if found >= cap {
                 return cap;
             }
+            counted.push(user);
         }
-        seen
+        found
     }
 
     /// `SDNode::hasOneUse`.
@@ -883,10 +886,7 @@ impl SelectionDAG {
         &self,
         value: SDValue,
     ) -> bool {
-        self.users(value)
-            .map(|user| self.nodes[user as usize].ops.iter().filter(|&&op| op == value).count())
-            .sum::<usize>()
-            == 1
+        self.reads_up_to(value.node, 2, |op| *op == value) == 1
     }
 
     /// The live nodes that read any result of `node`, in creation order, once
@@ -1099,9 +1099,30 @@ impl SelectionDAG {
         &self,
         value: SDValue,
     ) -> Vec<u32> {
+        self.newest_first(value.node, |op| *op == value)
+    }
+
+    /// The live users of `node` with an operand that `read` says reads it,
+    /// newest use first, once each.
+    fn newest_first(
+        &self,
+        node: u32,
+        read: impl Fn(&SDValue) -> bool,
+    ) -> Vec<u32> {
+        // Most nodes have a few users, found again faster by looking than by
+        // hashing.
+        const FEW: usize = 8;
         let mut out: Vec<u32> = Vec::new();
-        for &user in self.uses.get(value.node as usize).into_iter().flatten().rev() {
-            if !self.is_deleted(user) && self.nodes[user as usize].ops.contains(&value) && !out.contains(&user) {
+        let mut listed: HashSet<u32> = HashSet::default();
+        for &user in self.use_candidates(node).iter().rev() {
+            if self.is_deleted(user) || !self.nodes[user as usize].ops.iter().any(&read) {
+                continue;
+            }
+            if out.len() == FEW && listed.is_empty() {
+                listed.extend(&out);
+            }
+            let fresh = if out.len() < FEW { !out.contains(&user) } else { listed.insert(user) };
+            if fresh {
                 out.push(user);
             }
         }
@@ -1114,16 +1135,7 @@ impl SelectionDAG {
         &self,
         node: u32,
     ) -> Vec<u32> {
-        let mut out: Vec<u32> = Vec::new();
-        for &user in self.uses.get(node as usize).into_iter().flatten().rev() {
-            if !self.is_deleted(user)
-                && self.nodes[user as usize].ops.iter().any(|op| op.node == node)
-                && !out.contains(&user)
-            {
-                out.push(user);
-            }
-        }
-        out
+        self.newest_first(node, |op| op.node == node)
     }
 
     /// Whether anything reads `value`: `users(value).next().is_some()`
@@ -2019,6 +2031,15 @@ impl SelectionDAG {
         );
         self.volatile_accesses.insert(swap.node);
         swap
+    }
+
+    /// `SDNode::hasUniqueMemOperand` of a memory node: a `MemSDNode` is built
+    /// with one memory operand, as every node carrying a `MemInfo` here is.
+    pub fn has_unique_mem_operand(
+        &self,
+        node: u32,
+    ) -> bool {
+        matches!(self.nodes[node as usize].data, NodeData::Mem(_))
     }
 
     /// `getAtomic` of an `ATOMIC_LOAD_*` read-modify-write: the old value at

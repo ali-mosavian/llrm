@@ -610,6 +610,36 @@ fn a_required_module_analysis_is_computed_again_only_after_a_pass_drops_it() {
     assert_eq!(SUMMED.get(), 2);
 }
 
+/// A pass that changed a body and said it did not went on as one that found
+/// nothing: `loopdeletion` broke a backedge and reported what the idiom pass
+/// after it did, in 112 of the runs over 191 BASIC programs at -Os. Only a
+/// build with debug assertions checks.
+#[test]
+#[cfg(debug_assertions)]
+#[should_panic(expected = "silent changed the body and reported no change")]
+fn a_pass_that_changes_a_body_and_reports_none_is_caught() {
+    struct Silent;
+
+    impl FunctionPass for Silent {
+        fn name(&self) -> &'static str {
+            "silent"
+        }
+
+        fn run(
+            &mut self,
+            unit: &mut Unit,
+            _: &mut Analyses,
+        ) -> PreservedAnalyses {
+            *unit.function = unit.function.declaration();
+            PreservedAnalyses::all()
+        }
+    }
+
+    let mut passes = PassManager::default();
+    passes.add(Silent);
+    let _ = passes.run_module(&mut module(), Rc::new(Neutral));
+}
+
 /// `-verify-analysis-invalidation` of a module analysis: a pass claiming
 /// to keep `Bodies` while it empties a body (which `CalleeEffects` reads as
 /// `defined`, so it is stale too).
@@ -628,7 +658,7 @@ fn a_pass_keeping_a_module_analysis_it_changed_is_caught() {
             _: &mut Analyses,
         ) -> PreservedAnalyses {
             *unit.function = unit.function.declaration();
-            PreservedAnalyses::all()
+            PreservedAnalyses::none().preserve_module::<Bodies>().preserve_module::<crate::passes::CalleeEffects>()
         }
     }
 
@@ -726,6 +756,24 @@ fn module_analyses_of_the_declarations_stand_until_a_declaration_changes() {
         !Rc::ptr_eq(&first.1, &analyses.get::<CalleeEffects>(&module)),
         "callee effects did not follow the attribute"
     );
+}
+
+/// Every change of a declaration made a new proxy, and each copied every
+/// metadata node of the module.
+#[test]
+fn a_proxy_made_for_a_changed_declaration_shares_the_metadata() {
+    let mut module = module();
+    let node = crate::module::MetadataNode { distinct: false, operands: Vec::new() };
+    module.metadata.push(node);
+    let program = crate::program::ProgramProxy::of(&module, Rc::new(Neutral));
+    let mut analyses = ModuleAnalyses::new(program);
+    let first = analyses.outer(&module);
+    let (_, function) = module.function_mut("f").unwrap();
+    function.attrs.push(Attribute::Flag("readnone".into()));
+    analyses.invalidate(&PreservedAnalyses::none());
+    let second = analyses.outer(&module);
+    assert!(!Rc::ptr_eq(&first, &second), "the proxy did not follow the attribute");
+    assert!(std::ptr::eq(&first.metadata[0], &second.metadata[0]), "the metadata was copied for a declaration");
 }
 
 /// `LLRM_CHECK_MODULES` ran every compile into a panic, "declarations: brought
@@ -986,6 +1034,95 @@ fn a_pass_that_adds_a_table_abandons_a_cached_module_analysis() {
     passes.add(Peek);
     passes.run_module(&mut module(), Rc::new(Neutral)).unwrap();
     assert_eq!(PEEKED.take(), [Some(1), None], "held past a pass that added a table");
+}
+
+thread_local! {
+    static CALLEES: RefCell<Vec<Option<String>>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Two passes in one slot: the first declares `@callee`, the second notes the
+/// name the outer facts have at its id.
+struct DeclareThenRead;
+
+/// The first of [`DeclareThenRead`].
+struct Declare(Rc<Cell<Option<GlobalId>>>);
+
+impl FunctionPass for Declare {
+    fn name(&self) -> &'static str {
+        "declare"
+    }
+
+    fn run(
+        &mut self,
+        unit: &mut Unit,
+        _: &mut Analyses,
+    ) -> PreservedAnalyses {
+        let returns = unit.context.types.void();
+        let ty = unit
+            .context
+            .types
+            .intern(
+                crate::types::Type::Function {
+                    returns,
+                    parameters: Vec::new(),
+                    variadic: false,
+                },
+            );
+        self.0.set(Some(unit.declared.declare("callee", ty)));
+        PreservedAnalyses::none()
+    }
+}
+
+/// The second of [`DeclareThenRead`].
+struct ReadCallee(Rc<Cell<Option<GlobalId>>>);
+
+impl FunctionPass for ReadCallee {
+    fn name(&self) -> &'static str {
+        "read-callee"
+    }
+
+    fn run(
+        &mut self,
+        _: &mut Unit,
+        analyses: &mut Analyses,
+    ) -> PreservedAnalyses {
+        let id = self.0.get().expect("declared");
+        let name = analyses.outer().globals.get(id.0 as usize).and_then(|one| one.name.owned());
+        CALLEES.with_borrow_mut(|seen| seen.push(name));
+        PreservedAnalyses::all()
+    }
+}
+
+impl FunctionPass for DeclareThenRead {
+    fn name(&self) -> &'static str {
+        "declare-then-read"
+    }
+
+    fn run(
+        &mut self,
+        unit: &mut Unit,
+        analyses: &mut Analyses,
+    ) -> PreservedAnalyses {
+        let id = Rc::default();
+        let declared = crate::passes::run_checked(&mut Declare(Rc::clone(&id)), unit, analyses);
+        crate::passes::run_checked(&mut ReadCallee(id), unit, analyses);
+        declared
+    }
+}
+
+/// LICM declared `llvm.umin` in a loop nest's pass manager, and the rotate
+/// after it read past the end of the globals: only the pipeline's own steps
+/// put a declaration in the outer facts. The second function finds what the
+/// first declared.
+#[test]
+fn a_nested_pass_reads_what_the_one_before_it_declared() {
+    CALLEES.with_borrow_mut(Vec::clear);
+    let mut module = parse::module(&format!("{TEXT}{}", TEXT.replace("@f", "@g"))).unwrap();
+    let mut passes = PassManager::default();
+    passes.add(DeclareThenRead);
+    passes.run_module(&mut module, Rc::new(Neutral)).unwrap();
+    let callee = Some("callee".to_owned());
+    assert_eq!(CALLEES.take(), [callee.clone(), callee]);
 }
 
 /// GlobalsAA was computed 9 times for one compile of d_faces -O2, LLVM's twice:

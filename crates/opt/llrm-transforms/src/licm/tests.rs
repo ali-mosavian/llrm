@@ -2260,8 +2260,8 @@ fn seeded_loops(text: &str) -> Vec<bool> {
     let (context, function) = module.function_mut("f").expect("@f");
     let mut analyses = Analyses::new(std::rc::Rc::new(outer));
     let shape = analyses.get::<llrm_analysis::cfg::Shape>(context, &layout, function);
-    let innermost = super::innermost_loops(&shape);
-    shape.loops.iter().map(|one| super::seeded(function, &shape, &innermost, one)).collect()
+    let loops = analyses.get::<llrm_mir::passes::Loops>(context, &layout, function);
+    shape.loops.iter().map(|one| super::seeded(function, &shape.dominance, &loops, one)).collect()
 }
 
 /// #6706 widened the `seeded` look to any `and`, `or` or select of a compare:
@@ -3280,4 +3280,106 @@ b2:
     );
     let body = loop_lines(&after);
     assert_eq!(body.iter().filter(|line| line.contains("= add i32")).count(), 3, "{after}");
+}
+
+/// A promotion made the outer loop read a value its inner loop defines, with
+/// no phi at the inner loop's exit: `runOnLoop` closes the loop and those in
+/// it again (LICM.cpp:526), the translation did not, and the loop passes after
+/// it found loops out of LCSSA form (24 times in an x86-32 -Os compile of 126
+/// modules).
+#[test]
+fn a_promotion_leaves_the_loops_in_closed_form() {
+    let text = "@g = global i16 0
+
+define void @f(i16 %n) {
+b0:
+  br label %b1
+
+b1:
+  %i = phi i16 [ 0, %b0 ], [ %j, %b3 ]
+  %before = load i16, ptr @g
+  br label %b2
+
+b2:
+  %x = phi i16 [ %before, %b1 ], [ %y, %b2 ]
+  %y = add i16 %x, 7
+  store i16 %y, ptr @g
+  %c = icmp slt i16 %y, %n
+  br i1 %c, label %b2, label %b3
+
+b3:
+  %j = add i16 %i, 1
+  %d = icmp slt i16 %j, %n
+  br i1 %d, label %b1, label %b4
+
+b4:
+  ret void
+}
+";
+    let mut module = parsed(text);
+    let after = {
+        let _scope = crate::loopfilter::only(&[llrm_mir::module::BlockId(1)]);
+        crate::testing::managed(&mut module, Licm { apply: true, speculate: true })
+    };
+    assert!(
+        !["b1", "b2"].iter().any(|block| block_of(&after, block).iter().any(|line| line.contains("@g"))),
+        "the store was not promoted: {after}"
+    );
+    let layout = llrm_mir::datalayout::DataLayout::default();
+    let (context, function) = module.function_mut("f").expect("@f");
+    assert_eq!(crate::lcssa::closed(context, &layout, function), Ok(false), "a value was read past its loop: {after}");
+}
+
+/// A run for one loop listed the blocks of every loop of the function to find
+/// each block's innermost: 59 of the pass's 111 M instructions on a nest 64
+/// deep, where the pin asks `LoopInfo::getLoopFor`.
+#[test]
+fn a_run_for_one_loop_lists_the_blocks_of_no_other() {
+    let depth = 8;
+    let mut text = String::from("define void @f(ptr %p, i1 %c, i16 %a) {\nentry:\n  br label %h0\n");
+    for at in 0..depth {
+        let next = if at + 1 == depth { format!("l{at}") } else { format!("h{}", at + 1) };
+        let after = if at == 0 { "out".to_owned() } else { format!("l{}", at - 1) };
+        text += &format!(
+            "\nh{at}:\n  br label %{next}\n\nl{at}:\n  %v{at} = mul i16 %a, {}\n  store volatile i16 %v{at}, ptr %p\n  \
+             br i1 %c, label %h{at}, label %{after}\n",
+            at + 3
+        );
+    }
+    text += "\nout:\n  ret void\n}\n";
+    let mut module = parsed(&text);
+    let header = {
+        let function = module.function_mut("f").expect("@f").1;
+        *function.layout().iter().find(|&&one| function.block(one).name.as_deref() == Some("h7")).expect("%h7")
+    };
+    let _scope = crate::loopfilter::only(&[header]);
+    let listed = llrm_mir::forest::bodies_listed();
+    let after = crate::testing::managed(&mut module, Licm { apply: true, speculate: true });
+    let listed = llrm_mir::forest::bodies_listed() - listed;
+    let multiplies = |block: &str| block_of(&after, block).iter().any(|line| line.contains("mul i16 %a"));
+    assert!(!multiplies("l7") && multiplies("l6"), "premise: hoisted from the one loop: {after}");
+    assert!(listed <= 1, "{listed} loops listed for one");
+}
+
+/// Each run for one loop listed every loop of the function: 62 of the 69 M
+/// instructions spent on that list for 128 nested loops, the loops squared.
+#[test]
+fn a_run_for_one_loop_does_not_list_the_others() {
+    let loops: String = (0..8)
+        .map(|one| {
+            let (from, at, next) = (2 * one, 2 * one + 1, 2 * one + 2);
+            format!(
+                "b{from}:\n  br label %b{at}\n\nb{at}:\n  %x{at} = phi i16 [ 0, %b{from} ], [ %y{at}, %b{at} ]\n  \
+                 %m{at} = mul i16 %a, 3\n  %y{at} = add i16 %x{at}, %m{at}\n  %c{at} = icmp slt i16 %y{at}, %n\n  \
+                 br i1 %c{at}, label %b{at}, label %b{next}\n\n"
+            )
+        })
+        .collect();
+    let text = format!("define void @f(i16 %n, i16 %a) {{\n{loops}b16:\n  ret void\n}}\n");
+    let mut module = parsed(&text);
+    let _scope = crate::loopfilter::only(&[llrm_mir::module::BlockId(5)]);
+    let before = llrm_analysis::cfg::naturals_made();
+    let after = crate::testing::managed(&mut module, Licm { apply: true, speculate: true });
+    assert_eq!(llrm_analysis::cfg::naturals_made() - before, 0, "every loop was listed for one");
+    assert!(block_of(&after, "b4").iter().any(|line| line.contains("mul i16")), "the loop was not visited: {after}");
 }

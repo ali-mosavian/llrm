@@ -178,7 +178,7 @@ impl Run<'_> {
             attrs: Vec::new(),
             tail: Default::default(),
         };
-        self.emit(Opcode::Call(Box::new(info)), ty, vec![lhs, rhs, callee], IrFlags::default())
+        self.emit(Opcode::Call(llrm_mir::opcode::Shared::new(info)), ty, vec![lhs, rhs, callee], IrFlags::default())
     }
 
     /// The instruction after the last of `inst`'s block's phis that follows

@@ -5,32 +5,17 @@
 //! An arm64 Mac runs the same C natively (docs/working/qb-host.md, "Mac
 //! session").
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 
+#[path = "../crates/driver/llrm-cc/tests/common/arm64.rs"]
+mod arm64;
 #[path = "qbhost/lists.rs"]
 mod lists;
 use lists::{DEVICE, RUNTIME};
 
 fn root() -> &'static Path {
     Path::new(env!("CARGO_MANIFEST_DIR"))
-}
-
-fn sysroot() -> PathBuf {
-    static MADE: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
-    MADE.get_or_init(make_sysroot).clone()
-}
-
-fn make_sysroot() -> PathBuf {
-    for tool in ["ld.lld", "qemu-aarch64"] {
-        let found = Command::new("which").arg(tool).output().is_ok_and(|out| out.status.success());
-        assert!(found, "qb_arm64 needs `{tool}` on the PATH");
-    }
-    let made = Command::new(root().join("tools/targets/build-arm64-sysroot.sh"))
-        .output()
-        .expect("tools/targets/build-arm64-sysroot.sh runs");
-    assert!(made.status.success(), "no arm64 sysroot: {}", String::from_utf8_lossy(&made.stderr));
-    PathBuf::from(String::from_utf8_lossy(&made.stdout).trim())
 }
 
 /// Builds `sources` for aarch64 Linux, runs the program under qemu; its
@@ -58,7 +43,7 @@ fn build_and_run_with(
     // libgcc by path (targets.toml, tools/targets/arm64-glibc-link.sh)
     let mut build = Command::new(env!("CARGO_BIN_EXE_llrm-cc"));
     build.args(["-target", "arm64-glibc", "-std=gnu11", "-w", "-D__cdecl="]);
-    build.env("LLRM_ARM64_SYSROOT", sysroot());
+    build.env("LLRM_ARM64_SYSROOT", arm64::sysroot(root()));
     for include in ["posix", ".", "dev", "dev/headless", "dev/host", "../shared/posix"] {
         build.arg("-I").arg(qb.join(include));
     }
@@ -109,6 +94,14 @@ fn the_presenter_never_sees_a_torn_line_on_arm64() {
         "runtime/shared/posix/os.c",
     ];
     assert_eq!(build_and_run("dirty_stress", &sources, &[]).trim(), "ok");
+}
+
+/// The key queue under a typist thread and the program (tests/qb_dirty.rs).
+#[test]
+fn a_program_reads_every_key_typed_on_another_thread_on_arm64() {
+    let mut sources = vec!["tests/qbhost/keys_stress.c", "runtime/shared/posix/os.c"];
+    sources.extend(DEVICE);
+    assert_eq!(build_and_run("keys_stress", &sources, &[]).trim(), "ok");
 }
 
 #[test]
@@ -181,6 +174,7 @@ fn run_basic_with(
             "runtime/qb/dev/host/video.c",
             "runtime/qb/dev/host/vgadata.c",
             "runtime/qb/dev/host/tick.c",
+            "runtime/qb/dev/host/keys.c",
             "runtime/shared/posix/os.c",
         ]
         .map(str::to_owned),

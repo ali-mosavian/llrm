@@ -283,6 +283,7 @@ impl FunctionPass for AfterDeletion {
             return deleted;
         }
         analyses.invalidate(unit.function, &deleted);
-        self.idiom.run(unit, analyses)
+        let idiom = self.idiom.run(unit, analyses);
+        deleted.intersect(idiom)
     }
 }

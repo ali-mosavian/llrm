@@ -741,3 +741,35 @@ fn test_a_target_with_a_conditional_move_leaves_its_addresses_after_the_first_ru
     let after = again(std::rc::Rc::new(FlatCmov));
     assert_eq!(after.matches("getelementptr").count(), 1, "{after}");
 }
+
+/// An address with more than 100 reads is left where it is made: the pin's
+/// `-cgp-max-address-users-to-scan` stops there. Without the limit each of N
+/// accesses of one address read all N (`mir cgpaddr` x3.8 for twice the
+/// accesses). Expected values: `opt -mtriple=i686-unknown-linux-gnu
+/// -passes='require<profile-summary>,function(codegenprepare)'` of the pin
+/// makes the address in `b1` for 100 loads and leaves it in `b0` for 101.
+#[test]
+fn an_address_of_more_users_than_the_pin_scans_is_not_sunk() {
+    let made_in_entry = |loads: usize| {
+        let reads: String = (0..loads).map(|at| format!("  %v{at} = load volatile i32, ptr %q\n")).collect();
+        let after = sunk_flat(&format!(
+            "define i32 @f(ptr %p, i32 %c) {{
+b0:
+  %q = getelementptr inbounds nuw i8, ptr %p, i32 8
+  %t = icmp eq i32 %c, 0
+  br i1 %t, label %b1, label %b2
+
+b1:
+{reads}  ret i32 %v0
+
+b2:
+  ret i32 0
+}}
+"
+        ));
+        let (entry, rest) = after.split_once("b1:").expect("a second block");
+        assert_ne!(entry.contains("getelementptr"), rest.contains("getelementptr"), "made once: {after}");
+        entry.contains("getelementptr")
+    };
+    assert_eq!([made_in_entry(100), made_in_entry(101)], [false, true]);
+}

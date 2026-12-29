@@ -241,6 +241,19 @@ fn a_store_before_a_call_that_initializes_it_goes() {
     assert!(!after.contains("store i32 %x"), "{after}");
 }
 
+/// A call that initializes bytes 4 to 8 overwrites a store to them and leaves
+/// the one at 0, which it may read. Its range was asked about at the start of
+/// the argument: the store at 0 went, and a tree insert read an unset key.
+#[test]
+fn a_call_that_initializes_later_bytes_keeps_the_store_at_the_start() {
+    let mut module = parsed(&format!(
+        "{DOS}declare void @init(ptr initializes((4, 8)))\n\ndefine void @f(ptr %p, i32 %x, i32 %y) addrspace(1) {{\nb0:\n  store i32 %x, ptr %p\n  %q = getelementptr inbounds i8, ptr %p, i16 4\n  store i32 %y, ptr %q\n  call void @init(ptr %p)\n  ret void\n}}\n"
+    ));
+    let after = managed(&mut module, DeadStoreElimination);
+    assert!(after.contains("store i32 %x"), "{after}");
+    assert!(!after.contains("store i32 %y"), "{after}");
+}
+
 /// A store over the head of a memset leaves its tail, which a load reads: the
 /// memset went, and the load at byte 6 read an undefined byte.
 #[test]
@@ -258,6 +271,17 @@ fn a_memset_whose_tail_is_read_stays() {
 fn a_call_reading_the_buffer_it_fills_keeps_the_earlier_fill() {
     let after = eliminated(
         "declare void @llvm.memset.p0.i16(ptr, i8, i16, i1)\n\ndefine void @fill(ptr %d, ptr %s) {\nb:\n  %v = load i16, ptr %s\n  store i16 %v, ptr %d\n  %e = getelementptr i8, ptr %d, i16 2\n  store i16 %v, ptr %e\n  ret void\n}\n\ndefine i16 @f(i16 %x) {\nb0:\n  %a = alloca [4 x i8]\n  call void @llvm.memset.p0.i16(ptr %a, i8 0, i16 4, i1 false)\n  call void @fill(ptr nocapture writeonly initializes((0, 4)) %a, ptr %a)\n  %v = load i16, ptr %a\n  ret i16 %v\n}\n",
+        &[&[7]],
+    );
+    assert!(after.contains("llvm.memset.p0.i16(ptr %a"), "{after}");
+}
+
+/// The same where the argument is filled in two ranges: they counted as two
+/// arguments, and the source passed as well was not seen to read the memset.
+#[test]
+fn a_call_reading_the_buffer_it_fills_in_two_ranges_keeps_the_earlier_fill() {
+    let after = eliminated(
+        "declare void @llvm.memset.p0.i16(ptr, i8, i16, i1)\n\ndefine void @fill(ptr %d, ptr %s) {\nb:\n  %v = load i16, ptr %s\n  store i16 %v, ptr %d\n  %e = getelementptr i8, ptr %d, i16 4\n  store i16 %v, ptr %e\n  ret void\n}\n\ndefine i16 @f(i16 %x) {\nb0:\n  %a = alloca [6 x i8]\n  call void @llvm.memset.p0.i16(ptr %a, i8 0, i16 2, i1 false)\n  call void @fill(ptr nocapture writeonly initializes((0, 2), (4, 6)) %a, ptr %a)\n  %v = load i16, ptr %a\n  ret i16 %v\n}\n",
         &[&[7]],
     );
     assert!(after.contains("llvm.memset.p0.i16(ptr %a"), "{after}");

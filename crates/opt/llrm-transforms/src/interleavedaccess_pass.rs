@@ -274,7 +274,13 @@ fn lower_store(
         attrs: Vec::new(),
         tail: Tail::default(),
     };
-    let call = function.create_instruction(Opcode::Call(Box::new(info)), void, operands, Flags::default(), None);
+    let call = function.create_instruction(
+        Opcode::Call(llrm_mir::opcode::Shared::new(info)),
+        void,
+        operands,
+        Flags::default(),
+        None,
+    );
     function.insert(call, Position::Before(store)).ok()?;
     function.erase(store).ok()?;
     function.erase(shuffle).ok()?;
@@ -395,7 +401,7 @@ fn lower_load(
         tail: Tail::default(),
     };
     let call = function.create_instruction(
-        Opcode::Call(Box::new(info)),
+        Opcode::Call(llrm_mir::opcode::Shared::new(info)),
         result_ty,
         vec![pointer, callee],
         Flags::default(),

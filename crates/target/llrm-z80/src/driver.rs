@@ -98,11 +98,10 @@ pub struct Request {
     /// cells; worst memory_expansion +3,449 B); -Os and -O2 unchanged.
     /// Re-measure by 2027-01-14, owner z80.
     pub oz_best_of: bool,
-    /// DEVIATE Z80-SP-FRAME (owner z80, exit 2027-01-14): a function whose
+    /// DEVIATE Z80-SP-FRAME (owner z80, exit 2027-03-25): a function whose
     /// frame is addressed from SP is no larger and no slower than with IX
     /// (`sp_frame.rs`). Off, every framed function keeps IX.
-    /// Renewed 2026-12-15 on row Z80-SP-FRAME
-    /// (docs/working/above-main-rows.md); re-measure by 2027-01-07, owner z80.
+    /// Renewed 2026-12-25 on row Z80-SP-FRAME-OFF (z80-deviation-rows.md).
     pub sp_frame: bool,
     /// The functions' `minsize` is dropped before the mid-end: the -Os compile
     /// `oz_best_of` weighs -Oz against. The attribute names a per-function
@@ -110,7 +109,7 @@ pub struct Request {
     /// compile of a module clang built at -Oz was not -Os, and the best of
     /// the two never saw what -Os makes.
     pub optsize_only: bool,
-    /// DEVIATE Z80-UNROLL-SPEED-TRIAL (owner z80, exit 2027-01-14): the full
+    /// DEVIATE Z80-UNROLL-SPEED-TRIAL (owner z80, exit 2027-03-25): the full
     /// unroll the mid-end makes at -O2 and -O3 under this variant
     /// (`llrm_transforms::trial::SpeedUnroll`); `None`: the pin's decisions.
     /// `compile::effective` keeps the variant whose module is smaller in
@@ -165,12 +164,10 @@ pub fn program(
     SPEED_UNROLLS.with(|count| count.set(decisions));
     // The mid-end's module as printed, hashed: kept for a compile that made
     // unroll decisions (what a variant could change), and compared by a
-    // variant's compile (`with_unroll_base`).
-    let base = UNROLL_BASE.with(std::cell::Cell::get);
-    let wanted = base.is_some()
-        || (request.unroll_variant.is_none()
-            && matches!(request.level, Level::O2 | Level::O3)
-            && decisions.made + decisions.refused + decisions.inlined > 0);
+    // variant's compile (`with_unrolled`).
+    let earlier = UNROLLED.with(|held| held.borrow().clone());
+    let wanted = !earlier.is_empty()
+        || (request.unroll_variant.is_none() && matches!(request.level, Level::O2 | Level::O3) && decisions.any());
     let printed = made
         .as_ref()
         .ok()
@@ -191,11 +188,14 @@ pub fn program(
             },
         );
     FINGERPRINT.with(|held| held.set(printed));
-    if let (Some(variant), Some(base), Some(now)) = (request.unroll_variant, base, printed) {
+    if let (Some(base), Some(now)) = (earlier.first(), printed) {
         if llrm_support::env_set("LLRM_DEBUG_UNROLL") {
-            eprintln!("unroll {variant:?}: {} instructions against {}", now.instructions, base.instructions);
+            eprintln!(
+                "unroll {:?}: {} instructions against {}",
+                request.unroll_variant, now.instructions, base.instructions
+            );
         }
-        if now.hash == base.hash {
+        if earlier.iter().any(|one| one.hash == now.hash) {
             return Err(UNCHANGED.to_owned());
         }
         if now.instructions > base.instructions + UNROLL_TRIAL_GROWTH {
@@ -243,7 +243,7 @@ pub struct Fingerprint {
     pub instructions: usize,
 }
 
-/// What [`program`] says of a variant whose mid-end made the module the base
+/// What [`program`] says of a variant whose mid-end made the module an earlier
 /// compile's made.
 pub const UNCHANGED: &str = "the unroll variant leaves the module as it is";
 
@@ -259,17 +259,17 @@ pub const GROWN: &str = "the unroll variant makes a module of far more instructi
 /// variants are 90% and 16% bigger in bytes.
 pub const UNROLL_TRIAL_GROWTH: usize = 1000;
 
-/// Runs `body` with `fingerprint` (a compile's [`mid_end_fingerprint`]) as the
-/// module a variant's compile must differ from: a variant that comes out the
-/// same fails with [`UNCHANGED`], one that comes out bigger with [`GROWN`],
-/// both before the selection.
-pub fn with_unroll_base<T>(
-    fingerprint: Option<Fingerprint>,
+/// Runs `body` with `earlier` (the [`mid_end_fingerprint`] of the base compile
+/// and of the variants after it) as the modules a variant's compile must differ
+/// from: a variant that comes out as one of them fails with [`UNCHANGED`], one
+/// far bigger than the base with [`GROWN`], both before the selection.
+pub fn with_unrolled<T>(
+    earlier: &[Fingerprint],
     body: impl FnOnce() -> T,
 ) -> T {
-    let before = UNROLL_BASE.with(|held| held.replace(fingerprint));
+    let before = UNROLLED.with(|held| held.replace(earlier.to_vec()));
     let value = body();
-    UNROLL_BASE.with(|held| held.set(before));
+    UNROLLED.with(|held| held.replace(before));
     value
 }
 
@@ -294,9 +294,9 @@ thread_local! {
     static DATA_OF_LAST: std::cell::RefCell<Option<Result<String, String>>> = const { std::cell::RefCell::new(None) };
     static MID_END_RUNS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     static FINGERPRINT: std::cell::Cell<Option<Fingerprint>> = const { std::cell::Cell::new(None) };
-    static UNROLL_BASE: std::cell::Cell<Option<Fingerprint>> = const { std::cell::Cell::new(None) };
+    static UNROLLED: std::cell::RefCell<Vec<Fingerprint>> = const { std::cell::RefCell::new(Vec::new()) };
     static SPEED_UNROLLS: std::cell::Cell<llrm_transforms::trial::UnrollDecisions> =
-        const { std::cell::Cell::new(llrm_transforms::trial::UnrollDecisions { made: 0, refused: 0, inlined: 0, unswitched: 0, trial_inlined: 0, lsr_orders: 0 }) };
+        const { std::cell::Cell::new(llrm_transforms::trial::UnrollDecisions { made: 0, refused: 0, inlined: 0, unswitched: 0, trial_inlined: 0, ungated: 0, lsr_orders: 0 }) };
 }
 
 /// The full-unroll decisions the last [`program`] made at -O2 and up: what an
@@ -702,9 +702,9 @@ pub fn selections_reusing(
     // A function that calls itself twice is also selected without the
     // tail-recursion elimination (`prepare::multi_recursive`): the caller
     // keeps the loop or the plain recursion, whichever the module price
-    // says. DEVIATE Z80-TRE-PRICE (owner x87-b, exit 2026-12-31): the pin
-    // eliminates unpriced, and its x86 pays a spill for the carried values
-    // where the z80 pays a frame access of 3 B.
+    // says. DEVIATE Z80-TRE-PRICE (owner x87-b, exit 2027-03-24, checked
+    // 2026-12-24): the pin eliminates unpriced, and its x86 pays a spill
+    // for the carried values where the z80 pays a frame access of 3 B.
     let recursive = MULTI_RECURSIVE.with(|held| std::mem::take(&mut *held.borrow_mut()));
     let wanted: Vec<&String> = recursive
         .iter()
@@ -829,12 +829,13 @@ impl llrm_mir::target::Machine for Z80Machine {
         Some(Rc::new(crate::tti::Z80Tti::new()))
     }
 
-    fn kept_stack_align(&self) -> Option<u64> {
-        Some(crate::KEPT_STACK_ALIGN)
+    fn max_alloca_align(&self) -> Option<u64> {
+        Some(crate::MAX_ALIGN)
     }
 
-    fn max_alloca_align(&self) -> Option<u64> {
-        Some(crate::MAX_ALLOCA_ALIGN)
+    /// `DYNAMIC_STACKALLOC` masks the address.
+    fn honors_dynamic_alloca_align(&self) -> bool {
+        true
     }
 
     fn tuning(&self) -> llrm_mir::target::Tuning {

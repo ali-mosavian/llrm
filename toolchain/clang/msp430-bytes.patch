@@ -1,0 +1,155 @@
+From 7fc578e1e7168c90ae63e7c7fff9381e7316973c Mon Sep 17 00:00:00 2001
+From: llrm <llrm@localhost>
+Date: Sat, 26 Dec 2026 15:00:00 +0100
+Subject: [PATCH] MSP430 aligns every type to 1 byte, as the 6502 and the Z80
+ do
+
+llrm reads this target as its C front end for the two.
+---
+ clang/lib/Basic/Targets/MSP430.h           | 21 +++++++++----
+ clang/test/CodeGen/msp430-align.c          | 18 +++++------
+ clang/test/CodeGen/target-data.c           |  2 +-
+ clang/test/Sema/msp430-byte-alignment.c    | 35 ++++++++++++++++++++++
+ llvm/lib/TargetParser/TargetDataLayout.cpp |  2 +-
+ 5 files changed, 61 insertions(+), 17 deletions(-)
+ create mode 100644 clang/test/Sema/msp430-byte-alignment.c
+
+diff --git a/clang/lib/Basic/Targets/MSP430.h b/clang/lib/Basic/Targets/MSP430.h
+index 96a243ef..cb54e904 100644
+--- a/clang/lib/Basic/Targets/MSP430.h
++++ b/clang/lib/Basic/Targets/MSP430.h
+@@ -27,19 +27,28 @@ class LLVM_LIBRARY_VISIBILITY MSP430TargetInfo : public TargetInfo {
+ public:
+   MSP430TargetInfo(const llvm::Triple &Triple, const TargetOptions &)
+       : TargetInfo(Triple) {
++    // llrm's C front end for the 6502 and the Z80, which align nothing: every
++    // type is byte aligned, as AVR's are. MSP430 itself aligns at 2.
++    // -fno-bitfield-type-align packs bit-fields across bytes; a zero-width one
++    // still ends the byte.
++    UseZeroLengthBitfieldAlignment = true;
+     TLSSupported = false;
++    ShortAlign = HalfAlign = BFloat16Align = 8;
++    ShortAccumAlign = AccumAlign = LongAccumAlign = 8;
++    FractAlign = LongFractAlign = 8;
++    MaxVectorAlign = 8;
+     IntWidth = 16;
+-    IntAlign = 16;
++    IntAlign = 8;
+     LongWidth = 32;
+     LongLongWidth = 64;
+-    LongAlign = LongLongAlign = 16;
++    LongAlign = LongLongAlign = 8;
+     FloatWidth = 32;
+-    FloatAlign = 16;
++    FloatAlign = 8;
+     DoubleWidth = LongDoubleWidth = 64;
+-    DoubleAlign = LongDoubleAlign = 16;
++    DoubleAlign = LongDoubleAlign = 8;
+     PointerWidth = 16;
+-    PointerAlign = 16;
+-    SuitableAlign = 16;
++    PointerAlign = 8;
++    SuitableAlign = DefaultAlignForAttributeAligned = 8;
+     SizeType = UnsignedInt;
+     IntMaxType = SignedLongLong;
+     IntPtrType = SignedInt;
+diff --git a/clang/test/CodeGen/msp430-align.c b/clang/test/CodeGen/msp430-align.c
+index 22e93a14..6e5446df 100644
+--- a/clang/test/CodeGen/msp430-align.c
++++ b/clang/test/CodeGen/msp430-align.c
+@@ -1,16 +1,16 @@
+ // RUN: %clang_cc1 -triple msp430-elf -emit-llvm %s -o - | FileCheck %s
+ 
+-// MSP430 target prefers chars to be aligned to 8 bit and other types to 16 bit.
++// The 6502 and the Z80, which llrm compiles through this target, align nothing.
+ 
+ // CHECK: @c ={{.*}}global i8 1, align 1
+-// CHECK: @s ={{.*}}global i16 266, align 2
+-// CHECK: @i ={{.*}}global i16 266, align 2
+-// CHECK: @l ={{.*}}global i32 16909060, align 2
+-// CHECK: @ll ={{.*}}global i64 283686952306183, align 2
+-// CHECK: @f ={{.*}}global float 1.000000e+00, align 2
+-// CHECK: @d ={{.*}}global double 1.000000e+00, align 2
+-// CHECK: @ld ={{.*}}global double 1.000000e+00, align 2
+-// CHECK: @p ={{.*}}global ptr @c, align 2
++// CHECK: @s ={{.*}}global i16 266, align 1
++// CHECK: @i ={{.*}}global i16 266, align 1
++// CHECK: @l ={{.*}}global i32 16909060, align 1
++// CHECK: @ll ={{.*}}global i64 283686952306183, align 1
++// CHECK: @f ={{.*}}global float 1.000000e+00, align 1
++// CHECK: @d ={{.*}}global double 1.000000e+00, align 1
++// CHECK: @ld ={{.*}}global double 1.000000e+00, align 1
++// CHECK: @p ={{.*}}global ptr @c, align 1
+ 
+ char c = 1;
+ short s = 266;
+diff --git a/clang/test/CodeGen/target-data.c b/clang/test/CodeGen/target-data.c
+index d738d5fa..255c489c 100644
+--- a/clang/test/CodeGen/target-data.c
++++ b/clang/test/CodeGen/target-data.c
+@@ -227,7 +227,7 @@
+ 
+ // RUN: %clang_cc1 -triple msp430-unknown -o - -emit-llvm %s | \
+ // RUN: FileCheck %s -check-prefix=MSP430
+-// MSP430: target datalayout = "e-m:e-p:16:16-i32:16-i64:16-f32:16-f64:16-a:8-n8:16-S16"
++// MSP430: target datalayout = "e-m:e-p:16:8-i16:8-i32:8-i64:8-f32:8-f64:8-a:8-n8:16-S8"
+ 
+ // RUN: %clang_cc1 -triple tce-unknown -o - -emit-llvm %s | \
+ // RUN: FileCheck %s -check-prefix=TCE
+diff --git a/clang/test/Sema/msp430-byte-alignment.c b/clang/test/Sema/msp430-byte-alignment.c
+new file mode 100644
+index 00000000..b128794b
+--- /dev/null
++++ b/clang/test/Sema/msp430-byte-alignment.c
+@@ -0,0 +1,35 @@
++// RUN: %clang_cc1 -triple msp430 -ffixed-point -fsyntax-only -verify %s
++// RUN: %clang_cc1 -triple msp430 -ffixed-point -fno-bitfield-type-align -DPACKED -fsyntax-only -verify %s
++// expected-no-diagnostics
++
++#include <stddef.h>
++struct ll { char c; long long v; };
++struct pp { char c; void *v; };
++struct ff { char c; double v; };
++struct a4 { char c; int __attribute__((aligned(4))) v; };
++struct bare { char c; int __attribute__((aligned)) v; };
++_Static_assert(sizeof(struct ll) == 9 && offsetof(struct ll, v) == 1, "");
++_Static_assert(sizeof(struct pp) == 3 && sizeof(struct ff) == 9, "");
++_Static_assert(sizeof(struct a4) == 8 && offsetof(struct a4, v) == 4, "");
++_Static_assert(sizeof(struct bare) == 3 && offsetof(struct bare, v) == 1, "");
++_Static_assert(_Alignof(short) == 1 && _Alignof(long) == 1 && _Alignof(float) == 1 && _Alignof(void *) == 1, "");
++_Static_assert(_Alignof(_Complex double) == 1, "");
++_Static_assert(_Alignof(short _Accum) == 1 && _Alignof(_Accum) == 1 && _Alignof(long _Accum) == 1, "");
++_Static_assert(_Alignof(_Fract) == 1 && _Alignof(long _Fract) == 1, "");
++typedef int v8 __attribute__((vector_size(16)));
++_Static_assert(sizeof(v8) == 16 && _Alignof(v8) == 1, "");
++_Static_assert(__BIGGEST_ALIGNMENT__ == 1 && _Alignof(max_align_t) == 1, "");
++
++// Bit-fields pack across bytes on request; a zero-width one ends the byte; an alignment asked for on a member holds.
++#ifdef PACKED
++#define SIZE(packed, own) packed
++#else
++#define SIZE(packed, own) own
++#endif
++struct across { unsigned a:5, b:14, c:4; };
++struct bytes { unsigned char a:5, b:5, c:5; };
++struct ended { unsigned a:3, :0, b:3; };
++struct member { unsigned a:3; char __attribute__((aligned(4))) v[3]; unsigned b:3; };
++_Static_assert(sizeof(struct across) == SIZE(3, 4) && sizeof(struct bytes) == SIZE(2, 3), "");
++_Static_assert(sizeof(struct ended) == 2, "");
++_Static_assert(offsetof(struct member, v) == 4 && sizeof(struct member) == 8 && _Alignof(struct member) == 4, "");
+diff --git a/llvm/lib/TargetParser/TargetDataLayout.cpp b/llvm/lib/TargetParser/TargetDataLayout.cpp
+index 06d45841..c3344f02 100644
+--- a/llvm/lib/TargetParser/TargetDataLayout.cpp
++++ b/llvm/lib/TargetParser/TargetDataLayout.cpp
+@@ -633,7 +633,7 @@ std::string Triple::computeDataLayout(StringRef ABIName) const {
+   case Triple::mips64el:
+     return computeMipsDataLayout(*this, ABIName);
+   case Triple::msp430:
+-    return "e-m:e-p:16:16-i32:16-i64:16-f32:16-f64:16-a:8-n8:16-S16";
++    return "e-m:e-p:16:8-i16:8-i32:8-i64:8-f32:8-f64:8-a:8-n8:16-S8";
+   case Triple::ppc:
+   case Triple::ppcle:
+   case Triple::ppc64:
+-- 
+2.51.0
+

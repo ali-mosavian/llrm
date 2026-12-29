@@ -11,6 +11,7 @@ use llrm_mir::context::{Constant, ConstantKind, Context};
 use llrm_mir::datalayout::DataLayout;
 use llrm_mir::dense::IdMap;
 use llrm_mir::edit::Position;
+use llrm_mir::loopinfo::LoopInfo;
 use llrm_mir::module::{BlockId, Function, InstId, Operand, ValueDef, ValueId};
 use llrm_mir::opcode::{BinaryOp, CallInfo, Flags, Opcode};
 use llrm_mir::passes::Declared;
@@ -398,7 +399,7 @@ fn hoist_min_max(
     };
     let name = format!("invariant.{}{}", if signed { "s" } else { "u" }, if use_min { "min" } else { "max" });
     let bound = function.create_instruction(
-        Opcode::Call(Box::new(info)),
+        Opcode::Call(llrm_mir::opcode::Shared::new(info)),
         bound_ty,
         vec![rhs1, rhs2, Operand::Constant(callee)],
         Flags::default(),
@@ -599,9 +600,8 @@ pub struct PromotionSite<'a> {
     /// (`InsertPts`: the first non-phi at the time the loop's promotion
     /// began, so successive promotions' stores follow each other).
     pub exits: &'a [(BlockId, InstId)],
-    /// The innermost loop of a block, to tell an exit use that needs an LCSSA
-    /// phi.
-    pub loop_of: &'a dyn Fn(BlockId) -> Option<&'a Loop>,
+    /// To tell an exit use that needs an LCSSA phi.
+    pub loops: &'a LoopInfo,
 }
 
 /// `LoopInfo::wouldBeOutOfLoopUseRequiringLCSSA`: `value` is defined in a loop
@@ -615,10 +615,7 @@ fn requires_lcssa(
     let Operand::Value(value) = value else { return false };
     let ValueDef::Instruction(def) = function.value(value).def else { return false };
     let Some(home) = function.parent(def) else { return false };
-    match (site.loop_of)(home) {
-        Some(loop_) => !loop_.body.contains(&llrm_analysis::cfg::id(block)),
-        None => false,
-    }
+    site.loops.get_loop_for(home).is_some_and(|inner| !inner.contains(block))
 }
 
 /// `maybeInsertLCSSAPHI`: `value` read in the exit block `block`, through a phi

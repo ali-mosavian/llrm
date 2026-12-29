@@ -2454,11 +2454,12 @@ fn exact_rint(
 /// ([ConstantFolding.cpp:2523](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Analysis/ConstantFolding.cpp#L2523)):
 /// an operation whose evaluation raises no exception status folds under any
 /// rounding mode and exception behaviour. DEVIATE CONSTRAINED-CONVERT (owner
-/// x87, exit 2026-12-31): the pin applies it to the arithmetic and comparison
-/// intrinsics and not to these two, so an exact constant conversion stayed
-/// a call and its operand a pool load (gcc folds it). A widening of a finite
-/// value is exact; a narrowing is when it converts back to the same constant. A
-/// NaN is left (its payload and the invalid status).
+/// x87, exit 2027-03-24, checked 2026-12-24): the pin applies it to the
+/// arithmetic and comparison intrinsics and not to these two, so an exact
+/// constant conversion stayed a call and its operand a pool load (gcc folds
+/// it). A widening of a finite value is exact; a narrowing is when it converts
+/// back to the same constant. A NaN is left (its payload and the invalid
+/// status).
 fn fold_constrained_convert(
     context: &Context,
     ty: TypeId,

@@ -1,811 +1,703 @@
-target datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:16:16-i32:16-i64:16-f80:16-n8:16:32-ni:2:3"
+target datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:16:16-i32:16-i64:16-f32:16:32-f64:16:64-f80:16-n8:16:32-S16-ni:2:3"
 
-@"A@" = internal global [8 x i8] zeroinitializer
-@"B@" = internal global [8 x i8] zeroinitializer
-@"C@" = internal global [8 x i8] zeroinitializer
-@"I%" = internal global [2 x i8] zeroinitializer
-@$arguments$9 = internal global [702 x i8] zeroinitializer
+@"A@" = internal unnamed_addr global [1 x i64] zeroinitializer, align 4
+@"B@" = internal unnamed_addr global [1 x i64] zeroinitializer, align 4
+@"I%" = internal unnamed_addr global [1 x i16] zeroinitializer, align 2
+@$arguments$9 = internal unnamed_addr global [702 x i8] zeroinitializer
 @$string19 = internal constant <{ [2 x i8], ptr, [4 x i8] }> <{ [2 x i8] c"\03\00", ptr getelementptr (i8, ptr @$string19, i16 4), [4 x i8] c"err\00" }>
 
-define internal cc 1000 void @__main() addrspace(1) noinline "llrm-fp-eval"="x87-extended" noreturn personality ptr addrspace(1) @llrm.qb.personality {
+define internal cc 1000 void @__main() addrspace(1) norecurse noinline runtimeframe "llrm-fp-eval"="x87-extended" noreturn personality ptr addrspace(1) @llrm.qb.personality {
 b7:
   %site = alloca i16
   call addrspace(1) void @llrm.qb.frame(ptr nonnull %site)
   call cc 1000 addrspace(1) void @llrm.qb.onerror(i1 true)
-  store i64 15000, ptr @"A@", !tbaa !2
-  store i64 22500, ptr @"B@", !tbaa !2
-  store i64 37500, ptr @"C@", !tbaa !2
+  store i64 15000, ptr @"A@", align 4, !tbaa !2
+  store i64 22500, ptr @"B@", align 4, !tbaa !2
   %0 = fdiv double 1.000000e+00, 1.000000e+04
   %1 = fmul double %0, 0x3BF0000000000000
   %2 = fcmp ogt double %1, 5.000000e-01
-  %3 = sext i1 %2 to i16
-  %4 = fcmp olt double %1, -5.000000e-01
-  %5 = sext i1 %4 to i16
-  %6 = or i16 %3, %5
-  %7 = icmp eq i16 %6, 0
-  %8 = select i1 %7, i64 0, i64 -9223372036854775808
+  %3 = fcmp olt double %1, -5.000000e-01
+  %4 = or i1 %2, %3
+  %5 = select i1 %4, i64 -9223372036854775808, i64 0
   br label %b8
 
 b8:
-  %9 = load i64, ptr @"C@", !tbaa !2
+  %6 = phi i64 [ %151, %landing ], [ 37500, %b7 ]
+  %7 = phi i64 [ %152, %landing ], [ 37500, %b7 ]
+  %8 = phi i64 [ %153, %landing ], [ 37500, %b7 ]
+  %9 = phi i64 [ %154, %landing ], [ 37500, %b7 ]
   store i64 %9, ptr @$arguments$9, align 16, !tbaa !2
   store i16 1, ptr %site
   invoke cc 1005 addrspace(1) void @llrm.qb.B$PECY(i64 %9)
           to label %b9 unwind label %landing
 
 b9:
-  %10 = load i64, ptr @"A@", !tbaa !2
-  %11 = load i64, ptr @"B@", !tbaa !2
-  %12 = sub i64 %10, %11
-  %13 = xor i64 %11, %10
-  %14 = xor i64 %12, %10
-  %15 = and i64 %14, %13
-  %16 = icmp slt i64 %15, 0
-  br i1 %16, label %b10, label %b11
+  %10 = phi i64 [ %6, %b8 ], [ %151, %landing ]
+  %11 = phi i64 [ %7, %b8 ], [ %152, %landing ]
+  %12 = phi i64 [ %8, %b8 ], [ %153, %landing ]
+  %13 = phi i64 [ %9, %b8 ], [ %154, %landing ]
+  %14 = load i64, ptr @"A@", align 4, !tbaa !2
+  %15 = load i64, ptr @"B@", align 4, !tbaa !2
+  %16 = sub i64 %14, %15
+  %17 = xor i64 %15, %14
+  %18 = xor i64 %16, %14
+  %19 = and i64 %18, %17
+  %20 = icmp slt i64 %19, 0
+  br i1 %20, label %b10, label %b12, !prof !9
 
 b10:
   store i16 2, ptr %site
   invoke cc 1000 addrspace(1) void @llrm.qb.B$SERR(i16 6)
-          to label %215 unwind label %landing
-
-b11:
-  store i64 %12, ptr @"C@", !tbaa !2
-  br label %b12
+          to label %160 unwind label %landing
 
 b12:
-  %17 = phi i64 [ %185, %184 ], [ %12, %b11 ]
-  store i64 %17, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 8), align 8, !tbaa !2
+  %21 = phi i64 [ %16, %b9 ], [ %151, %landing ]
+  store i64 %21, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 8), align 8, !tbaa !2
   store i16 3, ptr %site
-  invoke cc 1005 addrspace(1) void @llrm.qb.B$PECY(i64 %17)
+  invoke cc 1005 addrspace(1) void @llrm.qb.B$PECY(i64 %21)
           to label %b13 unwind label %landing
 
 b13:
-  %18 = load i64, ptr @"A@", !tbaa !2
-  %19 = load i64, ptr @"B@", !tbaa !2
-  %20 = sdiv i64 %18, 10000
-  %21 = mul nsw i64 %20, -10000
-  %22 = add i64 %21, %18
-  %23 = sdiv i64 %19, 10000
-  %24 = mul nsw i64 %23, -10000
-  %25 = add i64 %24, %19
-  %26 = mul i64 %20, %19
-  %27 = mul i64 %22, %23
-  %28 = add i64 %27, %26
-  %29 = mul i64 %25, %22
-  %30 = sdiv i64 %29, 10000
-  %31 = mul nsw i64 %30, -10000
-  %32 = add i64 %31, %29
-  %33 = icmp slt i64 %32, 0
-  br i1 %33, label %b17, label %b18
-
-b17:
-  %34 = add nsw i64 %30, -1
-  store i64 %34, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 24), align 8, !tbaa !2
-  %35 = add nsw i64 %32, 10000
-  br label %b19
-
-b18:
-  store i64 %30, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 24), align 8, !tbaa !2
-  br label %b19
-
-b19:
-  %sink = phi i64 [ %35, %b17 ], [ %32, %b18 ]
-  %36 = phi i64 [ %34, %b17 ], [ %30, %b18 ]
-  store i64 %sink, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 32), align 16, !tbaa !2
-  %37 = add i64 %28, %36
-  %38 = trunc i64 %37 to i16
-  %39 = icmp sgt i64 %sink, 5000
-  %40 = sext i1 %39 to i16
-  %41 = icmp eq i64 %sink, 5000
-  %42 = and i16 %38, 1
-  %43 = sub nsw i16 0, %42
-  %44 = select i1 %41, i16 %43, i16 0
-  %45 = or i16 %44, %40
-  %46 = icmp eq i16 %45, 0
-  %47 = xor i1 %46, true
+  %22 = load i64, ptr @"A@", align 4, !tbaa !2
+  %23 = load i64, ptr @"B@", align 4, !tbaa !2
+  %24 = sdiv i64 %22, 10000
+  %25 = mul nsw i64 %24, -10000
+  %26 = add i64 %25, %22
+  %27 = sdiv i64 %23, 10000
+  %28 = mul nsw i64 %27, -10000
+  %29 = add i64 %28, %23
+  %30 = mul i64 %24, %23
+  %31 = mul i64 %26, %27
+  %32 = add i64 %31, %30
+  %33 = mul i64 %29, %26
+  %34 = sdiv i64 %33, 10000
+  %35 = mul nsw i64 %34, -10000
+  %36 = add i64 %35, %33
+  %37 = icmp slt i64 %36, 0
+  %38 = ashr i64 %36, 63
+  %39 = add nsw i64 %38, %34
+  store i64 %39, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 24), align 8, !tbaa !2
+  %40 = add nsw i64 %36, 10000
+  %41 = select i1 %37, i64 %40, i64 %36
+  store i64 %41, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 32), align 16, !tbaa !2
+  %42 = add i64 %32, %39
+  %43 = trunc i64 %42 to i1
+  %44 = icmp sgt i64 %41, 5000
+  %45 = icmp eq i64 %41, 5000
+  %46 = and i1 %45, %43
+  %47 = or i1 %44, %46
   %48 = zext i1 %47 to i64
-  %49 = add i64 %37, %48
+  %49 = add i64 %42, %48
   store i64 %49, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 40), align 8, !tbaa !2
-  %50 = sitofp i64 %18 to double
-  %51 = sitofp i64 %19 to double
+  %50 = sitofp i64 %22 to double
+  %51 = sitofp i64 %23 to double
   %52 = fmul double %50, %51
   %53 = fdiv double %52, 1.000000e+04
   %54 = sitofp i64 %49 to double
   %55 = fsub double %53, %54
   %56 = fmul double %55, 0x3BF0000000000000
   %57 = fcmp ogt double %56, 5.000000e-01
-  %58 = sext i1 %57 to i16
-  %59 = fcmp olt double %56, -5.000000e-01
-  %60 = sext i1 %59 to i16
-  %61 = or i16 %58, %60
-  %62 = icmp eq i16 %61, 0
-  %63 = select i1 %62, i64 %49, i64 -9223372036854775808
-  store i64 %63, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 48), align 16, !tbaa !2
-  store i64 %63, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 16), align 16, !tbaa !2
-  store i64 %63, ptr @"C@", !tbaa !2
-  store i64 %63, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 56), align 8, !tbaa !2
+  %58 = fcmp olt double %56, -5.000000e-01
+  %59 = or i1 %57, %58
+  %60 = select i1 %59, i64 -9223372036854775808, i64 %49
+  store i64 %60, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 48), align 16, !tbaa !2
+  store i64 %60, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 16), align 16, !tbaa !2
+  store i64 %60, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 56), align 8, !tbaa !2
   store i16 5, ptr %site
-  invoke cc 1005 addrspace(1) void @llrm.qb.B$PECY(i64 %63)
+  invoke cc 1005 addrspace(1) void @llrm.qb.B$PECY(i64 %60)
           to label %b27 unwind label %landing
 
 b27:
-  %64 = load i64, ptr @"A@", !tbaa !2
-  %65 = load i64, ptr @"B@", !tbaa !2
-  %66 = sitofp i64 %64 to double
-  %67 = fdiv double %66, 1.000000e+04
-  %68 = sitofp i64 %65 to double
-  %69 = fdiv double %68, 1.000000e+04
-  %70 = fdiv double %67, %69
-  %71 = fpext double %70 to x86_fp80
-  %72 = fmul x86_fp80 %71, 1.000000e+04
-  %73 = call i64 @llvm.lrint.i64.f80(x86_fp80 %72)
-  store i64 %73, ptr @"C@", !tbaa !2
-  store i64 %73, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 64), align 16, !tbaa !2
+  %61 = load i64, ptr @"A@", align 4, !tbaa !2
+  %62 = load i64, ptr @"B@", align 4, !tbaa !2
+  %63 = sitofp i64 %61 to double
+  %64 = fdiv double %63, 1.000000e+04
+  %65 = sitofp i64 %62 to double
+  %66 = fdiv double %65, 1.000000e+04
+  %67 = fdiv double %64, %66
+  %68 = fpext double %67 to x86_fp80
+  %69 = fmul x86_fp80 %68, 1.000000e+04
+  %70 = call i64 @llvm.lrint.i64.f80(x86_fp80 %69)
+  store i64 %70, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 64), align 16, !tbaa !2
   store i16 6, ptr %site
-  invoke cc 1005 addrspace(1) void @llrm.qb.B$PECY(i64 %73)
-          to label %b40 unwind label %landing
+  invoke cc 1005 addrspace(1) void @llrm.qb.B$PECY(i64 %70)
+          to label %b29 unwind label %landing
 
-b40:
-  store i64 1, ptr @"A@", !tbaa !2
-  store i64 5000, ptr @"B@", !tbaa !2
+b29:
+  store i64 1, ptr @"A@", align 4, !tbaa !2
+  store i64 5000, ptr @"B@", align 4, !tbaa !2
   store i64 0, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 80), align 16, !tbaa !2
   store i64 5000, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 88), align 8, !tbaa !2
   store i64 0, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 72), align 8, !tbaa !2
-  call void @llvm.memset.p0.i16(ptr align 16 getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 96), i8 0, i16 16, i1 false)
-  store i64 0, ptr @"C@", !tbaa !2
-  store i64 0, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 112), align 16, !tbaa !2
+  call void @llvm.memset.p0.i16(ptr align 16 getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 96), i8 0, i16 24, i1 false)
   store i16 8, ptr %site
   invoke cc 1005 addrspace(1) void @llrm.qb.B$PECY(i64 0)
-          to label %b56 unwind label %landing
+          to label %b45 unwind label %landing
 
-b56:
-  store i64 3, ptr @"A@", !tbaa !2
-  store i64 5000, ptr @"B@", !tbaa !2
+b45:
+  store i64 3, ptr @"A@", align 4, !tbaa !2
+  store i64 5000, ptr @"B@", align 4, !tbaa !2
   store i64 1, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 128), align 16, !tbaa !2
   store i64 5000, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 136), align 8, !tbaa !2
   store i64 2, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 144), align 16, !tbaa !2
   store i64 2, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 152), align 8, !tbaa !2
   store i64 2, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 120), align 8, !tbaa !2
-  store i64 2, ptr @"C@", !tbaa !2
   store i64 2, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 160), align 16, !tbaa !2
   store i16 10, ptr %site
   invoke cc 1005 addrspace(1) void @llrm.qb.B$PECY(i64 2)
-          to label %b72 unwind label %landing
+          to label %b61 unwind label %landing
 
-b72:
-  store i64 -1, ptr @"A@", !tbaa !2
-  store i64 5000, ptr @"B@", !tbaa !2
+b61:
+  store i64 -1, ptr @"A@", align 4, !tbaa !2
+  store i64 5000, ptr @"B@", align 4, !tbaa !2
   store i64 -1, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 176), align 16, !tbaa !2
   store i64 5000, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 184), align 8, !tbaa !2
   store i64 0, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 168), align 8, !tbaa !2
-  call void @llvm.memset.p0.i16(ptr align 16 getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 192), i8 0, i16 16, i1 false)
-  store i64 0, ptr @"C@", !tbaa !2
-  store i64 0, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 208), align 16, !tbaa !2
+  call void @llvm.memset.p0.i16(ptr align 16 getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 192), i8 0, i16 24, i1 false)
   store i16 12, ptr %site
   invoke cc 1005 addrspace(1) void @llrm.qb.B$PECY(i64 0)
-          to label %b88 unwind label %landing
+          to label %b77 unwind label %landing
 
-b88:
-  store i64 -3, ptr @"A@", !tbaa !2
-  store i64 5000, ptr @"B@", !tbaa !2
+b77:
+  store i64 -3, ptr @"A@", align 4, !tbaa !2
+  store i64 5000, ptr @"B@", align 4, !tbaa !2
   store i64 -2, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 224), align 16, !tbaa !2
   store i64 5000, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 232), align 8, !tbaa !2
   store i64 -2, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 240), align 16, !tbaa !2
   store i64 -2, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 248), align 8, !tbaa !2
   store i64 -2, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 216), align 8, !tbaa !2
-  store i64 -2, ptr @"C@", !tbaa !2
   store i64 -2, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 256), align 16, !tbaa !2
   store i16 14, ptr %site
   invoke cc 1005 addrspace(1) void @llrm.qb.B$PECY(i64 -2)
-          to label %b104 unwind label %landing
+          to label %b93 unwind label %landing
 
-b104:
-  store i64 1, ptr @"A@", !tbaa !2
-  store i64 1, ptr @"B@", !tbaa !2
+b93:
+  store i64 1, ptr @"A@", align 4, !tbaa !2
+  store i64 1, ptr @"B@", align 4, !tbaa !2
   store i64 0, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 272), align 16, !tbaa !2
   store i64 1, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 280), align 8, !tbaa !2
   store i64 0, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 288), align 16, !tbaa !2
-  store i64 %8, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 296), align 8, !tbaa !2
-  store i64 %8, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 264), align 8, !tbaa !2
-  store i64 %8, ptr @"C@", !tbaa !2
-  store i64 %8, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 304), align 16, !tbaa !2
+  store i64 %5, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 296), align 8, !tbaa !2
+  store i64 %5, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 264), align 8, !tbaa !2
+  store i64 %5, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 304), align 16, !tbaa !2
   store i16 16, ptr %site
-  invoke cc 1005 addrspace(1) void @llrm.qb.B$PECY(i64 %8)
+  invoke cc 1005 addrspace(1) void @llrm.qb.B$PECY(i64 %5)
           to label %b112 unwind label %landing
 
 b112:
-  store i64 9223372036854775807, ptr @"A@", !tbaa !2
-  store i64 10000, ptr @"B@", !tbaa !2
+  %71 = phi i64 [ %151, %landing ], [ %5, %b93 ]
+  %72 = phi i64 [ %152, %landing ], [ %5, %b93 ]
+  %73 = phi i64 [ %153, %landing ], [ %5, %b93 ]
+  %74 = phi i64 [ %154, %landing ], [ %5, %b93 ]
+  store i64 9223372036854775807, ptr @"A@", align 4, !tbaa !2
+  store i64 10000, ptr @"B@", align 4, !tbaa !2
   store i16 17, ptr %site
   invoke cc 1000 addrspace(1) void @llrm.qb.B$SERR(i16 6)
-          to label %216 unwind label %landing
+          to label %161 unwind label %landing
+
+b114:
+  store i64 %152, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 312), align 8, !tbaa !2
+  store i16 18, ptr %site
+  invoke cc 1005 addrspace(1) void @llrm.qb.B$PECY(i64 %152)
+          to label %b126 unwind label %landing
 
 b126:
-  store i64 9223372036854775807, ptr @"A@", !tbaa !2
-  store i64 20000, ptr @"B@", !tbaa !2
+  store i64 9223372036854775807, ptr @"A@", align 4, !tbaa !2
+  store i64 20000, ptr @"B@", align 4, !tbaa !2
   call void @llvm.memset.p0.i16(ptr align 8 getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 328), i8 0, i16 16, i1 false)
   store i64 -2, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 344), align 8, !tbaa !2
-  %74 = fsub double 0x43F0000000000000, -2.000000e+00
-  %75 = fmul double %74, 0x3BF0000000000000
-  %76 = fcmp ogt double %75, 5.000000e-01
-  %77 = sext i1 %76 to i16
-  %78 = fcmp olt double %75, -5.000000e-01
-  %79 = sext i1 %78 to i16
-  %80 = or i16 %77, %79
-  %81 = icmp eq i16 %80, 0
-  %82 = select i1 %81, i64 -2, i64 -9223372036854775808
-  store i64 %82, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 352), align 16, !tbaa !2
-  store i64 %82, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 320), align 16, !tbaa !2
-  store i64 %82, ptr @"C@", !tbaa !2
-  store i64 %82, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 360), align 8, !tbaa !2
+  %75 = fadd double 0x43F0000000000000, 2.000000e+00
+  %76 = fmul double %75, 0x3BF0000000000000
+  %77 = fcmp ogt double %76, 5.000000e-01
+  %78 = fcmp olt double %76, -5.000000e-01
+  %79 = or i1 %77, %78
+  %80 = select i1 %79, i64 -9223372036854775808, i64 -2
+  store i64 %80, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 352), align 16, !tbaa !2
+  store i64 %80, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 320), align 16, !tbaa !2
+  store i64 %80, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 360), align 8, !tbaa !2
   store i16 20, ptr %site
-  invoke cc 1005 addrspace(1) void @llrm.qb.B$PECY(i64 %82)
-          to label %b142 unwind label %landing
+  invoke cc 1005 addrspace(1) void @llrm.qb.B$PECY(i64 %80)
+          to label %b131 unwind label %landing
 
-b142:
-  store i64 9223372036854775807, ptr @"A@", !tbaa !2
-  store i64 10001, ptr @"B@", !tbaa !2
+b131:
+  store i64 9223372036854775807, ptr @"A@", align 4, !tbaa !2
+  store i64 10001, ptr @"B@", align 4, !tbaa !2
   store i64 0, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 376), align 8, !tbaa !2
   store i64 5807, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 384), align 16, !tbaa !2
   store i64 -9222449699651090331, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 392), align 8, !tbaa !2
-  %83 = fdiv double 0x44B3888000000000, 1.000000e+04
-  %84 = fsub double %83, 0xC3DFFF2E48E8A71E
-  %85 = fmul double %84, 0x3BF0000000000000
-  %86 = fcmp ogt double %85, 5.000000e-01
-  %87 = sext i1 %86 to i16
-  %88 = fcmp olt double %85, -5.000000e-01
-  %89 = sext i1 %88 to i16
-  %90 = or i16 %87, %89
-  %91 = icmp eq i16 %90, 0
-  %92 = select i1 %91, i64 -9222449699651090331, i64 -9223372036854775808
-  store i64 %92, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 400), align 16, !tbaa !2
-  store i64 %92, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 368), align 16, !tbaa !2
-  store i64 %92, ptr @"C@", !tbaa !2
-  store i64 %92, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 408), align 8, !tbaa !2
+  %81 = fdiv double 0x44B3888000000000, 1.000000e+04
+  %82 = fadd double %81, 0x43DFFF2E48E8A71E
+  %83 = fmul double %82, 0x3BF0000000000000
+  %84 = fcmp ogt double %83, 5.000000e-01
+  %85 = fcmp olt double %83, -5.000000e-01
+  %86 = or i1 %84, %85
+  %87 = select i1 %86, i64 -9223372036854775808, i64 -9222449699651090331
+  store i64 %87, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 400), align 16, !tbaa !2
+  store i64 %87, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 368), align 16, !tbaa !2
+  store i64 %87, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 408), align 8, !tbaa !2
   store i16 22, ptr %site
-  invoke cc 1005 addrspace(1) void @llrm.qb.B$PECY(i64 %92)
+  invoke cc 1005 addrspace(1) void @llrm.qb.B$PECY(i64 %87)
           to label %b150 unwind label %landing
 
 b150:
-  store i64 -9223372036854775807, ptr @"A@", !tbaa !2
-  store i64 10000, ptr @"B@", !tbaa !2
+  %88 = phi i64 [ %151, %landing ], [ %87, %b131 ]
+  %89 = phi i64 [ %152, %landing ], [ %87, %b131 ]
+  %90 = phi i64 [ %153, %landing ], [ %87, %b131 ]
+  %91 = phi i64 [ %154, %landing ], [ %87, %b131 ]
+  store i64 -9223372036854775807, ptr @"A@", align 4, !tbaa !2
+  store i64 10000, ptr @"B@", align 4, !tbaa !2
   store i16 23, ptr %site
   invoke cc 1000 addrspace(1) void @llrm.qb.B$SERR(i16 6)
-          to label %217 unwind label %landing
+          to label %162 unwind label %landing
+
+b152:
+  store i64 %153, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 416), align 16, !tbaa !2
+  store i16 24, ptr %site
+  invoke cc 1005 addrspace(1) void @llrm.qb.B$PECY(i64 %153)
+          to label %b164 unwind label %landing
 
 b164:
-  store i64 10000000000, ptr @"A@", !tbaa !2
-  store i64 10000000000, ptr @"B@", !tbaa !2
+  store i64 10000000000, ptr @"A@", align 4, !tbaa !2
+  store i64 10000000000, ptr @"B@", align 4, !tbaa !2
   call void @llvm.memset.p0.i16(ptr align 16 getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 432), i8 0, i16 16, i1 false)
   store i64 10000000000000000, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 448), align 16, !tbaa !2
   store i64 10000000000000000, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 456), align 8, !tbaa !2
   store i64 10000000000000000, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 424), align 8, !tbaa !2
-  store i64 10000000000000000, ptr @"C@", !tbaa !2
   store i64 10000000000000000, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 464), align 16, !tbaa !2
   store i16 26, ptr %site
   invoke cc 1005 addrspace(1) void @llrm.qb.B$PECY(i64 10000000000000000)
           to label %b180 unwind label %landing
 
 b180:
-  store i64 10000000000, ptr @"A@", !tbaa !2
-  store i64 100000000000, ptr @"B@", !tbaa !2
+  store i64 10000000000, ptr @"A@", align 4, !tbaa !2
+  store i64 100000000000, ptr @"B@", align 4, !tbaa !2
   call void @llvm.memset.p0.i16(ptr align 16 getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 480), i8 0, i16 16, i1 false)
   store i64 100000000000000000, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 496), align 16, !tbaa !2
   store i64 100000000000000000, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 504), align 8, !tbaa !2
   store i64 100000000000000000, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 472), align 8, !tbaa !2
-  store i64 100000000000000000, ptr @"C@", !tbaa !2
   store i64 100000000000000000, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 512), align 16, !tbaa !2
   store i16 28, ptr %site
   invoke cc 1005 addrspace(1) void @llrm.qb.B$PECY(i64 100000000000000000)
           to label %b185 unwind label %landing
 
 b185:
-  store i64 50000, ptr @"A@", !tbaa !2
-  store i64 0, ptr @"B@", !tbaa !2
-  %93 = tail call i64 @llvm.lrint.i64.f80(x86_fp80 0x7FF0000000000000)
-  store i64 %93, ptr @"C@", !tbaa !2
-  store i64 %93, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 520), align 8, !tbaa !2
+  store i64 50000, ptr @"A@", align 4, !tbaa !2
+  store i64 0, ptr @"B@", align 4, !tbaa !2
+  %92 = tail call i64 @llvm.lrint.i64.f80(x86_fp80 0xK7FFF8000000000000000)
+  store i64 %92, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 520), align 8, !tbaa !2
   store i16 29, ptr %site
-  invoke cc 1005 addrspace(1) void @llrm.qb.B$PECY(i64 %93)
+  invoke cc 1005 addrspace(1) void @llrm.qb.B$PECY(i64 %92)
           to label %b189 unwind label %landing
 
 b189:
-  %94 = load i64, ptr @"A@", !tbaa !2
-  %95 = add i64 %94, 10000
-  %96 = xor i64 %95, %94
-  %97 = xor i64 %95, 10000
-  %98 = and i64 %96, %97
-  %99 = icmp slt i64 %98, 0
-  br i1 %99, label %b190, label %b191
+  %93 = phi i64 [ %92, %b185 ], [ %151, %landing ]
+  %94 = phi i64 [ %92, %b185 ], [ %152, %landing ]
+  %95 = phi i64 [ %92, %b185 ], [ %153, %landing ]
+  %96 = phi i64 [ %92, %b185 ], [ %154, %landing ]
+  %97 = load i64, ptr @"A@", align 4, !tbaa !2
+  %98 = add i64 %97, 10000
+  %99 = xor i64 %97, -1
+  %100 = and i64 %98, %99
+  %101 = icmp slt i64 %100, 0
+  br i1 %101, label %b190, label %b191, !prof !9
 
 b190:
   store i16 30, ptr %site
   invoke cc 1000 addrspace(1) void @llrm.qb.B$SERR(i16 6)
-          to label %238 unwind label %landing
+          to label %223 unwind label %landing
 
 b191:
-  store i64 %95, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 528), align 16, !tbaa !2
+  store i64 %98, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 528), align 16, !tbaa !2
   store i16 30, ptr %site
-  invoke cc 1005 addrspace(1) void @llrm.qb.B$PSCY(i64 %95)
-          to label %b200 unwind label %landing
-
-b200:
-  %100 = load i64, ptr @"A@", !tbaa !2
-  %101 = sdiv i64 %100, 10000
-  %102 = mul nsw i64 %101, -10000
-  %103 = add i64 %102, %100
-  %104 = mul i64 %101, 20000
-  %105 = shl i64 %103, 1
-  %106 = add i64 %105, %104
-  call void @llvm.memset.p0.i16(ptr align 16 getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 544), i8 0, i16 16, i1 false)
-  store i64 %106, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 560), align 16, !tbaa !2
-  %107 = sitofp i64 %100 to double
-  %108 = fmul double %107, 2.000000e+04
-  %109 = fdiv double %108, 1.000000e+04
-  %110 = sitofp i64 %106 to double
-  %111 = fsub double %109, %110
-  %112 = fmul double %111, 0x3BF0000000000000
-  %113 = fcmp ogt double %112, 5.000000e-01
-  %114 = sext i1 %113 to i16
-  %115 = fcmp olt double %112, -5.000000e-01
-  %116 = sext i1 %115 to i16
-  %117 = or i16 %114, %116
-  %118 = icmp eq i16 %117, 0
-  %119 = select i1 %118, i64 %106, i64 -9223372036854775808
-  store i64 %119, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 568), align 8, !tbaa !2
-  store i64 %119, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 536), align 8, !tbaa !2
-  store i64 %119, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 576), align 16, !tbaa !2
-  store i16 30, ptr %site
-  invoke cc 1005 addrspace(1) void @llrm.qb.B$PSCY(i64 %119)
-          to label %218 unwind label %landing
-
-b212:
-  %120 = load i64, ptr @"A@", !tbaa !2
-  %121 = load i16, ptr @"I%", !tbaa !2
-  %122 = sext i16 %121 to i64
-  %123 = mul nsw i64 %122, 10000
-  %124 = sdiv i64 %120, 10000
-  %125 = mul nsw i64 %124, -10000
-  %126 = add i64 %125, %120
-  %127 = mul i64 %123, %124
-  %128 = mul i64 %126, %122
-  %129 = add i64 %127, %128
-  call void @llvm.memset.p0.i16(ptr align 2 getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 618), i8 0, i16 16, i1 false)
-  store i64 %129, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 634), !tbaa !2
-  %130 = sitofp i64 %120 to double
-  %131 = sitofp i64 %123 to double
-  %132 = fmul double %130, %131
-  %133 = fdiv double %132, 1.000000e+04
-  %134 = sitofp i64 %129 to double
-  %135 = fsub double %133, %134
-  %136 = fmul double %135, 0x3BF0000000000000
-  %137 = fcmp ogt double %136, 5.000000e-01
-  %138 = sext i1 %137 to i16
-  %139 = fcmp olt double %136, -5.000000e-01
-  %140 = sext i1 %139 to i16
-  %141 = or i16 %138, %140
-  %142 = icmp eq i16 %141, 0
-  %143 = select i1 %142, i64 %129, i64 -9223372036854775808
-  store i64 %143, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 642), !tbaa !2
-  store i64 %143, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 610), !tbaa !2
-  store i64 %143, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 650), !tbaa !2
-  store i16 30, ptr %site
-  invoke cc 1005 addrspace(1) void @llrm.qb.B$PSCY(i64 %143)
-          to label %236 unwind label %landing
+  invoke cc 1005 addrspace(1) void @llrm.qb.B$PSCY(i64 %98)
+          to label %163 unwind label %landing
 
 b218:
-  %144 = load i64, ptr @"A@", !tbaa !2
-  %145 = load i64, ptr @"B@", !tbaa !2
-  %146 = icmp slt i64 %144, %145
-  %147 = sext i1 %146 to i16
+  %102 = phi i64 [ %93, %221 ], [ %151, %landing ]
+  %103 = phi i64 [ %94, %221 ], [ %152, %landing ]
+  %104 = phi i64 [ %95, %221 ], [ %153, %landing ]
+  %105 = phi i64 [ %96, %221 ], [ %154, %landing ]
+  %106 = load i64, ptr @"A@", align 4, !tbaa !2
+  %107 = load i64, ptr @"B@", align 4, !tbaa !2
+  %108 = icmp slt i64 %106, %107
+  %109 = sext i1 %108 to i16
   store i16 31, ptr %site
-  invoke cc 1005 addrspace(1) void @llrm.qb.B$PSI2(i16 %147)
-          to label %239 unwind label %landing
+  invoke cc 1005 addrspace(1) void @llrm.qb.B$PSI2(i16 %109)
+          to label %224 unwind label %landing
 
 b219:
-  store i64 15000, ptr @"A@", !tbaa !2
-  store i64 15000, ptr @"B@", !tbaa !2
+  %110 = phi i64 [ %102, %244 ], [ %151, %landing ]
+  %111 = phi i64 [ %103, %244 ], [ %152, %landing ]
+  %112 = phi i64 [ %104, %244 ], [ %153, %landing ]
+  %113 = phi i64 [ %105, %244 ], [ %154, %landing ]
+  store i64 15000, ptr @"A@", align 4, !tbaa !2
+  store i64 15000, ptr @"B@", align 4, !tbaa !2
   store i16 32, ptr %site
   invoke cc 1005 addrspace(1) void @llrm.qb.B$PSI2(i16 0)
-          to label %264 unwind label %landing
+          to label %249 unwind label %landing
 
 b222:
+  %114 = phi i64 [ %110, %254 ], [ %151, %landing ]
+  %115 = phi i64 [ %111, %254 ], [ %152, %landing ]
+  %116 = phi i64 [ %112, %254 ], [ %153, %landing ]
+  %117 = phi i64 [ %113, %254 ], [ %154, %landing ]
   store i16 3, ptr @"I%", !tbaa !2
-  %148 = load i64, ptr @"A@", !tbaa !2
-  %149 = icmp slt i64 %148, 30000
-  %150 = sext i1 %149 to i16
+  %118 = load i64, ptr @"A@", align 4, !tbaa !2
+  %119 = icmp slt i64 %118, 30000
+  %120 = sext i1 %119 to i16
   store i16 33, ptr %site
-  invoke cc 1005 addrspace(1) void @llrm.qb.B$PSI2(i16 %150)
-          to label %274 unwind label %landing
+  invoke cc 1005 addrspace(1) void @llrm.qb.B$PSI2(i16 %120)
+          to label %259 unwind label %landing
 
 b224:
-  %151 = load i64, ptr @"A@", !tbaa !2
-  %152 = sub i64 0, %151
-  store i64 %152, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 666), !tbaa !2
+  %121 = phi i64 [ %114, %275 ], [ %151, %landing ]
+  %122 = phi i64 [ %115, %275 ], [ %152, %landing ]
+  %123 = phi i64 [ %116, %275 ], [ %153, %landing ]
+  %124 = phi i64 [ %117, %275 ], [ %154, %landing ]
+  %125 = load i64, ptr @"A@", align 4, !tbaa !2
+  %126 = sub i64 0, %125
+  store i64 %126, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 666), !tbaa !2
   store i16 34, ptr %site
-  invoke cc 1005 addrspace(1) void @llrm.qb.B$PSCY(i64 %152)
-          to label %296 unwind label %landing
+  invoke cc 1005 addrspace(1) void @llrm.qb.B$PSCY(i64 %126)
+          to label %281 unwind label %landing
 
 b225:
   store i16 34, ptr %site
   invoke cc 1000 addrspace(1) void @llrm.qb.B$SERR(i16 6)
-          to label %305 unwind label %landing
+          to label %290 unwind label %landing
 
 b226:
-  store i64 %300, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 674), !tbaa !2
+  store i64 %285, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 674), !tbaa !2
   store i16 34, ptr %site
-  invoke cc 1005 addrspace(1) void @llrm.qb.B$PECY(i64 %300)
+  invoke cc 1005 addrspace(1) void @llrm.qb.B$PECY(i64 %285)
           to label %b227 unwind label %landing
 
 b227:
-  %153 = load i64, ptr @"A@", !tbaa !2
-  %154 = load i16, ptr @"I%", !tbaa !2
-  %155 = sext i16 %154 to i64
-  %156 = mul nsw i64 %155, 10000
-  %157 = add i64 %156, %153
-  %158 = xor i64 %157, %153
-  %159 = xor i64 %157, %156
-  %160 = and i64 %158, %159
-  %161 = icmp slt i64 %160, 0
-  br i1 %161, label %b228, label %b230
+  %127 = phi i64 [ %121, %b226 ], [ %151, %landing ]
+  %128 = phi i64 [ %122, %b226 ], [ %152, %landing ]
+  %129 = phi i64 [ %123, %b226 ], [ %153, %landing ]
+  %130 = phi i64 [ %124, %b226 ], [ %154, %landing ]
+  %131 = load i64, ptr @"A@", align 4, !tbaa !2
+  %132 = load i16, ptr @"I%", !tbaa !2
+  %133 = sext i16 %132 to i64
+  %134 = mul nsw i64 %133, 10000
+  %135 = add i64 %134, %131
+  %136 = xor i64 %135, %131
+  %137 = xor i64 %135, %134
+  %138 = and i64 %136, %137
+  %139 = icmp slt i64 %138, 0
+  br i1 %139, label %b228, label %b230, !prof !9
 
 b228:
   store i16 35, ptr %site
   invoke cc 1000 addrspace(1) void @llrm.qb.B$SERR(i16 6)
-          to label %306 unwind label %landing
+          to label %291 unwind label %landing
 
 b230:
-  %162 = phi i64 [ %212, %211 ], [ %153, %b227 ]
-  %163 = sitofp i64 %162 to double
-  %164 = fdiv double %163, 1.000000e+04
-  %165 = fmul double %164, 2.500000e+00
-  %166 = fpext double %165 to x86_fp80
-  %167 = fmul x86_fp80 %166, 1.000000e+04
-  %168 = call i64 @llvm.lrint.i64.f80(x86_fp80 %167)
-  store i64 %168, ptr @"C@", !tbaa !2
-  store i64 %168, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 682), !tbaa !2
+  %140 = phi i64 [ %159, %158 ], [ %131, %b227 ]
+  %141 = sitofp i64 %140 to double
+  %142 = fdiv double %141, 1.000000e+04
+  %143 = fmul double %142, 2.500000e+00
+  %144 = fpext double %143 to x86_fp80
+  %145 = fmul x86_fp80 %144, 1.000000e+04
+  %146 = call i64 @llvm.lrint.i64.f80(x86_fp80 %145)
+  store i64 %146, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 682), !tbaa !2
   store i16 36, ptr %site
-  invoke cc 1005 addrspace(1) void @llrm.qb.B$PECY(i64 %168)
+  invoke cc 1005 addrspace(1) void @llrm.qb.B$PECY(i64 %146)
           to label %b232 unwind label %landing
 
 b232:
-  store i64 35000, ptr @"C@", !tbaa !2
   store i64 35000, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 690), !tbaa !2
   store i16 37, ptr %site
   invoke cc 1005 addrspace(1) void @llrm.qb.B$PECY(i64 35000)
           to label %b234 unwind label %landing
 
 b234:
-  %169 = load i64, ptr @"A@", !tbaa !2
-  %170 = sitofp i64 %169 to double
-  %171 = fdiv double %170, 1.000000e+04
-  %172 = fptrunc double %171 to float
-  %173 = fpround float %172 to float
-  store float %173, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 698), !tbaa !2
-  %174 = fmul float %173, %173
-  %175 = fpext float %174 to double
-  %176 = fpext double %175 to x86_fp80
-  %177 = fmul x86_fp80 %176, 1.000000e+04
-  %178 = call i64 @llvm.lrint.i64.f80(x86_fp80 %177)
-  store i64 %178, ptr @"C@", !tbaa !2
+  %147 = load i64, ptr @"A@", align 4, !tbaa !2
+  %148 = sitofp i64 %147 to double
+  %149 = fdiv double %148, 1.000000e+04
+  %150 = fptrunc double %149 to float
+  store float %150, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 698), !tbaa !2
   call cc 1005 addrspace(1) void @llrm.qb.B$CEND()
   unreachable
 
 landing:
+  %151 = phi i64 [ 35000, %b232 ], [ %146, %b230 ], [ %127, %b228 ], [ %121, %b225 ], [ %121, %b226 ], [ %121, %b224 ], [ %114, %275 ], [ %114, %269 ], [ %114, %263 ], [ %114, %259 ], [ %114, %b222 ], [ %110, %254 ], [ %110, %249 ], [ %110, %b219 ], [ %102, %244 ], [ %102, %239 ], [ %102, %234 ], [ %102, %229 ], [ %102, %224 ], [ %102, %b218 ], [ %93, %b190 ], [ %93, %221 ], [ %93, %199 ], [ %93, %193 ], [ %93, %187 ], [ %93, %181 ], [ %93, %163 ], [ %93, %b191 ], [ %92, %b185 ], [ 100000000000000000, %b180 ], [ 10000000000000000, %b164 ], [ %151, %b152 ], [ %88, %b150 ], [ %87, %b131 ], [ %80, %b126 ], [ %151, %b114 ], [ %71, %b112 ], [ %5, %b93 ], [ -2, %b77 ], [ 0, %b61 ], [ 2, %b45 ], [ 0, %b29 ], [ %70, %b27 ], [ %60, %b13 ], [ %21, %b12 ], [ %10, %b10 ], [ %6, %b8 ]
+  %152 = phi i64 [ 35000, %b232 ], [ %146, %b230 ], [ %128, %b228 ], [ %122, %b225 ], [ %122, %b226 ], [ %122, %b224 ], [ %115, %275 ], [ %115, %269 ], [ %115, %263 ], [ %115, %259 ], [ %115, %b222 ], [ %111, %254 ], [ %111, %249 ], [ %111, %b219 ], [ %103, %244 ], [ %103, %239 ], [ %103, %234 ], [ %103, %229 ], [ %103, %224 ], [ %103, %b218 ], [ %94, %b190 ], [ %94, %221 ], [ %94, %199 ], [ %94, %193 ], [ %94, %187 ], [ %94, %181 ], [ %94, %163 ], [ %94, %b191 ], [ %92, %b185 ], [ 100000000000000000, %b180 ], [ 10000000000000000, %b164 ], [ %152, %b152 ], [ %89, %b150 ], [ %87, %b131 ], [ %80, %b126 ], [ %152, %b114 ], [ %72, %b112 ], [ %5, %b93 ], [ -2, %b77 ], [ 0, %b61 ], [ 2, %b45 ], [ 0, %b29 ], [ %70, %b27 ], [ %60, %b13 ], [ %21, %b12 ], [ %11, %b10 ], [ %7, %b8 ]
+  %153 = phi i64 [ 35000, %b232 ], [ %146, %b230 ], [ %129, %b228 ], [ %123, %b225 ], [ %123, %b226 ], [ %123, %b224 ], [ %116, %275 ], [ %116, %269 ], [ %116, %263 ], [ %116, %259 ], [ %116, %b222 ], [ %112, %254 ], [ %112, %249 ], [ %112, %b219 ], [ %104, %244 ], [ %104, %239 ], [ %104, %234 ], [ %104, %229 ], [ %104, %224 ], [ %104, %b218 ], [ %95, %b190 ], [ %95, %221 ], [ %95, %199 ], [ %95, %193 ], [ %95, %187 ], [ %95, %181 ], [ %95, %163 ], [ %95, %b191 ], [ %92, %b185 ], [ 100000000000000000, %b180 ], [ 10000000000000000, %b164 ], [ %153, %b152 ], [ %90, %b150 ], [ %87, %b131 ], [ %80, %b126 ], [ %152, %b114 ], [ %73, %b112 ], [ %5, %b93 ], [ -2, %b77 ], [ 0, %b61 ], [ 2, %b45 ], [ 0, %b29 ], [ %70, %b27 ], [ %60, %b13 ], [ %21, %b12 ], [ %12, %b10 ], [ %8, %b8 ]
+  %154 = phi i64 [ 35000, %b232 ], [ %146, %b230 ], [ %130, %b228 ], [ %124, %b225 ], [ %124, %b226 ], [ %124, %b224 ], [ %117, %275 ], [ %117, %269 ], [ %117, %263 ], [ %117, %259 ], [ %117, %b222 ], [ %113, %254 ], [ %113, %249 ], [ %113, %b219 ], [ %105, %244 ], [ %105, %239 ], [ %105, %234 ], [ %105, %229 ], [ %105, %224 ], [ %105, %b218 ], [ %96, %b190 ], [ %96, %221 ], [ %96, %199 ], [ %96, %193 ], [ %96, %187 ], [ %96, %181 ], [ %96, %163 ], [ %96, %b191 ], [ %92, %b185 ], [ 100000000000000000, %b180 ], [ 10000000000000000, %b164 ], [ %153, %b152 ], [ %91, %b150 ], [ %87, %b131 ], [ %80, %b126 ], [ %152, %b114 ], [ %74, %b112 ], [ %5, %b93 ], [ -2, %b77 ], [ 0, %b61 ], [ 2, %b45 ], [ 0, %b29 ], [ %70, %b27 ], [ %60, %b13 ], [ %21, %b12 ], [ %13, %b10 ], [ %9, %b8 ]
   %landed = landingpad { ptr, i32 }
           catch ptr null
   call cc 1000 addrspace(1) void @llrm.qb.onerror(i1 false)
-  %179 = extractvalue { ptr, i32 } %landed, 1
-  %180 = trunc i32 %179 to i16
-  %resumed = call fastcc addrspace(1) i16 @__main$handler(i16 %180)
-  %181 = load i16, ptr %site
-  switch table i16 %181, label %182 [
-    i16 0, label %182
-    i16 1, label %183
-    i16 2, label %184
-    i16 3, label %186
-    i16 4, label %187
-    i16 5, label %188
-    i16 6, label %189
-    i16 7, label %187
-    i16 8, label %190
-    i16 9, label %187
-    i16 10, label %191
-    i16 11, label %187
-    i16 12, label %192
-    i16 13, label %187
-    i16 14, label %193
-    i16 15, label %187
-    i16 16, label %194
-    i16 17, label %195
-    i16 18, label %197
-    i16 19, label %187
-    i16 20, label %198
-    i16 21, label %187
-    i16 22, label %199
-    i16 23, label %200
-    i16 24, label %202
-    i16 25, label %187
-    i16 26, label %203
-    i16 27, label %187
-    i16 28, label %204
-    i16 29, label %205
-    i16 30, label %206
-    i16 31, label %207
-    i16 32, label %208
-    i16 33, label %209
-    i16 34, label %210
-    i16 35, label %211
-    i16 36, label %213
-    i16 37, label %214
+  %155 = extractvalue { ptr, i32 } %landed, 1
+  %156 = trunc i32 %155 to i16
+  call fastcc addrspace(1) void @__main$handler(i16 %156)
+  %157 = load i16, ptr %site
+  switch i16 %157, label %292 [
+    i16 0, label %b8
+    i16 1, label %b9
+    i16 2, label %b12
+    i16 3, label %b13
+    i16 5, label %b27
+    i16 6, label %b29
+    i16 8, label %b45
+    i16 10, label %b61
+    i16 12, label %b77
+    i16 14, label %b93
+    i16 16, label %b112
+    i16 17, label %b114
+    i16 18, label %b126
+    i16 20, label %b131
+    i16 22, label %b150
+    i16 23, label %b152
+    i16 24, label %b164
+    i16 26, label %b180
+    i16 28, label %b185
+    i16 29, label %b189
+    i16 30, label %b218
+    i16 31, label %b219
+    i16 32, label %b222
+    i16 33, label %b224
+    i16 34, label %b227
+    i16 35, label %158
+    i16 36, label %b232
+    i16 37, label %b234
   ]
 
-182:
-  br label %b8
-
-183:
-  br label %b9
-
-184:
-  %185 = load i64, ptr @"C@", !tbaa !2
-  br label %b12
-
-186:
-  br label %b13
-
-187:
-  unreachable
-
-188:
-  br label %b27
-
-189:
-  br label %b40
-
-190:
-  br label %b56
-
-191:
-  br label %b72
-
-192:
-  br label %b88
-
-193:
-  br label %b104
-
-194:
-  br label %b112
-
-195:
-  %196 = load i64, ptr @"C@", !tbaa !2
-  store i64 %196, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 312), align 8, !tbaa !2
-  store i16 18, ptr %site
-  invoke cc 1005 addrspace(1) void @llrm.qb.B$PECY(i64 %196)
-          to label %b126 unwind label %landing
-
-197:
-  br label %b126
-
-198:
-  br label %b142
-
-199:
-  br label %b150
-
-200:
-  %201 = load i64, ptr @"C@", !tbaa !2
-  store i64 %201, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 416), align 16, !tbaa !2
-  store i16 24, ptr %site
-  invoke cc 1005 addrspace(1) void @llrm.qb.B$PECY(i64 %201)
-          to label %b164 unwind label %landing
-
-202:
-  br label %b164
-
-203:
-  br label %b180
-
-204:
-  br label %b185
-
-205:
-  br label %b189
-
-206:
-  br label %b218
-
-207:
-  br label %b219
-
-208:
-  br label %b222
-
-209:
-  br label %b224
-
-210:
-  br label %b227
-
-211:
-  %212 = load i64, ptr @"A@", !tbaa !2
+158:
+  %159 = load i64, ptr @"A@", align 4, !tbaa !2
   br label %b230
 
-213:
-  br label %b232
-
-214:
-  br label %b234
-
-215:
+160:
   unreachable
 
-216:
+161:
   unreachable
 
-217:
+162:
   unreachable
 
-218:
-  %219 = load i64, ptr @"A@", !tbaa !2
-  %220 = sitofp i64 %219 to double
-  %221 = fdiv double %220, 1.000000e+04
-  %222 = fsub double %221, 5.000000e-01
-  %223 = fpround double %222 to double
-  store double %223, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 584), !tbaa !2
+163:
+  %164 = load i64, ptr @"A@", align 4, !tbaa !2
+  %165 = sdiv i64 %164, 10000
+  %166 = mul i64 %165, 9223372036854765808
+  %167 = add i64 %166, %164
+  %168 = mul i64 %165, 20000
+  %169 = shl i64 %167, 1
+  %170 = add i64 %169, %168
+  call void @llvm.memset.p0.i16(ptr align 16 getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 544), i8 0, i16 16, i1 false)
+  store i64 %170, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 560), align 16, !tbaa !2
+  %171 = sitofp i64 %164 to double
+  %172 = fmul double %171, 2.000000e+04
+  %173 = fdiv double %172, 1.000000e+04
+  %174 = sitofp i64 %170 to double
+  %175 = fsub double %173, %174
+  %176 = fmul double %175, 0x3BF0000000000000
+  %177 = fcmp ogt double %176, 5.000000e-01
+  %178 = fcmp olt double %176, -5.000000e-01
+  %179 = or i1 %177, %178
+  %180 = select i1 %179, i64 -9223372036854775808, i64 %170
+  store i64 %180, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 568), align 8, !tbaa !2
+  store i64 %180, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 536), align 8, !tbaa !2
+  store i64 %180, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 576), align 16, !tbaa !2
   store i16 30, ptr %site
-  invoke cc 1005 addrspace(1) void @llrm.qb.B$PSR8(double %223)
-          to label %224 unwind label %landing
+  invoke cc 1005 addrspace(1) void @llrm.qb.B$PSCY(i64 %180)
+          to label %181 unwind label %landing
 
-224:
-  %225 = load i64, ptr @"A@", !tbaa !2
-  %226 = sitofp i64 %225 to double
-  %227 = fdiv double %226, 1.000000e+04
+181:
+  %182 = load i64, ptr @"A@", align 4, !tbaa !2
+  %183 = sitofp i64 %182 to double
+  %184 = fdiv double %183, 1.000000e+04
+  %185 = fadd double %184, -5.000000e-01
+  %186 = fpround double %185 to double
+  store double %186, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 584), align 8, !tbaa !2
+  store i16 30, ptr %site
+  invoke cc 1005 addrspace(1) void @llrm.qb.B$PSR8(double %186)
+          to label %187 unwind label %landing
+
+187:
+  %188 = load i64, ptr @"A@", align 4, !tbaa !2
+  %189 = sitofp i64 %188 to double
+  %190 = fdiv double %189, 1.000000e+04
   store i16 2, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 592), align 16, !tbaa !2
-  %228 = fmul double %227, 5.000000e-01
-  %229 = fpround double %228 to double
-  store double %229, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 594), !tbaa !2
+  %191 = fmul double %190, 5.000000e-01
+  %192 = fpround double %191 to double
+  store double %192, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 594), !tbaa !2
   store i16 30, ptr %site
-  invoke cc 1005 addrspace(1) void @llrm.qb.B$PSR8(double %229)
-          to label %230 unwind label %landing
+  invoke cc 1005 addrspace(1) void @llrm.qb.B$PSR8(double %192)
+          to label %193 unwind label %landing
 
-230:
-  %231 = load i64, ptr @"A@", !tbaa !2
-  %232 = sitofp i64 %231 to double
-  %233 = fdiv double %232, 1.000000e+04
-  %234 = fadd double %233, 1.000000e-01
-  %235 = fpround double %234 to double
-  store double %235, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 602), !tbaa !2
+193:
+  %194 = load i64, ptr @"A@", align 4, !tbaa !2
+  %195 = sitofp i64 %194 to double
+  %196 = fdiv double %195, 1.000000e+04
+  %197 = fadd double %196, 1.000000e-01
+  %198 = fpround double %197 to double
+  store double %198, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 602), !tbaa !2
   store i16 30, ptr %site
-  invoke cc 1005 addrspace(1) void @llrm.qb.B$PSR8(double %235)
-          to label %b212 unwind label %landing
+  invoke cc 1005 addrspace(1) void @llrm.qb.B$PSR8(double %198)
+          to label %199 unwind label %landing
 
-236:
-  %237 = load i64, ptr @"A@", !tbaa !2
-  store i64 %237, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 658), !tbaa !2
+199:
+  %200 = load i64, ptr @"A@", align 4, !tbaa !2
+  %201 = load i16, ptr @"I%", !tbaa !2
+  %202 = sext i16 %201 to i64
+  %203 = mul nsw i64 %202, 10000
+  %204 = sdiv i64 %200, 10000
+  %205 = mul nsw i64 %204, -10000
+  %206 = add i64 %205, %200
+  %207 = mul i64 %203, %204
+  %208 = mul i64 %206, %202
+  %209 = add i64 %207, %208
+  call void @llvm.memset.p0.i16(ptr align 2 getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 618), i8 0, i16 16, i1 false)
+  store i64 %209, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 634), !tbaa !2
+  %210 = sitofp i64 %200 to double
+  %211 = sitofp i64 %203 to double
+  %212 = fmul double %210, %211
+  %213 = fdiv double %212, 1.000000e+04
+  %214 = sitofp i64 %209 to double
+  %215 = fsub double %213, %214
+  %216 = fmul double %215, 0x3BF0000000000000
+  %217 = fcmp ogt double %216, 5.000000e-01
+  %218 = fcmp olt double %216, -5.000000e-01
+  %219 = or i1 %217, %218
+  %220 = select i1 %219, i64 -9223372036854775808, i64 %209
+  store i64 %220, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 642), !tbaa !2
+  store i64 %220, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 610), !tbaa !2
+  store i64 %220, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 650), !tbaa !2
   store i16 30, ptr %site
-  invoke cc 1005 addrspace(1) void @llrm.qb.B$PECY(i64 %237)
+  invoke cc 1005 addrspace(1) void @llrm.qb.B$PSCY(i64 %220)
+          to label %221 unwind label %landing
+
+221:
+  %222 = load i64, ptr @"A@", align 4, !tbaa !2
+  store i64 %222, ptr getelementptr inbounds nuw (i8, ptr @$arguments$9, i16 658), !tbaa !2
+  store i16 30, ptr %site
+  invoke cc 1005 addrspace(1) void @llrm.qb.B$PECY(i64 %222)
           to label %b218 unwind label %landing
 
-238:
+223:
   unreachable
 
+224:
+  %225 = load i64, ptr @"A@", align 4, !tbaa !2
+  %226 = load i64, ptr @"B@", align 4, !tbaa !2
+  %227 = icmp sgt i64 %225, %226
+  %228 = sext i1 %227 to i16
+  store i16 31, ptr %site
+  invoke cc 1005 addrspace(1) void @llrm.qb.B$PSI2(i16 %228)
+          to label %229 unwind label %landing
+
+229:
+  %230 = load i64, ptr @"A@", align 4, !tbaa !2
+  %231 = load i64, ptr @"B@", align 4, !tbaa !2
+  %232 = icmp eq i64 %230, %231
+  %233 = sext i1 %232 to i16
+  store i16 31, ptr %site
+  invoke cc 1005 addrspace(1) void @llrm.qb.B$PSI2(i16 %233)
+          to label %234 unwind label %landing
+
+234:
+  %235 = load i64, ptr @"A@", align 4, !tbaa !2
+  %236 = load i64, ptr @"B@", align 4, !tbaa !2
+  %237 = icmp ne i64 %235, %236
+  %238 = sext i1 %237 to i16
+  store i16 31, ptr %site
+  invoke cc 1005 addrspace(1) void @llrm.qb.B$PSI2(i16 %238)
+          to label %239 unwind label %landing
+
 239:
-  %240 = load i64, ptr @"A@", !tbaa !2
-  %241 = load i64, ptr @"B@", !tbaa !2
-  %242 = icmp sgt i64 %240, %241
+  %240 = load i64, ptr @"A@", align 4, !tbaa !2
+  %241 = load i64, ptr @"B@", align 4, !tbaa !2
+  %242 = icmp sle i64 %240, %241
   %243 = sext i1 %242 to i16
   store i16 31, ptr %site
   invoke cc 1005 addrspace(1) void @llrm.qb.B$PSI2(i16 %243)
           to label %244 unwind label %landing
 
 244:
-  %245 = load i64, ptr @"A@", !tbaa !2
-  %246 = load i64, ptr @"B@", !tbaa !2
-  %247 = icmp eq i64 %245, %246
+  %245 = load i64, ptr @"A@", align 4, !tbaa !2
+  %246 = load i64, ptr @"B@", align 4, !tbaa !2
+  %247 = icmp sge i64 %245, %246
   %248 = sext i1 %247 to i16
   store i16 31, ptr %site
-  invoke cc 1005 addrspace(1) void @llrm.qb.B$PSI2(i16 %248)
-          to label %249 unwind label %landing
+  invoke cc 1005 addrspace(1) void @llrm.qb.B$PEI2(i16 %248)
+          to label %b219 unwind label %landing
 
 249:
-  %250 = load i64, ptr @"A@", !tbaa !2
-  %251 = load i64, ptr @"B@", !tbaa !2
-  %252 = icmp ne i64 %250, %251
+  %250 = load i64, ptr @"A@", align 4, !tbaa !2
+  %251 = load i64, ptr @"B@", align 4, !tbaa !2
+  %252 = icmp eq i64 %250, %251
   %253 = sext i1 %252 to i16
-  store i16 31, ptr %site
+  store i16 32, ptr %site
   invoke cc 1005 addrspace(1) void @llrm.qb.B$PSI2(i16 %253)
           to label %254 unwind label %landing
 
 254:
-  %255 = load i64, ptr @"A@", !tbaa !2
-  %256 = load i64, ptr @"B@", !tbaa !2
-  %257 = icmp sle i64 %255, %256
+  %255 = load i64, ptr @"A@", align 4, !tbaa !2
+  %256 = load i64, ptr @"B@", align 4, !tbaa !2
+  %257 = icmp sge i64 %255, %256
   %258 = sext i1 %257 to i16
-  store i16 31, ptr %site
-  invoke cc 1005 addrspace(1) void @llrm.qb.B$PSI2(i16 %258)
-          to label %259 unwind label %landing
+  store i16 32, ptr %site
+  invoke cc 1005 addrspace(1) void @llrm.qb.B$PEI2(i16 %258)
+          to label %b222 unwind label %landing
 
 259:
-  %260 = load i64, ptr @"A@", !tbaa !2
-  %261 = load i64, ptr @"B@", !tbaa !2
-  %262 = icmp sge i64 %260, %261
-  %263 = sext i1 %262 to i16
-  store i16 31, ptr %site
-  invoke cc 1005 addrspace(1) void @llrm.qb.B$PEI2(i16 %263)
-          to label %b219 unwind label %landing
+  %260 = load i64, ptr @"A@", align 4, !tbaa !2
+  %261 = icmp sgt i64 %260, 10000
+  %262 = sext i1 %261 to i16
+  store i16 33, ptr %site
+  invoke cc 1005 addrspace(1) void @llrm.qb.B$PSI2(i16 %262)
+          to label %263 unwind label %landing
 
-264:
-  %265 = load i64, ptr @"A@", !tbaa !2
-  %266 = load i64, ptr @"B@", !tbaa !2
-  %267 = icmp eq i64 %265, %266
+263:
+  %264 = load i64, ptr @"A@", align 4, !tbaa !2
+  %265 = sitofp i64 %264 to double
+  %266 = fdiv double %265, 1.000000e+04
+  %267 = fcmp oeq double %266, 1.500000e+00
   %268 = sext i1 %267 to i16
-  store i16 32, ptr %site
+  store i16 33, ptr %site
   invoke cc 1005 addrspace(1) void @llrm.qb.B$PSI2(i16 %268)
           to label %269 unwind label %landing
 
 269:
-  %270 = load i64, ptr @"A@", !tbaa !2
-  %271 = load i64, ptr @"B@", !tbaa !2
-  %272 = icmp sge i64 %270, %271
-  %273 = sext i1 %272 to i16
-  store i16 32, ptr %site
-  invoke cc 1005 addrspace(1) void @llrm.qb.B$PEI2(i16 %273)
-          to label %b222 unwind label %landing
-
-274:
-  %275 = load i64, ptr @"A@", !tbaa !2
-  %276 = icmp sgt i64 %275, 10000
-  %277 = sext i1 %276 to i16
+  %270 = load i64, ptr @"A@", align 4, !tbaa !2
+  %271 = sitofp i64 %270 to double
+  %272 = fdiv double %271, 1.000000e+04
+  %273 = fcmp olt double %272, 1.600000e+00
+  %274 = sext i1 %273 to i16
   store i16 33, ptr %site
-  invoke cc 1005 addrspace(1) void @llrm.qb.B$PSI2(i16 %277)
-          to label %278 unwind label %landing
+  invoke cc 1005 addrspace(1) void @llrm.qb.B$PSI2(i16 %274)
+          to label %275 unwind label %landing
 
-278:
-  %279 = load i64, ptr @"A@", !tbaa !2
-  %280 = sitofp i64 %279 to double
-  %281 = fdiv double %280, 1.000000e+04
-  %282 = fcmp oeq double %281, 1.500000e+00
-  %283 = sext i1 %282 to i16
+275:
+  %276 = load i64, ptr @"A@", align 4, !tbaa !2
+  %277 = sitofp i64 %276 to double
+  %278 = fdiv double %277, 1.000000e+04
+  %279 = fcmp olt double %278, 0x3FF6666660000000
+  %280 = sext i1 %279 to i16
   store i16 33, ptr %site
-  invoke cc 1005 addrspace(1) void @llrm.qb.B$PSI2(i16 %283)
-          to label %284 unwind label %landing
-
-284:
-  %285 = load i64, ptr @"A@", !tbaa !2
-  %286 = sitofp i64 %285 to double
-  %287 = fdiv double %286, 1.000000e+04
-  %288 = fcmp olt double %287, 1.600000e+00
-  %289 = sext i1 %288 to i16
-  store i16 33, ptr %site
-  invoke cc 1005 addrspace(1) void @llrm.qb.B$PSI2(i16 %289)
-          to label %290 unwind label %landing
-
-290:
-  %291 = load i64, ptr @"A@", !tbaa !2
-  %292 = sitofp i64 %291 to double
-  %293 = fdiv double %292, 1.000000e+04
-  %294 = fcmp olt double %293, 0x3FF6666660000000
-  %295 = sext i1 %294 to i16
-  store i16 33, ptr %site
-  invoke cc 1005 addrspace(1) void @llrm.qb.B$PEI2(i16 %295)
+  invoke cc 1005 addrspace(1) void @llrm.qb.B$PEI2(i16 %280)
           to label %b224 unwind label %landing
 
-296:
-  %297 = load i64, ptr @"A@", !tbaa !2
-  %298 = load i64, ptr @"B@", !tbaa !2
-  %299 = sub i64 0, %298
-  %300 = sub i64 %297, %298
-  %301 = xor i64 %300, %297
-  %302 = xor i64 %300, %299
-  %303 = and i64 %301, %302
-  %304 = icmp slt i64 %303, 0
-  br i1 %304, label %b225, label %b226
+281:
+  %282 = load i64, ptr @"A@", align 4, !tbaa !2
+  %283 = load i64, ptr @"B@", align 4, !tbaa !2
+  %284 = sub i64 0, %283
+  %285 = sub i64 %282, %283
+  %286 = xor i64 %285, %282
+  %287 = xor i64 %285, %284
+  %288 = and i64 %286, %287
+  %289 = icmp slt i64 %288, 0
+  br i1 %289, label %b225, label %b226, !prof !9
 
-305:
+290:
   unreachable
 
-306:
+291:
+  unreachable
+
+292:
   unreachable
 }
 
@@ -829,12 +721,12 @@ declare cc 1005 void @llrm.qb.B$PSI2(i16) addrspace(1)
 
 declare cc 1005 void @llrm.qb.B$CEND() addrspace(1) nounwind noreturn
 
-define internal fastcc i16 @__main$handler(i16 %0) addrspace(1) "llrm-fp-eval"="x87-extended" personality ptr addrspace(1) @llrm.qb.personality {
+define internal fastcc void @__main$handler(i16 %0) addrspace(1) "llrm-fp-eval"="x87-extended" norecurse personality ptr addrspace(1) @llrm.qb.personality {
 entry:
   tail call cc 1005 addrspace(1) void @llrm.qb.B$PSSD(ptr @$string19)
   tail call cc 1005 addrspace(1) void @llrm.qb.B$PEI2(i16 %0)
   tail call cc 1000 addrspace(1) void @llrm.qb.onerror(i1 true)
-  ret i16 poison
+  ret void
 }
 
 declare i32 @llrm.qb.personality(...) addrspace(1)
@@ -846,7 +738,13 @@ declare cc 1000 void @llrm.qb.frame(ptr) addrspace(1) nounwind
 declare void @llvm.memset.p0.i16(ptr nocapture writeonly, i8, i16, i1 immarg) nocallback nofree nosync nounwind willreturn memory(argmem: write)
 
 !0 = !{!"llrm hir"}
-!1 = !{!"place", !0, i64 0}
+!1 = !{!"place", !5, i64 0}
 !2 = !{!1, !1, i64 0}
-!3 = !{!"allocation", !0, i64 0}
+!3 = !{!"allocation", !5, i64 0}
 !4 = !{!3, !3, i64 0}
+!5 = !{!"referent", !0, i64 0}
+!6 = !{!5, !5, i64 0}
+!7 = !{!"absolute", !0, i64 0}
+!8 = !{!7, !7, i64 0}
+!9 = !{!"branch_weights", i32 1, i32 1048575}
+!10 = !{!"branch_weights", i32 1048575, i32 1}

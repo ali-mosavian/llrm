@@ -1511,6 +1511,143 @@ fn two_selects_on_one_carry_compare_are_right() {
     }
 }
 
+/// The selects in a row on one condition, or its opposite, are one branch over
+/// one block: each had its own, and a compare that sets N or Z was made again
+/// for each (ssub_sat_i64_loop: `cpx #0; bpl` four times). The third select
+/// reads the first one's result, which is not made before the join.
+#[test]
+fn selects_in_a_row_on_one_condition_share_its_branch() {
+    for (name, test, picks) in [
+        ("sign", "icmp slt i8 %s, 0", (|s| (s as i8) < 0) as fn(u8) -> bool),
+        ("carry", "icmp ult i8 %s, 9", |s| s < 9),
+        ("zero", "icmp eq i8 %s, 9", |s| s == 9),
+    ] {
+        let ir = format!(
+            "define i16 @{name}(i8 %s, i16 %a, i16 %b) {{
+  %t = {test}
+  %x = select i1 %t, i16 %a, i16 %b
+  %y = select i1 %t, i16 %b, i16 7
+  %z = select i1 %t, i16 3, i16 %x
+  %p = sub i16 %x, %y
+  %r = xor i16 %p, %z
+  ret i16 %r
+}}"
+        );
+        let text = compile(&ir, name);
+        let branches = |line: &&str| line.trim_start().starts_with('b') && line.contains(&format!("{name}_cm"));
+        assert_eq!(text.lines().filter(branches).count(), 1, "{text}");
+        for s in [0u8, 8, 9, 10, 127, 128, 255] {
+            let (a, b) = (0x1234u16, 0x0ff9u16);
+            let (x, y) = if picks(s) { (a, b) } else { (b, 7) };
+            let z = if picks(s) { 3 } else { x };
+            let want = x.wrapping_sub(y) ^ z;
+            let setup = args(&[Arg::Byte(format!("#{s}")), w16(a), w16(b)]);
+            for (half, take) in [(want as u8, ""), ((want >> 8) as u8, "  txa\n")] {
+                assert_eq!(
+                    common::run_with(
+                        &format!("alloc-{name}-{s}-{}", take.len()),
+                        &format!("{setup}  jsr {name}\n{take}"),
+                        &text
+                    ),
+                    half.into(),
+                    "{name}({s})\n{text}"
+                );
+            }
+        }
+    }
+}
+
+/// Whether the joined selects or the same ones apart are smaller is told from
+/// their arms: -Os wrote every function that joins some a second time with them
+/// apart, for 19% more compile work over 170 programs.
+#[test]
+fn a_function_that_joins_selects_is_written_once_at_every_level() {
+    let ir = "define i16 @pick(i8 %s, i16 %a, i16 %b) {
+  %t = icmp slt i8 %s, 0
+  %x = select i1 %t, i16 %a, i16 %b
+  %y = select i1 %t, i16 %b, i16 7
+  %r = sub i16 %x, %y
+  ret i16 %r
+}";
+    let runs = |tuning| {
+        let before = llrm_6502::alloc::emit_runs();
+        compile_at(ir, "pick", 16, tuning);
+        llrm_6502::alloc::emit_runs() - before
+    };
+    let once = runs(Tuning::SPEED);
+    assert_eq!(runs(Tuning::O1), once);
+    assert_eq!(runs(Tuning::SIZE), once);
+}
+
+/// At -Os a select whose two arms are both read later has a branch of its own:
+/// joined, each arm was copied to a cell of the result's through memory
+/// (`__adddf3`: +27 B and a callee-saved cell more). An arm may be read later
+/// only by the next turn of a loop. The other levels join them, as the pin
+/// does.
+#[test]
+fn selects_that_keep_both_arms_share_no_branch_at_size() {
+    let swap = "define i16 @swap(i8 %s, i16 %a, i16 %b) {
+  %t = icmp slt i8 %s, 0
+  %x = select i1 %t, i16 %a, i16 %b
+  %y = select i1 %t, i16 %b, i16 %a
+  %p = shl i16 %y, 1
+  %q = sub i16 %x, %p
+  %u = xor i16 %a, %q
+  %r = sub i16 %u, %b
+  ret i16 %r
+}";
+    let turn = "define i16 @turn(i8 %n, i16 %a, i16 %b) {
+entry:
+  br label %loop
+loop:
+  %i = phi i8 [ %n, %entry ], [ %j, %loop ]
+  %s = phi i16 [ 0, %entry ], [ %w, %loop ]
+  %t = icmp slt i8 %i, 0
+  %x = select i1 %t, i16 %a, i16 %b
+  %y = select i1 %t, i16 %b, i16 %a
+  %p = shl i16 %y, 1
+  %q = sub i16 %x, %p
+  %w = xor i16 %s, %q
+  %j = add i8 %i, 1
+  %e = icmp eq i8 %j, 5
+  br i1 %e, label %done, label %loop
+done:
+  ret i16 %w
+}";
+    for (name, ir) in [("swap", swap), ("turn", turn)] {
+        let branches = |tuning| {
+            let text = compile_at(ir, name, 16, tuning);
+            let count = text
+                .lines()
+                .filter(|line| line.trim_start().starts_with('b') && line.contains(&format!("{name}_cm")))
+                .count();
+            (count, text)
+        };
+        let (count, text) = branches(Tuning::SPEED);
+        assert_eq!(count, 1, "{name}\n{text}");
+        let (count, text) = branches(Tuning::SIZE);
+        assert_eq!(count, 2, "{name}\n{text}");
+        let (s, a, b) = (0xfeu8, 0x1234u16, 0x0ff9u16);
+        let step = |negative: bool| {
+            let (x, y) = if negative { (a, b) } else { (b, a) };
+            x.wrapping_sub(y << 1)
+        };
+        let want = match name {
+            "swap" => (a ^ step(true)).wrapping_sub(b),
+            _ => (0..7).fold(0, |sum, turn| sum ^ step((s.wrapping_add(turn) as i8) < 0)),
+        };
+        let setup = args(&[Arg::Byte(format!("#{s}")), w16(a), w16(b)]);
+        for (half, take) in [(want as u8, ""), ((want >> 8) as u8, "  txa\n")] {
+            let run = format!("{setup}  jsr {name}\n{take}");
+            assert_eq!(
+                common::run_with(&format!("alloc-{name}-{}", take.len()), &run, &text),
+                half.into(),
+                "{name}\n{text}"
+            );
+        }
+    }
+}
+
 /// Sibling: a select on a zero flag is not shared (its loads set the zero flag,
 /// so a second select would read the wrong one); both selects still pick by the
 /// one compare.
@@ -2564,7 +2701,8 @@ fn a_reload_across_a_carry_op_or_another_cells_store_goes() {
 /// `lda rc5; sta g; lda rc5; sta h` loaded the cell twice (x16 fin: eleven
 /// zero stores, each `lda rc2; sta g`): a store to a global changes neither the
 /// register nor the cell. A zero-page indexed store, a store through a pointer,
-/// a write to the cell, a label and a branch on the flags are kept.
+/// a write to the cell, a label and a branch on another register's flags are
+/// kept.
 #[test]
 fn a_load_repeated_across_a_store_to_a_global_goes() {
     use llrm_6502::peephole::drop_reloads;
@@ -2576,12 +2714,14 @@ fn a_load_repeated_across_a_store_to_a_global_goes() {
         pass(drop_reloads, "  lda rc5\n  sta g,x\n  lda rc5\n  adc rc6\n  rts\n"),
         "  lda rc5\n  sta g,x\n  adc rc6\n  rts\n"
     );
+    // the store keeps the flags of the first load, which the branch reads
+    assert_eq!(pass(drop_reloads, "  lda rc5\n  sta g\n  lda rc5\n  beq l\n"), "  lda rc5\n  sta g\n  beq l\n");
     for kept in [
         "  lda rc5\n  sta rc6,y\n  lda rc5\n  adc rc6\n",
         "  lda rc5\n  sta (rc2),y\n  lda rc5\n  adc rc6\n",
         "  lda rc5\n  inc rc5\n  lda rc5\n  adc rc6\n",
         "  lda rc5\nl:\n  lda rc5\n  adc rc6\n",
-        "  lda rc5\n  sta g\n  lda rc5\n  beq l\n",
+        "  lda rc5\n  ldx rc6\n  sta g\n  lda rc5\n  beq l\n",
     ] {
         assert_eq!(pass(drop_reloads, kept), kept);
     }
@@ -3574,17 +3714,16 @@ mod post_ra {
 }
 
 /// `x * 9` at the size level: the word arrives in A:X and is stored to its
-/// cells, which the counted loop shifts in place (23 B); three steps kept in
-/// `a` were 26. Before the A:X entry the loop needed a copy of the shifted byte
-/// and a reload (30 B against 26 for the run in `a`, k_mulax9); `shift_forms`
-/// prices the shapes that keep that copy.
+/// cells. The counted loop that shifted them in place was 23 B and 84 clocks;
+/// the three steps with the low byte in `a`, which the sum takes in either
+/// order, are 23 B and 59 (k_mulax9).
 #[test]
-fn a_short_word_shift_is_the_loop_where_that_is_shorter() {
+fn a_short_word_shift_before_a_sum_is_the_run_in_a() {
     let ir = "define i16 @m9(i16 %x) {\n  %p = mul i16 %x, 9\n  ret i16 %p\n}";
     let text = compile_at(ir, "m9", 16, Tuning::SIZE);
-    assert!(text.contains("dey") || text.contains("dex"), "no loop for three shifts:\n{text}");
+    assert!(!text.contains("dey") && !text.contains("dex"), "a loop for three shifts:\n{text}");
     let size = llrm_6502::timing::estimate(llrm_6502::dagisel::hooks::Cpu::Mos6502, &text).unwrap().bytes;
-    assert!(size <= 24, "{size} B:\n{text}");
+    assert!(size <= 23, "{size} B:\n{text}");
     for x in [0u16, 1, 0x00FF, 0x0100, 0x1234, 0xABCD, 0xFFFF] {
         let want = x.wrapping_mul(9);
         let setup = args(&[w16(x)]);

@@ -2,8 +2,8 @@ target datalayout = "e-p:16:8-i16:8-i32:8-i64:8-f32:8-f64:8-a:8-n8:16-S8"
 declare i16 @next()
 define i16 @h() optsize {
 entry:
-  %dv = alloca i16, align 2
-  store volatile i16 7, ptr %dv, align 2
+  %dv = alloca i16, align 1
+  store volatile i16 7, ptr %dv, align 1
   %n6 = call i16 @next()
   br label %loop
 loop:
@@ -22,7 +22,7 @@ b18:
 b20:
   %p21 = phi i16 [ %n6, %b14 ], [ %s17, %b16 ], [ %s19, %b18 ], [ %acc, %loop ]
   %n23 = call i16 @next()
-  %v = load volatile i16, ptr %dv, align 2
+  %v = load volatile i16, ptr %dv, align 1
   %q = udiv i16 %p21, %v
   %r = add i16 %q, %n23
   %c = icmp eq i16 %r, 100

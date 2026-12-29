@@ -62,8 +62,8 @@ pub fn converted(
     loops: &llrm_mir::loopinfo::LoopInfo,
 ) -> bool {
     let mut found = Vec::new();
-    for l in loops.get_loops_in_preorder() {
-        let header = l.get_header();
+    for header in crate::loopfilter::headers_in_preorder(loops) {
+        let l = loops.get_loop_for(header).expect("a loop's header");
         for phi in function.iter_block(header).take_while(|&one| function.instruction(one).opcode == Opcode::Phi) {
             if let Some(iv) = maybe_floating_point_recurrence(context, function, &l, phi)
                 && let Some(int) = try_convert_to_integer_iv(&iv, function)

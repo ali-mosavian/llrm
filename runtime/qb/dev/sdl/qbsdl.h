@@ -19,11 +19,6 @@ const uint32_t *sdl_present_argb(unsigned *width, unsigned *height);
 void sdl_input_open(void);
 /* Handles the events waiting; whether the window was asked to close. */
 void sdl_input_pump(void);
-int sdl_key_waiting(void);
-/* The next key as a byte, or 0x100 | scan for an extended one; -1 if there is none. */
-int sdl_key_take(void);
-int sdl_key_peek_scan(void);
-void sdl_key_push(unsigned ascii, unsigned scan); /* the main thread, or a test */
 int sdl_interrupted(void);
 void sdl_interrupt(void);
 

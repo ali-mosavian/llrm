@@ -9,6 +9,7 @@ use crate::context::{Constant, ConstantExpr, ConstantId, ConstantKind, GlobalId,
 use crate::hash::{HashMap, HashSet};
 use crate::intrinsics;
 use crate::lexer::{Name, ParseError, Token, lex};
+use crate::metadatakind::MetadataKind;
 use crate::module::{
     Alias, Block, BlockId, DebugRecord, DebugWhat, Function, GlobalKind, GlobalValue, GlobalVariable, InstId,
     Instruction, LINKAGE, Linkage, MetadataId, MetadataNode, MetadataOperand, Module, Operand, Special, UnnamedAddr,
@@ -19,7 +20,7 @@ use crate::opcode::{
     FLAG_ATTRIBUTES, FLOAT_PREDICATE, Flags, INT_ATTRIBUTES, INT_PREDICATE, Opcode, RMW_OPS, TARGET_FLAG_ATTRIBUTES,
     TYPE_ATTRIBUTES, Tail, UWTABLE_SYNC, spelled,
 };
-use crate::print::SCOPE_DECL_KIND;
+use crate::print::{SCOPE_DECL_KIND, SCOPE_DECL_NAME};
 use crate::types::{FloatKind, StructBody, Type, TypeId};
 
 type Parsed<T> = Result<T, ParseError>;
@@ -355,7 +356,8 @@ impl Parser {
                 Token::Word(word) if word == "declare" || word == "define" => self.function(word == "define")?,
                 // The use list of a global or a constant: those lists are not
                 // kept here (DEVIATE), so the directive is read and dropped.
-                Token::Word(word) if word == "uselistorder" || word == "uselistorder_bb" => self.skip_use_list_order(),
+                Token::Word(word) if word == "uselistorder" => self.module_use_list_order()?,
+                Token::Word(word) if word == "uselistorder_bb" => self.module_block_use_list_order()?,
                 Token::MetadataName(name) => self.named_metadata(name)?,
                 Token::MetadataId(number) => self.metadata_definition(number)?,
                 Token::Comdat(name) => self.comdat_definition(name)?,
@@ -364,25 +366,47 @@ impl Parser {
         }
     }
 
-    /// The rest of a module-level `uselistorder` directive, read and dropped:
-    /// its value may be a constant with braces of its own (`uselistorder
-    /// %struct.S { i32 0, i16 1 }, { 1, 0 }`), so the directive ends at the
-    /// close of the last brace group, not the first.
-    fn skip_use_list_order(&mut self) {
-        let mut depth = 0_u32;
+    /// A module-level `uselistorder TYPE CONSTANT, { N, ... }`, read and
+    /// dropped.
+    fn module_use_list_order(&mut self) -> Parsed<()> {
+        self.next();
+        let ty = self.ty()?;
+        self.constant(ty)?;
+        self.use_list_indexes()?;
+        Ok(())
+    }
+
+    /// `uselistorder_bb @f, %bb, { N, ... }`, read and dropped.
+    fn module_block_use_list_order(&mut self) -> Parsed<()> {
+        self.next();
+        let Token::Global(_) = self.next() else {
+            self.at -= 1;
+            return self.fail("expected the function's name");
+        };
+        self.expect_punct(',')?;
+        let Token::Local(_) = self.next() else {
+            self.at -= 1;
+            return self.fail("expected a block");
+        };
+        self.use_list_indexes()?;
+        Ok(())
+    }
+
+    /// `, { N, ... }`: the end of a use-list directive
+    /// (`LLParser::parseUseListOrderIndexes`).
+    fn use_list_indexes(&mut self) -> Parsed<Vec<u32>> {
+        self.expect_punct(',')?;
+        self.expect_punct('{')?;
+        let mut indexes = Vec::new();
         loop {
-            match self.next() {
-                Token::Punct('{') => depth += 1,
-                Token::Punct('}') => {
-                    depth = depth.saturating_sub(1);
-                    if depth == 0 && !matches!(self.peek(), Token::Punct(',')) {
-                        return;
-                    }
-                }
-                Token::Eof => return,
-                _ => {}
+            let index = self.unsigned()?;
+            indexes.push(u32::try_from(index).or_else(|_| self.fail("a use index is out of range"))?);
+            if !self.eat_punct(',') {
+                break;
             }
         }
+        self.expect_punct('}')?;
+        Ok(indexes)
     }
 
     /// `$name = comdat KIND` (`LLParser::parseComdat`).
@@ -508,7 +532,7 @@ impl Parser {
                         map(address_expression);
                     }
                 }
-                for instruction in &mut function.instructions {
+                for instruction in function.instructions.iter_mut() {
                     instruction.metadata.iter_mut().for_each(|(_, id)| map(id));
                 }
             }
@@ -703,7 +727,7 @@ impl Parser {
                 self.next();
                 self.next();
                 let node = self.metadata_id(number);
-                self.module.global_metadata.entry(id.0).or_default().push((kind, node));
+                self.module.global_metadata.entry(id.0).or_default().push((kind.as_str().into(), node));
             } else if self.eat_word("align") {
                 align = Some(self.unsigned()?);
             } else if self.eat_word("section") {
@@ -771,7 +795,7 @@ impl Parser {
             let Token::MetadataId(number) = self.peek_at(1).clone() else { break };
             self.next();
             self.next();
-            early.push((kind, self.metadata_id(number)));
+            early.push((kind.as_str().into(), self.metadata_id(number)));
         }
         let linkage = self.linkage();
         let visibility = self.visibility();
@@ -811,6 +835,14 @@ impl Parser {
                 break;
             }
             let ty = self.ty()?;
+            // The pin's spelling of a scope declaration's one parameter, which
+            // MIR's function does not have (`print` writes it back).
+            if parameters.is_empty()
+                && matches!(self.module.context.types.get(ty), Type::Metadata)
+                && matches!(&name, Name::Named(one) if one == SCOPE_DECL_NAME)
+            {
+                continue;
+            }
             let attrs = self.attributes(false)?;
             let at = parameters.len() as u32;
             let value = ValueId(local.function.values.len() as u32);
@@ -851,7 +883,7 @@ impl Parser {
             self.next();
             self.next();
             let node = self.metadata_id(number);
-            local.function.metadata.push((kind, node));
+            local.function.metadata.push((kind.as_str().into(), node));
         }
         local.function.metadata.splice(0..0, early);
         local.function.ty = self.module.context.types.intern(Type::Function { returns, parameters, variadic });
@@ -1647,7 +1679,7 @@ impl Parser {
     }
 
     /// `, !kind !N` attachments, after an instruction.
-    fn attachments(&mut self) -> Parsed<Vec<(String, MetadataId)>> {
+    fn attachments(&mut self) -> Parsed<Vec<(MetadataKind, MetadataId)>> {
         let mut out = Vec::new();
         while self.is_punct(',') && matches!(self.peek_at(1), Token::MetadataName(_)) {
             self.next();
@@ -1656,7 +1688,7 @@ impl Parser {
                 self.at -= 1;
                 return self.fail("an attachment names a node, `!N`");
             };
-            out.push((kind, self.metadata_id(number)));
+            out.push((kind.as_str().into(), self.metadata_id(number)));
         }
         Ok(out)
     }
@@ -1721,7 +1753,7 @@ impl Parser {
                 // The forward use took the id; the definition moves into it.
                 local.function.values[used.0 as usize] = defined;
                 local.function.values[value.0 as usize].name = None;
-                for instruction in &mut local.function.instructions {
+                for instruction in local.function.instructions.iter_mut() {
                     if instruction.result == Some(value) {
                         instruction.result = Some(used);
                     }
@@ -1878,17 +1910,7 @@ impl Parser {
                 _ => None,
             }
         };
-        self.expect_punct(',')?;
-        self.expect_punct('{')?;
-        let mut indexes = Vec::new();
-        loop {
-            let index = self.unsigned()?;
-            indexes.push(u32::try_from(index).or_else(|_| self.fail("a use index is out of range"))?);
-            if !self.eat_punct(',') {
-                break;
-            }
-        }
-        self.expect_punct('}')?;
+        let indexes = self.use_list_indexes()?;
         if let Some(held) = held {
             local.use_orders.push((held, indexes, line));
         }
@@ -2657,7 +2679,7 @@ impl Parser {
                         }),
                     };
                     let (returns, _, _) = self.module.signature(function_type);
-                    let info = Box::new(CallInfo {
+                    let info = crate::opcode::Shared::new(CallInfo {
                         function_type,
                         calling_convention,
                         return_attrs,
@@ -2705,7 +2727,7 @@ impl Parser {
         };
         let mut metadata = self.attachments()?;
         if let Some(node) = scope_decl {
-            metadata.insert(0, (SCOPE_DECL_KIND.to_owned(), node));
+            metadata.insert(0, (SCOPE_DECL_KIND.into(), node));
         }
         let id = InstId(local.function.instructions.len() as u32);
         let result = if self.module.context.types.is_void(ty) {

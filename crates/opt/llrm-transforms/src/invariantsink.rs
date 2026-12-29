@@ -14,7 +14,8 @@
 //!
 //! Sinking trades the result's life across the loop for its operands' lives.
 //! Under [`InvariantSink::Guarded`] a chain stays where its operands would
-//! start to cross the loop, unless they are fewer than the results that stop.
+//! start to cross the loop, unless they are fewer than the results that stop;
+//! as many move too where the target takes `ties`.
 //!
 //! ```text
 //!  outer:  %i.next = add %i, 1           outer:  br label %inner
@@ -26,14 +27,11 @@
 //! # Example
 //! From unit test `test_an_increment_only_the_latch_reads_moves_there`.
 
-use std::collections::BTreeSet;
-
-use llrm_analysis::cfg::{self, Around};
 use llrm_analysis::effects::Declarations;
-use llrm_analysis::graph::loops::Loop;
 use llrm_mir::context::Context;
 use llrm_mir::dense::{IdMap, IdSet};
 use llrm_mir::edit::Position;
+use llrm_mir::loopinfo::{Loop, LoopInfo};
 use llrm_mir::memory::{self, Callees};
 use llrm_mir::module::{BlockId, Function, InstId, Operand, ValueDef, ValueId};
 use llrm_mir::opcode::Opcode;
@@ -42,22 +40,23 @@ use llrm_mir::tti::InvariantSink;
 use crate::local::may_have_side_effects;
 
 /// Every loop's unused preheader values sunk; whether any moved. `loops` are
-/// the body's, innermost first: a sink moves an instruction between blocks
+/// the body's, those in the loop pass manager's scope visited, inner ones first
+/// ([`crate::loopfilter`]): a sink moves an instruction between blocks
 /// and leaves the blocks and edges as they are.
 pub fn sunk(
     context: &Context,
     callees: &Callees,
     declarations: &Declarations,
     function: &mut Function,
-    loops: &[Loop],
+    loops: &LoopInfo,
     policy: InvariantSink,
 ) -> bool {
     if policy == InvariantSink::Never {
         return false;
     }
     let mut changed = false;
-    for loop_ in loops {
-        changed |= sunk_from(context, callees, declarations, function, loop_, policy);
+    for loop_ in crate::loopfilter::in_visit_order(loops) {
+        changed |= sunk_from(context, callees, declarations, function, &loop_, policy);
     }
     changed
 }
@@ -70,10 +69,8 @@ fn sunk_from(
     loop_: &Loop,
     policy: InvariantSink,
 ) -> bool {
-    let exits: BTreeSet<i64> = loop_.exits(function).into_iter().map(|(_, to)| to).collect();
-    let (Some(&exit), 1) = (exits.iter().next(), exits.len()) else { return false };
-    let Some(preheader) = loop_.preheader(function) else { return false };
-    let (preheader, exit) = (cfg::block(preheader), cfg::block(exit));
+    let Some(exit) = loop_.get_unique_exit_block(function) else { return false };
+    let Some(preheader) = loop_.get_loop_preheader(function) else { return false };
     let held: Vec<InstId> = function.iter_block(preheader).collect();
     // The candidates, in the order they move: backwards, so a value only
     // candidates read is one too.
@@ -97,16 +94,15 @@ fn sunk_from(
             .iter()
             .any(
                 |one| !moved.contains(&one.user)
-                    && read_at(function, one.user, one.index)
-                        .is_some_and(|at| at == preheader || loop_.body.contains(&cfg::id(at))),
+                    && read_at(function, one.user, one.index).is_some_and(|at| at == preheader || loop_.contains(at)),
             );
         if !used {
             moving.push(inst);
             moved.insert(inst);
         }
     }
-    if policy == InvariantSink::Guarded {
-        moving = spared(function, loop_, exit, moving);
+    if let InvariantSink::Guarded { ties } = policy {
+        moving = spared(function, loop_, exit, moving, ties);
     }
     let mut changed = false;
     for inst in moving {
@@ -149,12 +145,14 @@ fn reached(
 }
 
 /// `moving` without the chains whose move raises the values live across the
-/// loop: a chain is the candidates joined by a def and its use.
+/// loop, or without `ties` leaves it: a chain is the candidates joined by a def
+/// and its use.
 fn spared(
     function: &Function,
     loop_: &Loop,
     exit: BlockId,
     moving: Vec<InstId>,
+    ties: bool,
 ) -> Vec<InstId> {
     let mut places: IdMap<InstId, usize> = IdMap::new();
     for (at, &inst) in moving.iter().enumerate() {
@@ -196,14 +194,10 @@ fn spared(
             Some(block) => after.get_or_insert_with(block, || reached(function, exit, stop)),
             None => after_argument.get_or_insert_with(|| reached(function, exit, stop)),
         };
-        function
-            .users(value)
-            .iter()
-            .any(
-                |one| !places.contains_key(&one.user)
-                    && read_at(function, one.user, one.index)
-                        .is_some_and(|at| loop_.body.contains(&cfg::id(at)) || after.contains(&at)),
-            )
+        function.users(value).iter().any(|one| {
+            !places.contains_key(&one.user)
+                && read_at(function, one.user, one.index).is_some_and(|at| loop_.contains(at) || after.contains(&at))
+        })
     };
     let mut held: IdMap<ValueId, bool> = IdMap::new();
     // Per chain: its results read after the loop, each of which stops
@@ -232,7 +226,7 @@ fn spared(
     let stays: Vec<bool> = (0..moving.len())
         .map(|at| {
             let of = root(&mut chain, at);
-            added[of] > 0 && added[of] >= saved[of]
+            added[of] > saved[of] || (!ties && added[of] > 0 && added[of] == saved[of])
         })
         .collect();
     moving.into_iter().zip(stays).filter(|&(_, stays)| !stays).map(|(inst, _)| inst).collect()

@@ -3,7 +3,7 @@
 use std::cell::{Cell, RefCell};
 
 use llrm_analysis::cfg;
-use llrm_analysis::cfg::Shape;
+use llrm_analysis::cfg::Dominance;
 use llrm_analysis::graph::loops::Loop;
 use llrm_analysis::memoryssa::Accesses;
 use llrm_mir::dense::{IdMap, IdSet};
@@ -54,7 +54,7 @@ pub struct LoopSafety<'a> {
     accesses: &'a Accesses,
     outer: &'a Outer,
     loop_: &'a Loop,
-    shape: &'a Shape,
+    dominance: &'a Dominance,
     memo: &'a SafetyMemo,
     allow_speculation: bool,
 }
@@ -68,10 +68,11 @@ impl<'a> LoopSafety<'a> {
         accesses: &'a Accesses,
         outer: &'a Outer,
         loop_: &'a Loop,
-        shape: &'a Shape,
+        dominance: &'a Dominance,
         memo: &'a SafetyMemo,
     ) -> Self {
-        let safety = Self { context, layout, function, accesses, outer, loop_, shape, memo, allow_speculation: true };
+        let safety =
+            Self { context, layout, function, accesses, outer, loop_, dominance, memo, allow_speculation: true };
         if memo.may_throw.get().is_none() {
             memo.scans.set(memo.scans.get() + 1);
             memo.may_throw.set(Some(loop_.body.iter().any(|&at| safety.block_may_throw(cfg::block(at)))));
@@ -287,7 +288,7 @@ impl<'a> LoopSafety<'a> {
                 return false;
             }
             // BB dominates Pred, so if Pred runs, BB must run.
-            if self.shape.dominance.dominates(self.function, cfg::id(block), cfg::id(pred)) {
+            if self.dominance.dominates(self.function, cfg::id(block), cfg::id(pred)) {
                 continue;
             }
             for succ in self.function.successors(pred) {

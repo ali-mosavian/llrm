@@ -60,9 +60,8 @@
 //! For size (-Os), the saving must exceed one setup. A loop that fails is
 //! left alone. The new branches carry `branch_weights`.
 //!
-//! DEVIATE LP-4 (no pin pass: huge-pointer windows are the DOS exception, LLVM
-//! has no huge pointer; exit: none planned, kept; to migrate off the old
-//! analyses it reads; owner w10-instcombine; review 2026-11-27).
+//! Not an LLVM pass: LLVM has no huge pointer, so these windows (a DOS
+//! exception) have no pin counterpart. Kept; no cost.
 //!
 //! # Example
 //! Before:
@@ -800,7 +799,7 @@ fn _windowed(
         attrs: Vec::new(),
         tail: Default::default(),
     };
-    let origin = _placed(function, Opcode::Call(Box::new(info)), far, vec![base, callee], at);
+    let origin = _placed(function, Opcode::Call(llrm_mir::opcode::Shared::new(info)), far, vec![base, callee], at);
     // The far recurrence starts at the first trip's lowest byte: the origin
     // itself walking up, its trips on walking down.
     if step > 0 {

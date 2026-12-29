@@ -104,6 +104,12 @@ pub fn target_lowering_with(
             .with_soft_compare_classes(),
     );
     tl.init_actions();
+    // DEVIATE M68K-MULFIX (owner m68k, exit 2027-03-13, cost +25 instructions
+    // Os 68020 without it; row M68K-MULFIX): the fixed-point multiply of a
+    // double-word type takes `forceExpandMultiply`'s masked halves at every
+    // level. `expandMUL_LOHI`'s carries are setcc here (only `ADDC`/`ADDE`
+    // are set, as the pin's), longer than the masked halves' `addx`.
+    tl.set_mulfix_masked_halves(llrm_codegen::backend::selectiondag::actions::MulfixMaskedHalves::Always);
     // no FPU at any CPU: every float operation is a compiler-rt call
     tl.set_soft_float_libcall_names();
     tl.set_soft_f80_libcall_names();
@@ -306,7 +312,7 @@ impl llrm_codegen::backend::selectiondag::dag_combiner::CombineHooks for M68kLow
     }
 
     /// DEVIATE M68K-EXT-USES-TRUNC-FREE (owner llrm-target-m68k, exit
-    /// 2026-12-31): `ExtendUsesToFormExtLoad` asks `isTruncateFree`, which
+    /// 2027-03-31): `ExtendUsesToFormExtLoad` asks `isTruncateFree`, which
     /// the pin's m68k leaves false. A data register's low byte or word is
     /// the narrow value, so a load another reader takes narrow is still
     /// widened for a `zext`; with false `mul_words_to_long` is +4 B and
@@ -1191,7 +1197,7 @@ fn lower_and_to_narrow_sign_test(
     Some(dag.get_node(m68kisd::SETCC, EVT::I8, &[code, flags]))
 }
 
-/// DEVIATE M68K-BTST-MEM (owner m68k, exit 2026-12-31): the pin's `MxBITPatM`
+/// DEVIATE M68K-BTST-MEM (owner m68k, exit 2027-03-31): the pin's `MxBITPatM`
 /// patterns select `btst` on a byte in memory, but `LowerAndToBTST` makes a
 /// `BTST` only of an `i32` and `getBitTestCondition` extends a byte first, so
 /// no pattern sees a loaded byte. `(load i8 p) & (1 << k)` against zero is
@@ -1252,7 +1258,7 @@ fn lower_and_to_btst(
     if mask == 1 && dag.opcode(op0) == ISD::Srl {
         return Some(bit_test(dag, dag.operand(op0, 0), dag.operand(op0, 1), cc));
     }
-    // DEVIATE M68K-BTST (owner m68k, exit 2026-12-31): the pin
+    // DEVIATE M68K-BTST (owner m68k, exit 2027-03-31): the pin
     // takes a constant mask to BTST only when the immediate does not fit a
     // `TEST` (`!isUInt<32>`, M68kISelLowering.cpp#L1731), never at i32. A
     // single bit below the sign bit is `btst #k,Dn` (4 B, no copy, flags Z

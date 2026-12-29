@@ -3,8 +3,10 @@
 //! counters, so `for (long i = 0; i < 12; ++i)` keeps four bytes on an 8-bit
 //! target, a four-byte compare for each test of `i`.
 //!
-//! DEVIATE IV-NARROW (owner z80-b, review 2026-12-20): no pin pass narrows a
-//! counter; `WidenIV`
+//! DEVIATE IV-NARROW (owner z80, exit 2027-03-28 or a pin pass that narrows;
+//! measured 2026-12-28 on the z80, 157 programs: without it +4460 B and +8.3 M
+//! T at O2, +4545 B and +17.2 M T at Os, no program smaller): no pin pass
+//! narrows a counter; `WidenIV`
 //! ([SimplifyIndVar.cpp](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/Utils/SimplifyIndVar.cpp#L1855))
 //! only widens, and `opt -passes=default<O2>` on this IR at `n8:16` keeps the
 //! `i32` phi. `TruncInstCombine` and instcombine's trunc demotion start from a
@@ -91,8 +93,7 @@ pub fn narrowed_in(
         return false;
     }
     let (se, env) = session.split(layout, &outer.globals, &outer.metadata);
-    let mut headers: Vec<BlockId> = env.loops.get_loops_in_preorder().iter().map(|one| one.get_header()).collect();
-    crate::loopfilter::retain(&mut headers);
+    let headers = crate::loopfilter::headers_in_preorder(&env.loops);
     let mut plans = Vec::new();
     {
         let cx = env.cx(&*context, &*function);

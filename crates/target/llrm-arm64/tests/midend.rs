@@ -480,6 +480,31 @@ fn global_ctors_become_init_function_pointers_in_priority_order() {
     assert_eq!(flags, 9, "S_MOD_INIT_FUNC_POINTERS");
 }
 
+/// Destructors were refused; ELF has a section for each priority, which the
+/// linker orders, and Mach-O one for the whole list.
+#[test]
+fn global_dtors_become_term_function_pointers() {
+    let source = include_str!("data/global_ctors.ll").replace("global_ctors", "global_dtors");
+    let linux = source
+        .replace("e-m:o-", "e-m:e-")
+        .replace("-p272:64:64-", "-p272:64:64-i8:8:32-i16:16:32-")
+        .replace("arm64-apple-macosx27.2.0", "aarch64-unknown-linux-gnu");
+    let sections = |source: &str, platform| {
+        let object = driver::object(source, platform, "dtors.o", true).expect("the module lowers");
+        let lists = object.sections.into_iter().filter(|one| one.role == llrm_object::Role::FiniFunctions);
+        lists.map(|one| (one.name, one.image.len())).collect::<Vec<_>>()
+    };
+    assert_eq!(
+        sections(&linux, Platform::Linux),
+        [(".fini_array.100".to_owned(), 8), (".fini_array.200".to_owned(), 8)]
+    );
+    assert_eq!(sections(&source, Platform::Darwin), [(String::new(), 16)]);
+    let file = driver::object_file(&source, Platform::Darwin, "dtors.o", true).unwrap();
+    let at = file.windows(16).position(|w| w.starts_with(b"__mod_term_func\0")).expect("the section name");
+    let flags = u32::from_le_bytes(file[at + 64..at + 68].try_into().unwrap());
+    assert_eq!(flags, 10, "S_MOD_TERM_FUNC_POINTERS");
+}
+
 /// A `{ T, i1 }` carried round a back edge in a phi (a cmpxchg retry loop has
 /// one) was refused with "a phi with no register": an aggregate phi is copied
 /// member by member.

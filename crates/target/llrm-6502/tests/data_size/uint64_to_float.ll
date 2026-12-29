@@ -1,18 +1,18 @@
 target triple = "msp430"
 
-@classes = internal global i32 0, align 2
+@classes = internal global i32 0, align 1
 
 ; Function Attrs: nounwind optsize
 define dso_local i16 @main() #0 {
-  %1 = alloca i16, align 2
-  store i16 0, ptr %1, align 2
+  %1 = alloca i16, align 1
+  store i16 0, ptr %1, align 1
   call void @classify(i64 noundef 0) #3
   call void @classify(i64 noundef 12345) #3
   call void @classify(i64 noundef 9007199254740993) #3
   call void @classify(i64 noundef -9223372036854775808) #3
   call void @classify(i64 noundef -6101065172474983726) #3
   call void @classify(i64 noundef -1) #3
-  %2 = load i32, ptr @classes, align 2, !tbaa !7
+  %2 = load i32, ptr @classes, align 1, !tbaa !7
   call void @report(i32 noundef %2) #3
   %3 = call double @to_double(i64 noundef -6101065172474983726) #3
   %4 = fdiv double %3, f0x4200000000000000
@@ -32,49 +32,49 @@ define dso_local i16 @main() #0 {
 
 ; Function Attrs: nounwind optsize
 define internal void @classify(i64 noundef %0) #0 {
-  %2 = alloca i64, align 2
-  %3 = alloca double, align 2
-  %4 = alloca float, align 2
-  store i64 %0, ptr %2, align 2, !tbaa !9
+  %2 = alloca i64, align 1
+  %3 = alloca double, align 1
+  %4 = alloca float, align 1
+  store i64 %0, ptr %2, align 1, !tbaa !9
   call void @llvm.lifetime.start.p0(ptr %3) #4
-  %5 = load i64, ptr %2, align 2, !tbaa !9
+  %5 = load i64, ptr %2, align 1, !tbaa !9
   %6 = call double @to_double(i64 noundef %5) #3
-  store double %6, ptr %3, align 2, !tbaa !11
+  store double %6, ptr %3, align 1, !tbaa !11
   call void @llvm.lifetime.start.p0(ptr %4) #4
-  %7 = load i64, ptr %2, align 2, !tbaa !9
+  %7 = load i64, ptr %2, align 1, !tbaa !9
   %8 = call float @to_float(i64 noundef %7) #3
-  store float %8, ptr %4, align 2, !tbaa !13
-  %9 = load i32, ptr @classes, align 2, !tbaa !7
+  store float %8, ptr %4, align 1, !tbaa !13
+  %9 = load i32, ptr @classes, align 1, !tbaa !7
   %10 = mul nsw i32 %9, 3
-  %11 = load double, ptr %3, align 2, !tbaa !11
+  %11 = load double, ptr %3, align 1, !tbaa !11
   %12 = fcmp oge double %11, f0x43E0000000000000
   %13 = zext i1 %12 to i16
   %14 = sext i16 %13 to i32
   %15 = add nsw i32 %10, %14
-  %16 = load double, ptr %3, align 2, !tbaa !11
+  %16 = load double, ptr %3, align 1, !tbaa !11
   %17 = fcmp oge double %16, 1.844600e+19
   %18 = zext i1 %17 to i16
   %19 = sext i16 %18 to i32
   %20 = add nsw i32 %15, %19
-  %21 = load float, ptr %4, align 2, !tbaa !13
+  %21 = load float, ptr %4, align 1, !tbaa !13
   %22 = fcmp oge float %21, f0x5F000000
   %23 = zext i1 %22 to i16
   %24 = sext i16 %23 to i32
   %25 = add nsw i32 %20, %24
-  store i32 %25, ptr @classes, align 2, !tbaa !7
-  %26 = load i32, ptr @classes, align 2, !tbaa !7
+  store i32 %25, ptr @classes, align 1, !tbaa !7
+  %26 = load i32, ptr @classes, align 1, !tbaa !7
   %27 = mul nsw i32 %26, 3
-  %28 = load double, ptr %3, align 2, !tbaa !11
+  %28 = load double, ptr %3, align 1, !tbaa !11
   %29 = fcmp oge double %28, f0x4340000000000000
   %30 = zext i1 %29 to i16
   %31 = sext i16 %30 to i32
   %32 = add nsw i32 %27, %31
-  %33 = load double, ptr %3, align 2, !tbaa !11
+  %33 = load double, ptr %3, align 1, !tbaa !11
   %34 = fcmp oeq double %33, 1.234500e+04
   %35 = zext i1 %34 to i16
   %36 = sext i16 %35 to i32
   %37 = add nsw i32 %32, %36
-  store i32 %37, ptr @classes, align 2, !tbaa !7
+  store i32 %37, ptr @classes, align 1, !tbaa !7
   call void @llvm.lifetime.end.p0(ptr %4) #4
   call void @llvm.lifetime.end.p0(ptr %3) #4
   ret void
@@ -85,18 +85,18 @@ declare dso_local void @report(i32 noundef) #1
 
 ; Function Attrs: nounwind optsize
 define internal double @to_double(i64 noundef %0) #0 {
-  %2 = alloca i64, align 2
-  store i64 %0, ptr %2, align 2, !tbaa !9
-  %3 = load i64, ptr %2, align 2, !tbaa !9
+  %2 = alloca i64, align 1
+  store i64 %0, ptr %2, align 1, !tbaa !9
+  %3 = load i64, ptr %2, align 1, !tbaa !9
   %4 = uitofp i64 %3 to double
   ret double %4
 }
 
 ; Function Attrs: nounwind optsize
 define internal float @to_float(i64 noundef %0) #0 {
-  %2 = alloca i64, align 2
-  store i64 %0, ptr %2, align 2, !tbaa !9
-  %3 = load i64, ptr %2, align 2, !tbaa !9
+  %2 = alloca i64, align 1
+  store i64 %0, ptr %2, align 1, !tbaa !9
+  %3 = load i64, ptr %2, align 1, !tbaa !9
   %4 = uitofp i64 %3 to float
   ret float %4
 }

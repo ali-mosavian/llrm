@@ -520,7 +520,6 @@ impl llrm_mir::passes::FunctionPass for AsksWhatIndVarsDoes {
         analyses: &mut Analyses,
     ) -> llrm_mir::passes::PreservedAnalyses {
         analyses.get::<llrm_analysis::manager::Registers>(unit.context, unit.layout, unit.function);
-        analyses.get::<cfg::Shape>(unit.context, unit.layout, unit.function);
         llrm_mir::passes::PreservedAnalyses::all()
     }
 }
@@ -1165,10 +1164,10 @@ fn sunk_nested(sinks: bool) -> (String, String) {
 
 /// Compile time: every run built the body's whole loop list again
 /// (`cfg::natural`, 308 M Ir over 534 runs on memexp -O2, one run for each of
-/// a function's 403 loops) though it keeps the tree and loops. Two runs over
-/// a function derive its shape once.
+/// a function's 403 loops) to sink from the one loop it ran for. The manager's
+/// `LoopInfo` says what the sinks ask: no run derives a shape.
 #[test]
-fn test_two_runs_over_a_function_derive_its_shape_once() {
+fn test_a_run_derives_no_shape() {
     let mut module = parsed(
         "define i16 @f(i16 %n) {
 b0:
@@ -1190,7 +1189,7 @@ out:
     manager.add(IndVars { lftr: true, size: false });
     manager.add(IndVars { lftr: true, size: false });
     manager.run_module(&mut module, std::rc::Rc::new(llrm_mir::target::Neutral)).unwrap();
-    assert_eq!(llrm_analysis::cfg::shapes_derived() - before, 1, "the shape was derived again");
+    assert_eq!(llrm_analysis::cfg::shapes_derived() - before, 0, "a shape was derived");
 }
 
 /// A run built a tree, loops and assumption cache of its own though the
@@ -1202,4 +1201,40 @@ fn test_a_run_reads_the_managers_tree_and_loops_not_its_own() {
     let before = llrm_analysis::scev::analysis::sessions_made();
     managed(&mut module, IndVars { lftr: true, size: false });
     assert_eq!(llrm_analysis::scev::analysis::sessions_made() - before, 0, "{}", printed(&module));
+}
+
+/// A value a sink hands from one loop to the next has the readers it had, so
+/// it is not asked for being dead: each was, down its whole chain of readers,
+/// at every loop (50,026 walks for 128 loops, 787 of the 978 Minstr IndVars
+/// took).
+#[test]
+fn test_the_dead_sweep_leaves_what_a_sink_only_moved() {
+    let followed = |chain: usize| {
+        let mut text = String::from("define i32 @f(i32 %n) {\nb0:\n  %s0 = xor i32 %n, 1\n");
+        for at in 1..=chain {
+            text += &format!("  %s{at} = xor i32 %s{}, {}\n", at - 1, at + 1);
+        }
+        text += &format!(
+            "  br label %b1
+
+b1:
+  %i = phi i32 [ 0, %b0 ], [ %j, %b1 ]
+  %j = add i32 %i, 1
+  %v = load volatile i32, ptr null
+  %c = icmp slt i32 %v, %n
+  br i1 %c, label %b1, label %b2
+
+b2:
+  ret i32 %s{chain}
+}}
+"
+        );
+        let mut module = parsed(&text);
+        crate::dead::FOLLOWED.with(|one| one.set(0));
+        let machine = crate::testing::Tuned { sinks_invariants: true, ..Default::default() };
+        let after = crate::testing::managed_on(&mut module, IndVars { lftr: false, size: false }, machine);
+        assert!(after.find("b2:") < after.find(" xor "), "premise: the chain is sunk: {after}");
+        crate::dead::FOLLOWED.with(std::cell::Cell::get)
+    };
+    assert_eq!(followed(16), followed(4));
 }

@@ -139,6 +139,13 @@ pub struct VectorTy {
     pub count: u32,
 }
 
+/// See [`Tti::instruction_bytes`]: only their ratio is read.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct InstructionBytes {
+    pub scalar: i64,
+    pub vector: i64,
+}
+
 /// The element instruction `getVectorInstrCost` prices.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum LaneOp {
@@ -748,8 +755,10 @@ pub enum InvariantSink {
     /// Every value the loop never reads, as the pin.
     Always,
     /// Those chains that keep no operand live across the loop, or leave
-    /// fewer values live.
-    Guarded,
+    /// fewer values live; with `ties`, as many too.
+    Guarded {
+        ties: bool,
+    },
     Never,
 }
 
@@ -1145,6 +1154,13 @@ pub trait Tti {
         false
     }
 
+    /// The bytes of a common scalar and of a common vector instruction.
+    /// `CostKind::CodeSize` counts instructions, which says nothing of bytes
+    /// where the two differ.
+    fn instruction_bytes(&self) -> InstructionBytes {
+        InstructionBytes { scalar: 1, vector: 1 }
+    }
+
     /// Whether `ISD::FMA` is legal, so `getIntrinsicInstrCost` of `fmuladd`
     /// is one fused operation; else it is the `fmul` plus the `fadd`
     /// (BasicTTIImpl.h L2835). The x86 baseline has no FMA.
@@ -1277,15 +1293,6 @@ pub trait Tti {
         multiplier: Option<u128>,
     ) -> bool {
         let _ = multiplier;
-        false
-    }
-
-    /// DEVIATE LSR-OUTER-SIZE: whether `reduces_outer_multiply` also holds at
-    /// -Os. A multiply that is a runtime call costs its setup and the routine's
-    /// bytes at each use; the counter stepped by the multiplier costs one add
-    /// and a cell pair. false: the pin's, which leaves a loop with a subloop
-    /// alone.
-    fn reduces_outer_multiply_at_size(&self) -> bool {
         false
     }
 
@@ -1538,14 +1545,6 @@ pub trait Tti {
     /// 0: the pin's threshold alone.
     fn speed_inline_milliclocks_per_byte(&self) -> i64 {
         0
-    }
-
-    /// Whether a speed caller's inline that gives a loop of the callee a
-    /// constant trip count is exempt from the byte rate: the copy unrolls
-    /// and folds, which the call's latency does not show. No pin
-    /// counterpart (the pin's InlineCost only adds `LoopPenalty` per loop).
-    fn inline_hints_known_loop_bound(&self) -> bool {
-        false
     }
 
     /// DEVIATE OB1 (`unrollbound.rs`): the most trips the unroller takes from
@@ -2288,7 +2287,7 @@ pub trait Tti {
         None
     }
 
-    /// DEVIATE Z80-UNROLL-SPEED-TRIAL (owner z80, exit 2027-01-14): whether the
+    /// DEVIATE Z80-UNROLL-SPEED-TRIAL (owner z80, exit 2027-03-25): whether the
     /// driver compiles the module again under unroll variants at -O2 and
     /// -O3 (`llrm_transforms::trial::SpeedUnroll`), so the pass notes which of
     /// its decisions a variant would change.
@@ -2604,11 +2603,6 @@ pub trait Tti {
         false
     }
 
-    /// `Tuning::divide_by_bytes`.
-    fn divide_by_bytes(&self) -> bool {
-        false
-    }
-
     /// `Tuning::stores_merge_in_backend`.
     fn stores_merge_in_backend(&self) -> bool {
         false
@@ -2616,6 +2610,16 @@ pub trait Tti {
 
     /// `Tuning::lftr_any_stride` (DEVIATE LFTR1).
     fn lftr_any_stride(&self) -> bool {
+        false
+    }
+
+    /// DEVIATE LFTR-SPARE (owner 6502, exit 2027-03-13): an exit test already
+    /// `==` or `!=` moves off a counter nothing else reads to another counter
+    /// of the loop, and the first dies. The pin leaves such a test.
+    fn lftr_spares_a_counter(
+        &self,
+        _for_size: bool,
+    ) -> bool {
         false
     }
 
@@ -2641,7 +2645,8 @@ pub trait Tti {
     /// llvm-mos's `TargetTransformInfo::allowIllegalIntegerIV` (not in the
     /// pin): a loop counter of a width the datalayout does not hold is
     /// still a counter `IndVarSimplify` may rewrite the exit test on
-    /// (`findLoopCounter`'s `isLegalInteger` check is skipped).
+    /// (`findLoopCounter`'s `isLegalInteger` check is skipped). The users of
+    /// its extensions are simplified first, while the test bounds it.
     /// [llvm-mos](https://github.com/llvm-mos/llvm-mos/blob/a40207a371b6/llvm/lib/Target/MOS/MOSTargetTransformInfo.h#L47)
     fn allow_illegal_integer_iv(&self) -> bool {
         false
@@ -2843,15 +2848,22 @@ pub trait Tti {
         None
     }
 
-    /// DEVIATE LG1, LG2 (owner anyisa, exit 2026-12-31):
+    /// DEVIATE LG1, LG2 (owner anyisa, exit 2027-03-31):
     /// `GenerateICmpZeroScales` scales a compare against zero by a factor
     /// whose product may wrap, where it is still a zero test
     /// (`lsr_generate`). False: `getExactSDiv`'s no-overflow check alone,
     /// as the pin has it. Shared, decided by oversight: arm64, 6502, z80
     /// and the x86 family (pending w9's A/B: its override to the pin hangs
-    /// on it) inherit true; wasm and m68k (odd half only) opt out. Exit:
+    /// on it) inherit true; wasm, m68k (odd half only) and z80 (even half
+    /// only) opt out. Exit:
     /// this default flips to the pin's (false) unless an inheriting target
-    /// carries its own row.
+    /// carries its own row. Measured 2026-12-24, each half off against on
+    /// (`tests/run/c` and `bench`). LG1: 6502 -Os +42 B, -O2 +38 B; arm64 +8,
+    /// +4 B; x86_64 +3, -16 B; m16 clocks +0.02% (recsum C +2.4%), -51 to
+    /// -197 B at -O1 to -O3. LG2: arm64 -O1 to -O3 +36 to +68 B; m68k +24 to
+    /// +40 B a level; m16 clocks +0.01 to +0.03% (stft_fixed BASIC up to
+    /// +3.8%); x86_32 -16 to -32 B and x86_64 -16 to +16 B, one to three
+    /// objects each.
     fn lsr_scales_zero_compare_past_overflow(&self) -> bool {
         true
     }
@@ -3777,7 +3789,7 @@ pub trait Tti {
     /// fits a native width becomes a counter of that width (`narrowiv`). LLVM
     /// only widens counters; `for (long i = 0; i < 12; ++i)` keeps four bytes a
     /// compare on an 8-bit target. Off by default; a target opts in where it
-    /// measured a win. DEVIATE IV-NARROW (owner z80-b, review 2026-12-20).
+    /// measured a win (IV-NARROW, `llrm_transforms::narrowiv`).
     fn narrows_counters(&self) -> bool {
         false
     }
@@ -3855,7 +3867,7 @@ pub trait Tti {
     /// How `IndVarSimplify` runs `sinkUnusedInvariants`. The pin runs it
     /// whole on every target and for either goal; z80 opts out (DEVIATE
     /// SINKINV-Z80), x86-m16 guards it where bytes rank first (DEVIATE
-    /// SINKINV-M16).
+    /// SINKINV-M16), and the 6502 too (DEVIATE SINKINV-6502).
     /// [pin](https://github.com/llvm/llvm-project/blob/d1106deb71cc/llvm/lib/Transforms/Scalar/IndVarSimplify.cpp)
     fn invariant_sink(
         &self,
@@ -3883,14 +3895,13 @@ pub trait Tti {
 
     /// Whether InstCombine folds `icmp (phi C1, C2), C` into a phi of the
     /// folded compares (`foldICmpWithConstant`). The pin does so on every
-    /// target. DEVIATE ICMPPHI-1 (2026-11-12, owner wasm, exit 2026-12-31):
+    /// target. DEVIATE ICMPPHI-1 (2026-11-12, owner wasm, exit 2027-03-31):
     /// on for wasm only. Elsewhere the exit test of a counted loop becomes
-    /// a live i1 value the lowering handles badly. Measured 2026-12-01
-    /// (tests/run/c, pin default vs this, e61f10c315): -Os net +38 B 6502,
-    /// +37 z80, +21 x86_16, +13 x86_64, +12 arm64, +12 m68k, +2 x86_32; -O2
-    /// +49 z80, +36 x86_16, +8 arm64, 0 elsewhere. Worse on every target:
-    /// `long_shift_by_a_call_result`, `call_cleanup_keeps_pair`; also
-    /// `float_in_place_update` (z80 +105 B). Exit: re-measure at every pin
+    /// a live i1 value the lowering handles badly. Measured 2026-12-24
+    /// (`tests/run/c` and `bench`, the pin's form against this): -Os +48 B z80,
+    /// +45 6502, +32 x86_16, +28 arm64, +16 x86_32, +14 m68k-68000, +18
+    /// m68k-68020, +9 x86_64; -O2 +22 z80, +14 6502, 0 elsewhere. Larger on all
+    /// of them: `long_shift_by_a_call_result`. Exit: re-measure at every pin
     /// move; the flag is true everywhere when no target's -Os net is above
     /// 0.
     ///    [pin](https://github.com/llvm/llvm-project/blob/d1106deb71cc/llvm/lib/Transforms/InstCombine/InstCombineCompares.cpp#L1369)
@@ -3903,13 +3914,10 @@ pub trait Tti {
     /// on every target (`foldICmpDivConstant`). DEVIATE ICMPDIV-1 (owner 6502,
     /// exit 2027-03-13, measured 2026-12-24 in deviation-card-6502-2026-12-24):
     /// where a divide is a library call, the fold keeps the dividend live
-    /// across it beside the quotient the loop carries. Measured 2026-12-01
-    /// against the pin's value by a switch (81 programs, 6502 product link,
-    /// llc 0d2de4a353): only idioms differs; the pin is 7 B smaller at
-    /// -O1/-Os (bytes decide, so the pin wins there) and slower by
-    /// 24, 2,533 and 102,733 clk at -O1, -O2, -Os: at -O2 the deviation wins
-    /// on clocks + 3 B by about 2,500. Exit: the fold is level-gated to the
-    /// pin's at -O1/-Os, or the pin ties idioms at -O1.
+    /// across it beside the quotient the loop carries. Measured 2026-12-26
+    /// against the pin's value, 6502, 169 programs and 81 kernels: k_itoa is
+    /// 13 to 17 B larger with the pin's, idioms 4 to 7 B smaller, no other
+    /// changes. Exit: the pin's value no larger on k_itoa.
     /// [pin](https://github.com/llvm/llvm-project/blob/d1106deb71cc/llvm/lib/Transforms/InstCombine/InstCombineCompares.cpp#L2857)
     fn keeps_icmp_of_shared_division(&self) -> bool {
         false
@@ -3918,12 +3926,12 @@ pub trait Tti {
     /// Whether InstCombine leaves `icmp eq/ne (select c, a, b), (select c, b,
     /// a)` alone. The pin compares the arms, `icmp eq/ne a, b`
     /// (`matchSymmetricPair`), on every target. DEVIATE SYMPAIR-1 (owner
-    /// llrm-target-wasm, exit 2026-12-31): at m16 a 64-bit arm compare is a
-    /// longer sequence than the two selects it replaces. Measured 2026-12-02
-    /// (the pin's form vs this, x86_16-dos, tests/run/c and bench, Os-O3): +4
-    /// B in each of the 7 `bench/sfm16_float_*` objects at Os and O2, 0 B in
-    /// 876 other cells; O2 clocks not measured. Exit: re-measure at every pin
-    /// move; the pin's form when no sfm16_float object is larger.
+    /// llrm-target-wasm, exit 2027-03-31): at m16 a 64-bit arm compare is a
+    /// longer sequence than the two selects it replaces. Measured 2026-12-24
+    /// (the pin's form against this, m16, 152 bench cells a level): +4 B in
+    /// each of 8 cells at -O1 to -O3, clocks the same; -Os the same over 244
+    /// programs. Exit: re-measure at every pin move; the pin's form when no
+    /// cell is larger.
     /// [pin](https://github.com/llvm/llvm-project/blob/d1106deb71cc/llvm/lib/Transforms/InstCombine/InstCombineCompares.cpp)
     fn keeps_icmp_of_swapped_selects(&self) -> bool {
         false
@@ -3974,14 +3982,13 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE LU15 (owner z80, exit 2027-01-14: a baseline that prices the
+    /// DEVIATE LU15 (owner z80, exit 2027-03-25: a baseline that prices the
     /// loop as written): with `should_drop_lsr_solution_if_less_profitable`,
     /// a loop that has an address use keeps LSR's solution. The baseline
     /// rates every address as one pointer register, so a solution that adds
     /// the pointer beside a count always looks worse, and dropping it keeps
     /// `base + i` (strlen: +17 B, a frame). The pin has no drop here.
-    /// Renewed 2026-12-15 on strlen +17 B and a frame without the drop (figure
-    /// undated in the marker); re-measure by 2027-01-07, owner z80.
+    /// Renewed 2026-12-25 on row Z80-LSR-1 (above-main-rows.md).
     fn lsr_dropped_solution_spares_addresses(&self) -> bool {
         false
     }
@@ -4015,10 +4022,13 @@ pub trait Tti {
 
     /// Whether a one-register formula of the first use makes its register a
     /// loser for the later uses (`VisitedRegs`, `SolveRecurse` L5600): the
-    /// pin's rule. DEVIATE LS1-LSR turns it off where the target has too few
-    /// registers for the narrower search to hide a counter that serves two
-    /// uses.
-    fn lsr_visited_registers_lose(&self) -> bool {
+    /// pin's rule. DEVIATE LS1-LSR turns it off for `size` where the target has
+    /// too few registers for the narrower search to hide a counter that serves
+    /// two uses.
+    fn lsr_visited_registers_lose(
+        &self,
+        _size: bool,
+    ) -> bool {
         true
     }
 

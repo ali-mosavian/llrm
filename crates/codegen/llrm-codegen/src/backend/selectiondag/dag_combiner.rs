@@ -17,18 +17,19 @@
 //! `visitMUL`'s first half is translated here; the other visitors are added
 //! in the order the corpus counts them.
 //!
-//! DEVIATE SD201: no `HandleSDNode` for the root, no `DAGUpdateListener`: the
-//! arena keeps replaced nodes, `run` reads [`Rauw`] events and the node count
-//! to find what changed. Exit: none. Owner sdag-b. Review 2026-11-13.
+//! SD201 (structural, no cost): the pin keeps the root alive with a
+//! `HandleSDNode` and tracks deletions with a `DAGUpdateListener`. Our arena
+//! DAG deletes no node, so `run` reads [`Rauw`] events and the node count to
+//! find what changed; the fixed point is the same.
 //!
-//! DEVIATE SD202: no `computeKnownBits`/`MaskedValueIsZero` (SD12): a fold that
-//! asks for known bits sees only constants. Exit: a known-bits port. Owner
-//! sdag-b. Review 2026-11-13.
+//! DEVIATE SD202 (owner translate, exit 2027-01-31): `computeKnownBits`
+//! ([`super::known_bits`]) knows a subset of the pin's opcode list; a fold
+//! that asks about another node sees it as unknown.
 //!
-//! DEVIATE SD205: `visitSIGN_EXTEND`/`ZERO_EXTEND`/`ANY_EXTEND` fold a
-//! simple, non-extending load, before and after operations are legal (legal
-//! extending load only, as the pin), with the table given by `with_tli` (no
-//! table: only a load nothing else reads). Owner sdag-b. Review 2026-11-24.
+//! `visitSIGN_EXTEND`, `ZERO_EXTEND` and `ANY_EXTEND` fold a simple load
+//! before and after operations are legal, to a legal extending load only, as
+//! the pin does. A combiner built without a target table (tests only) folds
+//! just a load nothing else reads.
 //!
 //! # See also
 //! LLVM's `DAGCombiner::Run`
@@ -67,6 +68,16 @@ pub enum MulPlan {
     Neg(Box<MulPlan>),
 }
 
+/// Which `N0` of `(setcc N0, 0|1, eq|ne)`, known to be 0 or 1, is the answer
+/// itself ([`CombineHooks::simplify_boolean_compare`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BooleanCompare {
+    /// Only another compare.
+    OfACompare,
+    /// Any value known to be 0 or 1.
+    OfAnyBoolean,
+}
+
 /// The machine opcodes of a target's multiply of two half-width operands into
 /// a full-width product (`mulu.w` / `muls.w`).
 #[derive(Clone, Copy)]
@@ -78,6 +89,17 @@ pub struct HalfMul {
     /// when [`CombineHooks::half_multiply_by_constant`] prices it under the
     /// chain and the full multiply.
     pub constant: bool,
+}
+
+/// The default of [`CombineHooks::is_desirable_to_commute_with_shift`]: nothing
+/// else reads what the constant shift `shift` shifts.
+pub fn shifts_an_operand_of_its_own(
+    dag: &SelectionDAG,
+    shift: SDValue,
+) -> bool {
+    let operand = dag.operand(shift, 0);
+    dag.has_one_use(operand.node)
+        && !(dag.opcode(operand) == ISD::SignExtend && !dag.has_one_use(dag.operand(operand, 0).node))
 }
 
 /// `TLI.hasTargetDAGCombine` and `TLI.PerformDAGCombine`.
@@ -182,14 +204,11 @@ pub trait CombineHooks {
     }
 
     /// `foldSextSetcc`'s closing arm for a scalar: `sext (setcc)` is `select
-    /// (setcc), -1, 0`. The pin does it for every target that keeps selects
-    /// of constants. DEVIATE SXS1 (owner translate, exit 2026-12-31: translated
-    /// or measured and dropped): off by default; m68k and wasm32 grow by a
-    /// few bytes on it (the select's lowering there is not the pin's), z80
-    /// and 6502 shrink. Exit: each target's owner answers true once its
-    /// select lowering matches.
+    /// (setcc), -1, 0`, as the pin has it for every target that keeps selects
+    /// of constants. Only wasm32 and z80 answer false (DEVIATE SXS1, in their
+    /// hooks).
     fn sext_setcc_as_select(&self) -> bool {
-        false
+        true
     }
 
     /// `foldSelectCCToShiftAnd` (the "gzip trick"): `x < 0 ? A : 0` is `and
@@ -295,9 +314,10 @@ pub trait CombineHooks {
 
     /// `TargetLowering::isLegalAddressingMode` of a base register and `offset`
     /// for an access of `bytes`: what
-    /// `reassociationCanBreakAddressingModePattern` asks. DEVIATE SD210:
-    /// the default is x86's, a signed 32-bit displacement; a target with
-    /// another reach states it. Exit 2026-12-10.
+    /// `reassociationCanBreakAddressingModePattern` asks. DEVIATE SD210 (owner
+    /// x86, exit 2027-01-31): the default is x86's, a signed 32-bit
+    /// displacement (`X86::isOffsetSuitableForCodeModel`, small model), not
+    /// the base class's 16 bits; a target with another reach states it.
     fn is_legal_address_offset(
         &self,
         offset: i128,
@@ -502,11 +522,7 @@ pub trait CombineHooks {
         shift: SDValue,
         _level: CombineLevel,
     ) -> bool {
-        let operand = dag.operand(shift, 0);
-        if !dag.has_one_use(operand.node) {
-            return false;
-        }
-        !(dag.opcode(operand) == ISD::SignExtend && !dag.has_one_use(dag.operand(operand, 0).node))
+        shifts_an_operand_of_its_own(dag, shift)
     }
 
     /// `shouldFoldConstantShiftPairToMask`: whether `visitSHL` and `visitSRL`
@@ -582,7 +598,7 @@ pub trait CombineHooks {
         None
     }
 
-    /// DEVIATE LS1-SPLIT-DWORD (owner x86-m16, exit 2026-12-31): a plain `i32`
+    /// DEVIATE LS1-SPLIT-DWORD (owner x86-m16, exit 2027-03-31): a plain `i32`
     /// load every use of which is a word half (`trunc i16`, or `trunc i16
     /// (srl 16)`) is two `i16` loads. The pin's `ReduceLoadWidth`
     /// ([pin](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/SelectionDAG/DAGCombiner.cpp#L17095))
@@ -847,12 +863,8 @@ pub trait CombineHooks {
     /// 1
     /// ([TargetLowering.cpp#L5185](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/SelectionDAG/TargetLowering.cpp#L5185)):
     /// the boolean itself or, of a compare, its inverse, at any type.
-    /// DEVIATE M16B-BOOL-SETCC (owner m16, exit 2026-12-31): only of a compare
-    /// (`N0` a `setcc`): the pin's other `N0` (an `and` with 1) reaches a
-    /// conjunction as a `truncate`, which the `ccmp` chain does not take as
-    /// a leaf (`a_pointer_compare_is_a_ccmp_leaf`).
-    fn simplify_boolean_compare(&self) -> bool {
-        true
+    fn simplify_boolean_compare(&self) -> BooleanCompare {
+        BooleanCompare::OfAnyBoolean
     }
 
     fn has_target_combine(
@@ -1528,21 +1540,20 @@ impl<'a, H: CombineHooks> DagCombiner<'a, H> {
         //
         // [pin]:
         // https://github.com/llvm/llvm-project/blob/d1106deb71cc/llvm/lib/CodeGen/SelectionDAG/TargetLowering.cpp#L5270
-        // `(setcc (setcc a, b, cc), 0|1, eq|ne)` is the inner compare or its
-        // inverse ([L5185][pin]). DEVIATE: only for an inner `setcc` (known 0/1
-        // by construction), without `isTypeLegal(VT)`: the combiner visits a
-        // branch before the condition it reads is settled.
-        //
-        // [pin]:
-        // https://github.com/llvm/llvm-project/blob/d1106deb71cc/llvm/lib/CodeGen/SelectionDAG/TargetLowering.cpp#L5185
         // `SimplifySetCC`'s "SETCC (X), [0|1], [EQ|NE] -> X if X is known 0/1"
         // ([L5185][pin]), whatever the boolean's type: after the types are
         // legalized a compare of a compare is `i32` over `i32`, and the inner
         // one or its inverse is the answer.
-        if self.hooks.simplify_boolean_compare()
+        //
+        // [pin]:
+        // https://github.com/llvm/llvm-project/blob/d1106deb71cc/llvm/lib/CodeGen/SelectionDAG/TargetLowering.cpp#L5185
+        let takes = match self.hooks.simplify_boolean_compare() {
+            BooleanCompare::OfACompare => self.dag.opcode(n0) == ISD::SetCC,
+            BooleanCompare::OfAnyBoolean => self.dag.opcode(n0) == ISD::SetCC || vt != EVT::I1,
+        };
+        if takes
             && matches!(cond, CondCode::SetEq | CondCode::SetNe)
             && matches!(c1, 0 | 1)
-            && self.dag.opcode(n0) == ISD::SetCC
             && self.tli.is_some_and(|tli| tli.types.is_type_legal(vt))
             && vt.size_in_bits() <= op_type.size_in_bits()
             && (op_type == EVT::I1
@@ -3168,9 +3179,11 @@ impl<'a, H: CombineHooks> DagCombiner<'a, H> {
     /// `assertsext` of a `sextload`. The extension is the load's own, so no
     /// mask is left to make again once the narrow type is promoted.
     ///
-    /// DEVIATE SD548: the freeze and the load are each read once (the pin's
-    /// other arm truncates the extended value back for the other readers),
-    /// and `any_extend` is left alone. Exit: that arm, wasm, 2026-11-20.
+    /// The load is read only by the freeze (`hasNUsesOfValue(1, 0)`); the
+    /// freeze's other readers are compares widened by `extendSetCCUses` or
+    /// take the truncated extension (`ExtendUsesToFormExtLoad`). An
+    /// `any_extend` is left alone: the pin's `tryToFoldExtOfLoad` takes it
+    /// through the non-frozen path.
     ///
     /// [pin]:
     /// https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/SelectionDAG/DAGCombiner.cpp#L15719
@@ -3185,7 +3198,7 @@ impl<'a, H: CombineHooks> DagCombiner<'a, H> {
             ISD::SignExtend => (LoadExt::SExtLoad, ISD::AssertSext),
             _ => return None,
         };
-        if self.dag.opcode(load) != ISD::Load || !self.dag.has_one_use(freeze.node) {
+        if self.dag.opcode(load) != ISD::Load {
             return None;
         }
         let NodeData::Mem(info) = self.dag.node(load).data else { return None };
@@ -3206,6 +3219,16 @@ impl<'a, H: CombineHooks> DagCombiner<'a, H> {
             return None;
         }
         let (ext, assert) = kind;
+        let op = self.dag.opcode(node);
+        let others: Vec<u32> = self.dag.users(freeze).filter(|&user| user != node.node).collect();
+        let mut compares = Vec::new();
+        if !others.is_empty() {
+            // `!N0->hasOneUse()`: the extension must serve the other readers
+            // of the freeze too.
+            if !self.extend_uses(node, freeze, op, &others, &mut compares) {
+                return None;
+            }
+        }
         let wide = self.dag.value_type(node);
         let narrow = self.dag.value_type(load);
         let (chain, ptr) = (self.dag.operand(load, 0), self.dag.operand(load, 1));
@@ -3215,6 +3238,14 @@ impl<'a, H: CombineHooks> DagCombiner<'a, H> {
         let narrow_vt = self.dag.get_value_type_node(narrow);
         let asserted = self.dag.get_node(assert, wide, &[frozen, narrow_vt]);
         self.replace_value(SDValue { node: load.node, res: 1 }, SDValue { node: extended.node, res: 1 });
+        if !others.is_empty() {
+            // The narrow value is the asserted extension, truncated.
+            for compare in compares {
+                self.extend_compare(compare, freeze, asserted, op);
+            }
+            let truncated = self.dag.get_node(ISD::Truncate, narrow, &[asserted]);
+            self.replace_value(freeze, truncated);
+        }
         Some(asserted)
     }
 
@@ -3757,8 +3788,8 @@ impl<'a, H: CombineHooks> DagCombiner<'a, H> {
             {
                 let sum = self.dag.get_node(ISD::Add, vt, &[n1, self.dag.operand(n0, 1)]);
                 // Both adds `nuw` keep the regrouped one so (`reassociateOps`'s
-                // `NewFlags`); DEVIATE: only where `global_addresses_constant`
-                // is set, until x86 is judged.
+                // `NewFlags`); only where `global_addresses_constant` is set
+                // (SD210-GLOBALS).
                 let nuw = |dag: &SelectionDAG, v: SDValue| dag.node(v).flags.has(SDNodeFlags::NO_UNSIGNED_WRAP);
                 let keep = self.dag.config().global_addresses_constant
                     && nuw(self.dag, n0)
@@ -4467,9 +4498,8 @@ impl<'a, H: CombineHooks> DagCombiner<'a, H> {
     /// `PromoteIntBinOp`, `PromoteIntShiftOp` and `PromoteExtend`: an operation
     /// the target wants in a wider type is done there, and truncated.
     ///
-    /// DEVIATE SD211: `AssertSext`/`AssertZext` are not looked through, and a
-    /// volatile load is any-extended rather than widened. Exit: those. Owner
-    /// sdag-b. Review 2026-12-10.
+    /// DEVIATE SD211-VOLATILE (owner x86, exit 2027-01-31): a volatile load
+    /// is any-extended rather than widened.
     fn promote_int_op(
         &mut self,
         node: SDValue,
@@ -4524,8 +4554,10 @@ impl<'a, H: CombineHooks> DagCombiner<'a, H> {
     }
 
     /// `PromoteOperand`: a load becomes an extending load of its memory type
-    /// (recorded in `loads` for `replace_loads_with_promoted`), a constant is
-    /// extended, anything else any-extended.
+    /// (recorded in `loads` for `replace_loads_with_promoted`), an
+    /// `AssertSext`/`AssertZext` is the assertion over its promoted operand
+    /// (kept, so the facts survive), a constant is extended, anything else
+    /// any-extended.
     fn promote_operand(
         &mut self,
         value: SDValue,
@@ -4548,6 +4580,17 @@ impl<'a, H: CombineHooks> DagCombiner<'a, H> {
                         return Some(extended);
                     }
                 }
+            }
+        }
+        if let assert @ (ISD::AssertSext | ISD::AssertZext) = self.dag.opcode(value) {
+            let (inner, ty) = (self.dag.operand(value, 0), self.dag.operand(value, 1));
+            let promoted = match (assert, self.tli) {
+                (ISD::AssertSext, Some(tli)) => self.sext_promote_operand(inner, wide, tli, loads),
+                (ISD::AssertZext, _) => self.zext_promote_operand(inner, wide, loads),
+                _ => None,
+            };
+            if let Some(promoted) = promoted {
+                return Some(self.dag.get_node(assert, wide, &[promoted, ty]));
             }
         }
         if self.dag.constant(value).is_some() {

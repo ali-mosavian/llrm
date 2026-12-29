@@ -272,6 +272,41 @@ fn test_a_chain_of_blocks_costs_in_proportion_to_its_length() {
     assert!(big <= 2 * small + 8, "{small} instructions for 200 blocks, {big} for 400");
 }
 
+/// The converted blocks were taken from an ordered map one at a time, first to
+/// last, and each taking moved every block after it: `lir floatalloc` x2.53
+/// per doubling of `fjoins` (85.7 -> 216.6 M).
+#[test]
+fn test_the_work_of_a_chain_of_blocks_doubles_with_its_length() {
+    let chain = |blocks: i64| {
+        let cell = frame_cell(-8, 8);
+        let insns = _body(vec![_load(1, &cell), _store(&cell, 1)]).insns().to_vec();
+        let mut body = _body(vec![]);
+        let mut made: Vec<crate::model::lir::Block> = vec![block(0, vec![insns[0].clone()], vec![16]).into()];
+        made.extend((1..blocks).map(|k| crate::model::lir::Block::from(block(k * 16, vec![], vec![(k + 1) * 16]))));
+        made.push(block(blocks * 16, insns[1..].to_vec(), vec![]).into());
+        body.blocks = made;
+        let classes = RegisterClasses::of(&llrm_x86_m16::M16);
+        llrm_support::debug::work_of(|| converted(&body, &classes, None).expect("a value live through a chain")).1
+    };
+    let (small, big) = (chain(4000), chain(8000));
+    assert!(big as f64 <= 2.3 * small as f64, "{small} for 4000 blocks, {big} for 8000");
+}
+
+/// Each block's live values were a set as long as the body has values, walked
+/// four times a block for the few floating ones: `lir floatalloc` x2.53 per
+/// doubling of `fjoins` (85.7 -> 216.6 M).
+#[test]
+fn test_the_live_values_of_a_block_are_not_a_set_as_long_as_the_body() {
+    let cell = frame_cell(-8, 8);
+    let insns = _body(vec![_load(100_000, &cell), _store(&cell, 100_000)]).insns().to_vec();
+    let mut body = _body(vec![]);
+    body.blocks =
+        vec![block(0, vec![insns[0].clone()], vec![16]).into(), block(16, insns[1..].to_vec(), vec![]).into()];
+    let before = llrm_mir::dense::idset_resizes::<u32>();
+    converted(&body, &RegisterClasses::of(&llrm_x86_m16::M16), None).expect("a value live into the next block");
+    assert_eq!(llrm_mir::dense::idset_resizes::<u32>() - before, 0, "sets of every value of the body");
+}
+
 /// DEVIATE 5: `v*v` then `v+v` then a use of both: `handleTwoArgFP` puts the
 /// product on top and the next read of `v` needs an exchange; the product
 /// goes below the copy instead, so none follows. FPDEEP's `p*p` shuffled `p`

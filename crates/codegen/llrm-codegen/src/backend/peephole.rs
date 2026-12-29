@@ -783,13 +783,24 @@ pub fn _lanes(
         return Lanes::span(register, 0, width as u32);
     }
     let full = full32(regs, register);
-    if !regs.in_class(full, llrm_lir::registers::class::INT) || regs.is_stack(full) {
+    let held = regs.in_class(full, llrm_lir::registers::class::INT) || regs.in_float_class(full);
+    if !held || regs.is_stack(full) {
         return Lanes::new();
     }
     let start = regs.get(register).map_or(0, |one| one.lane / 8);
     // The file's width; `iced`'s only for a register the file does not list.
     let bytes = regs.bytes(register).map_or_else(|| register.size() as u32, |bytes| bytes as u32);
     Lanes::span(full, start, bytes)
+}
+
+/// [`_lanes`] of `register`, or `None` where the lane model does not hold it
+/// (an x87 register, the stack pointer): no lane set says who reads or writes
+/// such a register, and no lanes would read as nobody.
+pub(crate) fn tracked(
+    regs: Regs,
+    register: RegId,
+) -> Option<Lanes> {
+    Some(_lanes(regs, register)).filter(|lanes| !lanes.is_empty())
 }
 
 /// Write only the live low word of a register-only dword move
@@ -3249,14 +3260,15 @@ pub fn zeroes(body: &LirBody) -> LirBody {
 
 /// `zeroes`, and with `ones`, `mov r,-1` as `or r,-1` on the same condition.
 ///
-/// DEVIATE MO1 (owner x87, exit 2026-12-31): at `minsize` the pin loads an imm8
-/// with `push imm8; pop r` (`MOV32ImmSExti8`, [X86InstrCompiler.td:353],
-/// expanded by `ExpandMOVImmSExti8`, [X86InstrInfo.cpp:6236]; pin d1106deb71).
-/// Here -Os loads -1 with `or r,-1`: the same three bytes, one clock where push
-/// and pop take five, and no stack traffic. 12-02, off: 111 m32 -Os programs
-/// +444 B in all (4 B each), x_jpeg_single +6.6% clocks, the rest within 1
-/// clock; O1-O3 identical. Exit: -Os is at or below main without it, then
-/// `ones` is `LirBody::min_size` only and the pin's push/pop applies.
+/// DEVIATE MO1 (owner x87, exit 2027-03-24, checked 2026-12-24): at `minsize`
+/// the pin loads an imm8 with `push imm8; pop r` (`MOV32ImmSExti8`,
+/// [X86InstrCompiler.td:353], expanded by `ExpandMOVImmSExti8`,
+/// [X86InstrInfo.cpp:6236]; pin d1106deb71). Here -Os loads -1 with `or r,-1`:
+/// the same three bytes, one clock where push and pop take five, and no stack
+/// traffic. Off: m32 -Os +660 B over 81 of the 126 host BASIC modules and +378
+/// B over 82 C programs, m64 +159 B and +103 B; O1-O3 identical. Exit: -Os is
+/// at or below main without it, then `ones` is `LirBody::min_size` only and the
+/// pin's push/pop applies.
 ///
 /// [X86InstrCompiler.td:353]:
 /// https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/X86/X86InstrCompiler.td#L353

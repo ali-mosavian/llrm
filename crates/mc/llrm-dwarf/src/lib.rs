@@ -220,6 +220,7 @@ fn section(
 ) -> Section {
     let spans = if part.bytes.is_empty() { Vec::new() } else { vec![[0, part.bytes.len()]] };
     Section {
+        title: Default::default(),
         name: name.to_owned(),
         role: Role::Debug(DebugSection::Dwarf),
         near: true,

@@ -60,7 +60,7 @@ pub fn builder_target() -> BuilderTarget {
         // default `getJumpConditionMergingParams`), not two 0/1 bytes and a
         // logic op
         tti: Some(TtiHandle(std::rc::Rc::new(crate::tti::Mos6502::new()))),
-        // DEVIATE 6502-SEXT-BOOL-ADD (owner 6502, exit 2027-01-14): the pin
+        // DEVIATE 6502-SEXT-BOOL-ADD (owner 6502, exit 2027-03-31): the pin
         // turns `add (sext i1 c), x` into
         // `sub x, (zext i1 c)` (`visitADDLikeCommutative`), which here is
         // an `sbc` chain; a word compared with its bound gained an `ldx #255`
@@ -68,9 +68,8 @@ pub fn builder_target() -> BuilderTarget {
         // (`a_compare_against_a_word_boundary_...`). The add stays up to 16
         // bits; wider, the sign bytes of the add read a cell (`adc rc22`, 3
         // clk) where the pin's `sbc #0` is 2.
-        // Renewed 2026-12-15 on row 6502-SEXT-BOOL-ADD
-        // (docs/working/above-main-rows.md); re-measure by 2027-01-07,
-        // owner 6502.
+        // Measured 2026-12-28 without it (170 programs): -Os +10 B and +18,883
+        // clk, -O2 +10 B and +18,870 clk. Exit: the `sbc` chain no larger.
         dag: DagConfig { sext_bool_add_max_bits: 16, ..BuilderTarget::for_pointer_bits(16).dag },
         // One thread and no fence instruction.
         fence_instruction: None,
@@ -366,7 +365,7 @@ pub fn select_function_with(
         selected_block?;
     }
     // The stack objects the builder made follow the static allocas.
-    locals.extend(info.objects.iter().map(|(size, _)| Local { size: i64::from(*size), align: 1 }));
+    locals.extend(info.objects.iter().map(|&(size, align)| Local { size: size.into(), align: align.into() }));
     let mut widths: HashMap<u32, u32> = info
         .value_regs
         .iter()
@@ -431,8 +430,6 @@ fn alloca_sizes(
             },
             Some(_) => return Err("an alloca with a count that is not a constant".into()),
         };
-        // as stated: `constrain_allocas` has clamped what the frame does not
-        // keep
         let wanted = align.unwrap_or_else(|| layout.align(&module.context.types, allocated));
         sizes[*index as usize] =
             Local { size: layout.alloc_size(&module.context.types, allocated) as i64 * count, align: wanted as i64 };

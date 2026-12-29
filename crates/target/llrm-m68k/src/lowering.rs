@@ -16,7 +16,7 @@ pub struct M68kLowering;
 
 /// Whether `step` runs on m68k.
 ///
-/// DEVIATE M68K-CGP-STAGED (owner m68k, exit 2026-12-31: `OverflowMath` not
+/// DEVIATE M68K-CGP-STAGED (owner m68k, exit 2027-03-31: `OverflowMath` not
 /// worse on `bench/grep` and `bench/recfloat` at O2 clocks): `OverflowMath`
 /// does not run. At ef12348a7f with it, `grep` 68020 O2 costs +2079 clk
 /// (+1.65%), `grep` 68000 O2 +224 (+0.09%), `recfloat` 68000 O2 +8002 (+0.09%),

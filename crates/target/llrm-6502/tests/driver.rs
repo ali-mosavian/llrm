@@ -797,22 +797,24 @@ done:
 /// A call of `memcpy` in a loop with six words live across it left the values
 /// that do not fit the preserved pairs in slots for the whole loop: 454 bytes
 /// against 294 as a loop, and on lz4 1128 B and 85347 clocks against 580 B and
-/// 64957 (sim65). The copy is a loop here.
+/// 64957 (sim65). The copy is a loop where bytes decide; at -O2 the call, 2,515
+/// clocks against 3,154 for records of the ten bytes a copy is priced at.
 #[test]
-fn a_copy_in_a_loop_with_six_words_live_is_a_loop() {
+fn a_copy_in_a_loop_with_six_words_live_is_a_loop_where_bytes_decide() {
     let ir = module(COPY_LOOP);
     assert!(ir.contains("@llvm.memcpy"), "the premise: the copy reaches the backend as a call");
-    let text = assembly(&ir, &Request::new(Level::O2)).unwrap();
+    let text = assembly(&ir, &Request::new(Level::Os)).unwrap();
     assert!(!text.contains("jsr memcpy"), "{text}");
-    let bytes = llrm_6502::timing::estimate(Request::new(Level::O2).cpu, &text).unwrap().bytes;
+    let bytes = llrm_6502::timing::estimate(Request::new(Level::Os).cpu, &text).unwrap().bytes;
     assert!(bytes < 350, "{bytes} B\n{text}");
+    assert!(assembly(&ir, &Request::new(Level::O2)).unwrap().contains("jsr memcpy"), "-O2 keeps the slower loop");
 }
 
 /// The loop made from a copy runs: the records' payloads land in `dst`, the
 /// last of them (15) is added to the sums of the four words (7).
 #[test]
 fn the_copy_loop_made_from_a_call_runs() {
-    let text = assembly(&module(COPY_LOOP), &Request::new(Level::O2)).unwrap();
+    let text = assembly(&module(COPY_LOOP), &Request::new(Level::Os)).unwrap();
     assert!(!text.contains("jsr memcpy"), "the premise: the loop ran, not the routine\n{text}");
     assert_eq!(exit_code_of(&text, "records"), 22, "{text}");
 }
@@ -973,10 +975,11 @@ fn a_store_between_a_load_and_its_add_does_not_change_what_the_add_reads() {
 /// A copy up to the terminator ran its pointer bumps and then `jmp` back to
 /// the test at its top: the jump is 3 clocks and 3 bytes a trip. The test
 /// sits at the bottom and the loop closes with its branch; one `jmp` at the
-/// entry is all that is left (`strcpy`, 40 clocks a byte).
+/// entry is all that is left (`strcpy`, 40 clocks a byte). At -Os: -O2 walks it
+/// by page.
 #[test]
 fn a_loop_with_its_test_at_the_top_is_laid_out_with_it_at_the_bottom() {
-    let text = assembly(&module(COPY_UNTIL_ZERO), &Request::new(Level::O2)).unwrap();
+    let text = assembly(&module(COPY_UNTIL_ZERO), &Request::new(Level::Os)).unwrap();
     assert!(text.contains("  jmp cp_b1\ncp_b3:"), "entered by falling into the test:\n{text}");
     assert!(text.contains("  bne cp_b3\n"), "the loop is not closed by its branch:\n{text}");
 }
@@ -992,6 +995,42 @@ fn a_pointer_walk_is_a_byte_index_and_a_page_bump() {
     let text = assembly(&module(&strcpy), &Request::new(Level::O2)).unwrap();
     assert!(text.contains("  iny\n"), "no byte index:\n{text}");
     assert!(!text.contains("_pa1"), "a pointer still steps by its low byte:\n{text}");
+}
+
+/// `memmove`'s copy from the last byte stepped two pointers and a word counter
+/// down on every byte (`k_memmove`, 543 clocks for 8 bytes, hand-written 199).
+/// It is the walk of a copy up, the other way: `dey`, and the pointers' high
+/// bytes stepped where it wraps.
+#[test]
+fn a_pointer_walk_down_is_a_byte_index_and_a_page_bump() {
+    let ir = module(
+        "define void @copy_down(ptr %d, ptr %s, i16 %n) {
+entry:
+  %se = getelementptr inbounds nuw i8, ptr %s, i16 %n
+  %de = getelementptr inbounds nuw i8, ptr %d, i16 %n
+  br label %loop
+loop:
+  %sp = phi ptr [ %sq, %loop ], [ %se, %entry ]
+  %dp = phi ptr [ %dq, %loop ], [ %de, %entry ]
+  %k = phi i16 [ %k2, %loop ], [ %n, %entry ]
+  %k2 = add i16 %k, -1
+  %sq = getelementptr inbounds i8, ptr %sp, i16 -1
+  %x = load i8, ptr %sq
+  %dq = getelementptr inbounds i8, ptr %dp, i16 -1
+  store i8 %x, ptr %dq
+  %e = icmp eq i16 %k2, 0
+  br i1 %e, label %done, label %loop
+done:
+  ret void
+}",
+    );
+    for level in [Level::O2, Level::Os] {
+        let text = assembly(&ir, &Request::new(level)).unwrap();
+        assert!(text.contains("  dey\n"), "no byte index at {level:?}:\n{text}");
+        // from the load on: `n - 1` borrows once, before the loop
+        let (_, copy) = text.split_once("  lda (").expect("a load through a pointer");
+        assert!(!copy.contains("_pa"), "a pointer still steps by its low byte at {level:?}:\n{text}");
+    }
 }
 
 /// `x >> 7` of a word was seven `lsr; ror` pairs on two cells for its low byte

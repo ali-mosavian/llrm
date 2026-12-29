@@ -1934,9 +1934,10 @@ fn a_section_names_the_segment_of_a_variable_and_a_function() {
 
 /// `@llvm.global_ctors` panicked the x86 backends (`no entry found for key`: an
 /// intrinsic-named global has no symbol): each target now lays out the function
-/// pointers, lowest priority first, in an init-function segment.
+/// pointers of each priority in an init-function segment.
 #[test]
 fn global_ctors_become_init_function_pointers_at_x86_64_and_m32() {
+    use llrm_codegen::backend::masm::Datum;
     for (layout, triple) in
         [("@m64-datalayout@", "x86_64-unknown-linux-gnu"), ("@m32-datalayout@", "i486-unknown-linux-gnu")]
     {
@@ -1946,25 +1947,18 @@ fn global_ctors_become_init_function_pointers_at_x86_64_and_m32() {
              {{ i32, ptr, ptr }} {{ i32 100, ptr @early, ptr null }}, {{ i32, ptr, ptr }} {{ i32 150, ptr null, ptr null }}]\n\
              define void @early() {{\n  ret void\n}}\ndefine internal void @late() {{\n  ret void\n}}\n"
         );
-        let (built, _) = compiled(&flags(&[]), &text, "ctors").unwrap_or_else(|error| panic!("{triple}: {error}"));
-        let (_, items) = built
-            .data
-            .iter()
-            .find(|(name, _)| name == ".init_array")
-            .unwrap_or_else(|| panic!("{triple}: {:?}", built.data));
-        let names: Vec<&str> = items
-            .iter()
-            .filter_map(|item| match item {
-                llrm_codegen::backend::masm::Datum::Pointer(pointer) => Some(pointer.name.trim_matches('_')),
-                _ => None,
-            })
-            .collect();
-        assert_eq!(names, ["early", "late"], "{triple}");
+        let elf = flags(&["-fobject-format=elf"]);
+        let (built, _) = compiled(&elf, &text, "ctors").unwrap_or_else(|error| panic!("{triple}: {error}"));
         let width = if triple.starts_with("x86_64") { 8 } else { 4 };
-        assert!(
-            matches!(items.first(), Some(llrm_codegen::backend::masm::Datum::Align(align)) if align.to == width),
-            "{triple}: entries are {width}-byte aligned: {items:?}"
-        );
+        for (section, function) in [(".init_array.100", "early"), (".init_array.200", "late")] {
+            let (_, items) = built
+                .data
+                .iter()
+                .find(|(name, _)| name == section)
+                .unwrap_or_else(|| panic!("{triple}: {:?}", built.data));
+            let [Datum::Align(align), Datum::Pointer(pointer)] = &items[..] else { panic!("{triple}: {items:?}") };
+            assert_eq!((align.to, pointer.name.trim_matches('_')), (width, function), "{triple}");
+        }
     }
 }
 
@@ -3258,6 +3252,19 @@ fn tail_call_listing(
     llrm_codegen::backend::masm::text(&built).unwrap()
 }
 
+/// The allocation order was the file's whatever the convention kept: a Win64
+/// function pushed and popped RSI and RDI, which Win64 keeps, with R10 and R11
+/// free (the pin's `RegisterClassInfo::compute` gives out the kept ones last).
+#[test]
+fn a_win64_function_takes_its_free_registers_before_the_kept_ones() {
+    let loads: String = "abcd".chars().map(|one| format!("  %{one} = load volatile i64, ptr %p\n")).collect();
+    let stores: String = "abcabcd".chars().map(|one| format!("  store volatile i64 %{one}, ptr %q\n")).collect();
+    let text = format!("{SYSV}define i64 @f(ptr %p, ptr %q, i64 %r) {{\n{loads}{stores}  ret i64 %r\n}}\n");
+    let (built, _) = compiled(&flags(&["-m64", "-O2", "--isel=dag", "-mabi=win64"]), &text, "f").unwrap();
+    let listing = llrm_codegen::backend::masm::text(&built).unwrap();
+    assert!(!listing.contains("push"), "{listing}");
+}
+
 /// A variadic tail call under Win64 became `jmp g`; the pin keeps `call g`
 /// then `ret` (`isEligibleForSiblingCallOpt`: no variadic sibling call when
 /// either side is Win64). SysV, and a Win64 call of a fixed signature, still
@@ -4357,6 +4364,175 @@ fn function_sections_allocate_in_the_modules_code_segment() {
     let has = |object: &[u8]| object.windows(8).any(|window| window == b"TWO_TEXT");
     assert!(has(&omf_of(&["-ffunction-sections"])));
     assert!(has(&omf_of(&[])));
+}
+
+/// The object `unused.ll` makes on x86-64 ELF under `arguments`.
+fn sections_of(arguments: &[&str]) -> llrm_object::Object {
+    elf_of(include_str!("../../../mc/llrm-object/fixtures/unused.ll"), arguments)
+}
+
+/// The object `text` makes on x86-64 ELF under `arguments`.
+fn elf_of(
+    text: &str,
+    arguments: &[&str],
+) -> llrm_object::Object {
+    flat64_of(text, "elf", arguments)
+}
+
+/// The object `text` makes on x86-64 in `format` under `arguments`.
+fn flat64_of(
+    text: &str,
+    format: &str,
+    arguments: &[&str],
+) -> llrm_object::Object {
+    let mangling = if format == "coff" { "w" } else { "e" };
+    let format = format!("-fobject-format={format}");
+    let text = format!(
+        "target datalayout = \"e-m:{mangling}-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128\"\n{text}"
+    );
+    let all: Vec<&str> = ["-m64", &format, "-Os"].iter().chain(arguments).copied().collect();
+    let flags = flags(&all);
+    let (built, format) = compiled(&flags, &text, "unused").unwrap();
+    let objects = llrm_target::Target::objects(&llrm_x86_m64::M64);
+    let layout = crate::llc::layout_of(&flags, format);
+    llrm_codegen::backend::objbuild::built_in(&built, "unused.ll", layout, format, objects).unwrap().object
+}
+
+/// The names defined in the sections a linker keeps for `root`: its own and
+/// those the relocations of a kept one name.
+fn kept(
+    object: &llrm_object::Object,
+    root: &str,
+) -> Vec<String> {
+    use llrm_object::{Definition, Target};
+    let home = |symbol: usize| match object.symbols[symbol].definition {
+        Definition::Defined { section, .. } => Some(section),
+        Definition::Undefined => None,
+    };
+    let named = object.symbols.iter().position(|one| one.name == root).expect("the root");
+    let mut work = Vec::from_iter(home(named));
+    let mut found = std::collections::BTreeSet::new();
+    while let Some(section) = work.pop() {
+        if found.insert(section) {
+            work.extend(object.sections[section].relocs.iter().filter_map(|one| match one.target {
+                Target::Symbol(symbol) => home(symbol),
+                Target::Section(section) => Some(section),
+                Target::OmfGroup(_) => None,
+            }));
+        }
+    }
+    let defined = (0..object.symbols.len()).filter(|&one| home(one).is_some_and(|section| found.contains(&section)));
+    defined.map(|one| object.symbols[one].name.clone()).collect()
+}
+
+/// ELF took `-ffunction-sections` and ignored it, and refused
+/// `-fdata-sections`: a linker kept every unused function and global. A jump
+/// table names its function's blocks, so one in a section others keep would
+/// keep the function.
+#[test]
+fn a_linker_keeps_only_what_main_reaches_on_elf() {
+    let shared = kept(&sections_of(&[]), "main");
+    assert!(shared.iter().any(|name| name == "unused"), "premise: one section keeps all: {shared:?}");
+    let object = sections_of(&["-ffunction-sections", "-fdata-sections"]);
+    let entries: usize = object.sections.iter().filter(|one| one.name == "CONST").map(|one| one.relocs.len()).sum();
+    assert_eq!(entries, 20, "premise: each switch is a jump table of ten");
+    let own = kept(&object, "main");
+    assert!(["main", "used", "used_words", "used_zeros"].iter().all(|name| own.iter().any(|one| one == name)));
+    assert!(own.iter().all(|name| !name.contains("unused")), "{own:?}");
+}
+
+/// The definitions the linker keeps though nothing refers to them (`retain`),
+/// or the others, by name.
+fn held(
+    object: &llrm_object::Object,
+    retain: bool,
+) -> std::collections::BTreeSet<&str> {
+    let defined = object.symbols.iter().filter(|one| one.definition != llrm_object::Definition::Undefined);
+    defined.filter(|one| one.retain == retain).map(|one| one.name.as_str()).collect()
+}
+
+/// `llvm.used` was read by nobody: `--gc-sections` dropped each
+/// `__attribute__((retain))` function and global.
+#[test]
+fn the_linker_keeps_what_llvm_used_names_and_nothing_else() {
+    let text = include_str!("../../../mc/llrm-object/fixtures/retained.ll");
+    for (format, flags) in [("elf", &[][..]), ("elf", &["-ffunction-sections", "-fdata-sections"]), ("coff", &[])] {
+        let object = flat64_of(text, format, flags);
+        assert!(held(&object, true).is_superset(&["kept_code", "kept_state", "kept_words", "kept_zeros"].into()));
+        assert!(held(&object, false).is_superset(&["after", "main", "other", "plain"].into()));
+    }
+}
+
+/// x86 ELF wrote `section("mysec")` as `.data.mysec`, writable whatever the
+/// global: `__start_mysec` was undefined at the link. COFF wrote `.data$mysec`:
+/// an entry for `.CRT$XCU` was never called.
+#[test]
+fn a_definition_is_in_the_section_the_program_names() {
+    use llrm_object::{Role, Title};
+    let text = include_str!("../../../mc/llrm-object/fixtures/named.ll");
+    // The pin stores the zeros of a section named on COFF.
+    for (format, zeros, flags) in [
+        ("elf", Role::Bss, &[][..]),
+        ("elf", Role::Bss, &["-ffunction-sections", "-fdata-sections"]),
+        ("coff", Role::Data, &[]),
+    ] {
+        let object = flat64_of(text, format, flags);
+        let home = |name: &str| {
+            let symbol = object.symbols.iter().find(|one| one.name == name).expect(name);
+            let llrm_object::Definition::Defined { section, offset } = symbol.definition else { panic!("{name}") };
+            let section = &object.sections[section];
+            assert_eq!(section.title, Title::Program, "{name}");
+            (section.name.as_str(), section.role, offset)
+        };
+        assert_eq!((home("first"), home("second")), (("mysec", Role::Data, 0), ("mysec", Role::Data, 3)));
+        assert_eq!(home("zeros"), ("mysec", Role::Data, 6));
+        assert_eq!(home("words"), ("myro", Role::ROData, 0));
+        assert_eq!(home("cleared"), (".bss.mine", zeros, 0));
+        assert_eq!(home("code"), ("mytext", Role::Text, 0));
+        assert_eq!(home("more").0, "mytext");
+    }
+}
+
+/// wlink's `option eliminate` drops the code nothing refers to, `llvm.used` or
+/// not: `kept` was gone from the program. What data refers to stays.
+#[test]
+fn data_refers_to_a_function_llvm_used_names_on_omf() {
+    let text = "target datalayout = \"e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:16:16-i32:16-i64:16-f32:16:32-f64:16:64-f80:16-n8:16:32-S16-ni:2:3\"\n\
+        @llvm.used = appending global [1 x ptr] [ptr @kept], section \"llvm.metadata\"\n\
+        define i16 @kept(i16 %a) {\n  %b = add i16 %a, 1\n  ret i16 %b\n}\n\
+        define i16 @other(i16 %a) {\n  %b = mul i16 %a, 3\n  ret i16 %b\n}\n";
+    let flags = flags(&["-m16", "-ffunction-sections"]);
+    let (built, format) = compiled(&flags, text, "kept").unwrap();
+    let objects = llrm_target::Target::objects(&llrm_x86_m16::M16);
+    let layout = crate::llc::layout_of(&flags, format);
+    let object = llrm_codegen::backend::objbuild::built_in(&built, "kept.ll", layout, format, objects).unwrap().object;
+    let data = object.sections.iter().filter(|one| one.role == llrm_object::Role::Data);
+    let named: Vec<&str> = data
+        .flat_map(|one| &one.relocs)
+        .filter_map(|one| match one.target {
+            llrm_object::Target::Symbol(at) => Some(object.symbols[at].name.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert!(matches!(named[..], [one] if one.contains("kept")), "{named:?}");
+}
+
+/// Each flag moves its own kind: with one of them the other kind stays in the
+/// shared sections.
+#[test]
+fn each_section_flag_moves_its_own_kind() {
+    let owners = |arguments: &[&str], name: &str| {
+        let object = sections_of(arguments);
+        object
+            .sections
+            .into_iter()
+            .filter(|one| one.name == name)
+            .filter(|one| matches!(one.title, llrm_object::Title::Definition(_)))
+            .count()
+    };
+    assert_eq!((owners(&["-ffunction-sections"], "_BSS"), owners(&["-fdata-sections"], "_BSS")), (0, 2));
+    // the jump tables with the functions, the two constants with the data
+    assert_eq!((owners(&["-ffunction-sections"], "CONST"), owners(&["-fdata-sections"], "CONST")), (2, 2));
 }
 
 /// `-mcode-segment=` was read only on the Nib/QB path: a C module from llrm-cc
@@ -6775,6 +6951,23 @@ fn the_os_trials_compile_each_dimension_against_the_base_once() {
     assert!(selections <= 10, "{selections} selections of two functions: more than five compiles");
 }
 
+/// The code kept so far was sized and its work priced again for every trial it
+/// was compared with, and each trial's work was priced where its bytes had
+/// decided: 30 sizings and 34 pricings for the 16 builds of one large module,
+/// 4.2% of its -Os compile.
+#[test]
+fn an_os_trial_build_is_sized_once_and_its_work_priced_on_a_tie() {
+    let text = include_str!("tests_data/recchop_trials.ll");
+    let before = llrm_codegen::driver::trial::priced();
+    compiled(&flags(&["-m32", "-Os", "-march=i486"]), text, "bench_recchop").unwrap();
+    let after = llrm_codegen::driver::trial::priced();
+    let (built, sized) = (after.built - before.built, after.sized - before.sized);
+    assert!(built > 2, "premise: trials ran: {built} builds");
+    assert!(sized <= built, "{sized} sizings of {built} builds");
+    let clocked = after.clocked - before.clocked;
+    assert!(clocked < built, "{clocked} pricings of {built} builds");
+}
+
 /// A build that frees the callee-saved registers, leaves the leaf fold off or
 /// lifts the combiner's rule selected each function it made again, though
 /// selection reads none of the three: a third of the functions made for a C
@@ -7801,6 +7994,23 @@ fn a_shuffle_of_a_mask_is_promoted_with_its_inputs_at_m64() {
     assert!(!llrm_codegen::backend::masm::text(&built).unwrap().is_empty());
 }
 
+/// One condition that chooses between two float vectors was refused
+/// (`CannotSelect("Select")`), between two integer vectors it was not.
+#[test]
+fn a_scalar_condition_chooses_between_vectors_of_every_type_at_m64() {
+    for vector in ["<16 x i8>", "<8 x i16>", "<4 x i32>", "<2 x i64>", "<4 x float>", "<2 x double>"] {
+        let text = format!(
+            "target datalayout = \"@m64-datalayout@\"\n\
+             target triple = \"x86_64-unknown-linux-gnu\"\n\
+             define {vector} @f(i32 %n, {vector} %a, {vector} %b) {{\n  %c = icmp sgt i32 %n, 1\n\
+             \x20 %r = select i1 %c, {vector} %a, {vector} %b\n  ret {vector} %r\n}}\n"
+        );
+        let (built, _) = compiled(&flags(&["-m64", "-O2"]), &text, "f").unwrap_or_else(|why| panic!("{vector}: {why}"));
+        let listing = llrm_codegen::backend::masm::text(&built).unwrap();
+        assert!(listing.contains("cmp") && listing.contains("xmm1"), "{vector}: {listing}");
+    }
+}
+
 /// x86-m64 -O2: a vector compare against a constant, made again in each block
 /// that reads one lane of it (CodeGenPrepare's `sinkCmpExpression`), stayed one
 /// `pcmpgtb [const]` per block: the folded constant-pool load was not an
@@ -7828,6 +8038,29 @@ fn a_vector_compare_against_a_constant_is_made_once_across_blocks_at_m64() {
     let listing = llrm_codegen::backend::masm::text(&built).unwrap();
     let compares = listing.lines().filter(|line| line.trim_start().starts_with("pcmpgtb")).count();
     assert_eq!(compares, 1, "one compare per lane block: {listing}");
+}
+
+/// `a = y - y; (a + a) * y + a` read xmm1, which nothing sets, from -O1 to
+/// -Os: the copy of `a` was dropped and its product renamed though `a` is read
+/// again. A vector register has no lanes, and no lanes read as dead ones.
+#[test]
+fn a_float_read_again_keeps_its_register_at_m64() {
+    let text = "target datalayout = \"@m64-datalayout@\"\n\
+                target triple = \"x86_64-unknown-linux-gnu\"\n\
+                define float @f(float %y) {\n  %a = fsub float %y, %y\n  %b = fadd float %a, %a\n\
+                \x20 %c = fmul float %b, %y\n  %d = fadd float %c, %a\n  ret float %d\n}\n";
+    let (built, _) = compiled(&flags(&["-m64", "-O2"]), text, "f").unwrap();
+    let listing = llrm_codegen::backend::masm::text(&built).unwrap();
+    let mut set = vec!["xmm0"];
+    let mut read = 0;
+    for line in listing.lines() {
+        let Some((to, from)) = line.split_once(',') else { continue };
+        let Some(to) = to.split_whitespace().last().filter(|to| to.starts_with("xmm")) else { continue };
+        assert!(set.contains(&from.trim()), "{from} is read and never set:\n{listing}");
+        read += 1;
+        set.push(to);
+    }
+    assert!(read >= 4, "{listing}");
 }
 
 /// `udiv`/`urem` of an `i32` by 19 (a ring buffer's `(i + 1) % 19`) was the

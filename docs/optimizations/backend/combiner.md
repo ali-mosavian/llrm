@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/codegen/llrm-codegen/src/backend/combiner.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/codegen/llrm-codegen/src/backend/combiner.rs); edit the header, not this file.
-<!-- src: crates/codegen/llrm-codegen/src/backend/combiner.rs sha256:1f90fc2668d9ffd53f7561efa5097754c2c8687c8e6b84ec87704ca2b468f270 -->
+<!-- src: crates/codegen/llrm-codegen/src/backend/combiner.rs sha256:0b3937d685490b5ddd4944ef93fb0d9a2f840e7fac722766c3b82f2887182ecb -->
 
 # combiner
 
@@ -61,8 +61,8 @@ pin move and on 2026-12-31; closes when the pin's combiner is within 0 B on
 the 230-EXE gate, or the aggregate cost passes +1.0%. The pin's allocator
 order (row COMBINER-MC-OS-RA) would replace it.
 
-DEVIATE MC1 (owner anyisa, exit 2026-12-31): the trace is the
-block alone. `MachineTraceMetrics`
+DEVIATE MC1 (owner anyisa, exit 2027-03-24, checked 2026-12-24): the trace
+is the block alone. `MachineTraceMetrics`
 ([updatePhysDepsDownwards](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/MachineTraceMetrics.cpp#L745))
 also follows predecessors and every physical register; here only the stack
 pointer around calls does, as a chain of `CALL_FRAME_LATENCY` per call, so

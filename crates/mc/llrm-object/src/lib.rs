@@ -2,11 +2,13 @@
 //! `docs/formats/object-model.md`.
 
 pub mod assembler;
+pub mod named;
+pub mod own;
 pub mod table;
 
 /// Which debug format a [`Role::Debug`] section belongs to, so a writer needs
 /// no name to tell them apart.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum DebugSection {
     /// A `.debug_*` section of DWARF.
     Dwarf,
@@ -17,7 +19,7 @@ pub enum DebugSection {
 }
 
 /// What a section holds, which each format spells its own way.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum Role {
     Text,
     ROData,
@@ -32,6 +34,9 @@ pub enum Role {
     /// Pointers to the functions the loader calls before `main`, in order
     /// (`llvm.global_ctors`): `__mod_init_func`, `.init_array`.
     InitFunctions,
+    /// Those it calls after `main` returns, last to first
+    /// (`llvm.global_dtors`): `__mod_term_func`, `.fini_array`.
+    FiniFunctions,
     /// The unwind information of the functions (`.eh_frame`), which only the
     /// format's unwind writer makes.
     Unwind,
@@ -266,9 +271,23 @@ impl Reloc {
     }
 }
 
+/// Where a section's name in the file comes from.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub enum Title {
+    /// Its role: definitions of the role share it.
+    #[default]
+    Role,
+    /// Its role and the one definition it holds ([`own::OwnSections`]).
+    Definition(String),
+    /// The program (`__attribute__((section("NAME")))`): [`Section::name`] as
+    /// it is.
+    Program,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Section {
     pub name: String,
+    pub title: Title,
     pub role: Role,
     /// Addressed within the program's one data group or flat space. A section
     /// reached by its own selector alone, paragraph aligned, is not.
@@ -310,6 +329,9 @@ pub struct Symbol {
     /// ELF `st_other`, Mach-O `N_PEXT`, wasm's visibility flag: who may bind
     /// to the name from outside the linked image.
     pub visibility: Visibility,
+    /// Defined here, and the linker keeps it though nothing refers to it
+    /// (`__attribute__((retain))`).
+    pub retain: bool,
 }
 
 /// Who may bind to a symbol from outside the image it is linked into

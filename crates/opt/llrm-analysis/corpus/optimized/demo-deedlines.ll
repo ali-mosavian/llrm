@@ -1,8 +1,8 @@
-target datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:16:16-i32:16-i64:16-f80:16-n8:16:32-ni:2:3"
+target datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:16:16-i32:16-i64:16-f32:16:32-f64:16:64-f80:16-n8:16:32-S16-ni:2:3"
 
 @$data = internal global [32 x i8] zeroinitializer
-@"BENCHHI&" = internal global [4 x i8] zeroinitializer
-@"BENCHLO&" = internal global [4 x i8] zeroinitializer
+@"BENCHHI&" = internal global [1 x i32] zeroinitializer, align 4
+@"BENCHLO&" = internal global [1 x i32] zeroinitializer, align 4
 @"R%" = internal global [18 x i8] zeroinitializer
 @"G%" = internal global [18 x i8] zeroinitializer
 @"B%" = internal global [18 x i8] zeroinitializer
@@ -11,33 +11,36 @@ target datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:1
 @"B1%" = internal global [18 x i8] zeroinitializer
 @"FPOS%" = internal global [18 x i8] zeroinitializer
 @"FONTS%" = internal global [18 x i8] zeroinitializer
-@"FSIN4%" = internal global [1844 x i8] zeroinitializer, align 2
-@"FSIN1%" = internal global [2264 x i8] zeroinitializer, align 2
-@"FSIN2%" = internal global [3196 x i8] zeroinitializer, align 2
+@"FSIN4%" = internal unnamed_addr global [922 x i16] zeroinitializer, align 2
+@"FSIN1%" = internal unnamed_addr global [1132 x i16] zeroinitializer, align 2
+@"FSIN2%" = internal global [1598 x i16] zeroinitializer, align 2
 @"FSIN2%$descriptor" = internal constant <{ ptr addrspace(1), [6 x i8], ptr, [6 x i8] }> <{ ptr addrspace(1) addrspacecast (ptr @"FSIN2%" to ptr addrspace(1)), [6 x i8] c"\00\00\00\00\01@", ptr getelementptr (i8, ptr @"FSIN2%", i16 1280), [6 x i8] c"\02\00>\06\80\FD" }>
-@"FSIN3%" = internal global [3024 x i8] zeroinitializer, align 2
+@"FSIN3%" = internal global [1512 x i16] zeroinitializer, align 2
 @"FSIN3%$descriptor" = internal constant <{ ptr addrspace(1), [6 x i8], ptr, [6 x i8] }> <{ ptr addrspace(1) addrspacecast (ptr @"FSIN3%" to ptr addrspace(1)), [6 x i8] c"\00\00\00\00\01@", ptr getelementptr (i8, ptr @"FSIN3%", i16 1280), [6 x i8] c"\02\00\E8\05\80\FD" }>
-@"MOD256128%" = internal global [674 x i8] zeroinitializer, align 2
-@"SP%" = internal global [32770 x i8] zeroinitializer, align 2
-@"DT%" = internal global [746 x i8] zeroinitializer, align 2
-@"DT100%" = internal global [722 x i8] zeroinitializer, align 2
-@"CD%" = internal global [3586 x i8] zeroinitializer, align 2
-@"DSX%" = internal global [22 x i8] zeroinitializer, align 2
-@"DSY%" = internal global [22 x i8] zeroinitializer, align 2
-@"PSX%" = internal global [22 x i8] zeroinitializer, align 2
-@"PSY%" = internal global [22 x i8] zeroinitializer, align 2
-@"XP1%" = internal global [22 x i8] zeroinitializer, align 2
-@"YP1%" = internal global [22 x i8] zeroinitializer, align 2
-@"EPI6%" = internal global [12 x i8] zeroinitializer, align 2
-@"EPI36%" = internal global [12 x i8] zeroinitializer, align 2
-@"CY%" = internal global [802 x i8] zeroinitializer, align 2
-@"SLA%" = internal global [642 x i8] zeroinitializer, align 2
-@"SLB%" = internal global [642 x i8] zeroinitializer, align 2
-@"SC%" = internal global [642 x i8] zeroinitializer, align 2
-@"DIV2%" = internal global [512 x i8] zeroinitializer, align 2
-@"MUL32%" = internal global [66 x i8] zeroinitializer, align 2
-@"MUL128%" = internal global [258 x i8] zeroinitializer, align 2
-@"FS%" = internal global [400 x i8] zeroinitializer, align 2
+@"MOD256128%" = internal unnamed_addr global [337 x i16] zeroinitializer, align 2
+@"SP%" = internal unnamed_addr global [16385 x i16] zeroinitializer, align 2
+@"DT%" = internal unnamed_addr global [373 x i16] zeroinitializer, align 2
+@"DT100%" = internal unnamed_addr global [361 x i16] zeroinitializer, align 2
+@"CD%" = internal unnamed_addr global [1793 x i16] zeroinitializer, align 2
+@"DSX%" = internal unnamed_addr global [11 x i16] zeroinitializer, align 2
+@"DSY%" = internal unnamed_addr global [11 x i16] zeroinitializer, align 2
+@"PSX%" = internal unnamed_addr global [11 x i16] zeroinitializer, align 2
+@"PSY%" = internal unnamed_addr global [11 x i16] zeroinitializer, align 2
+@"XP1%" = internal unnamed_addr global [11 x i16] zeroinitializer, align 2
+@"YP1%" = internal unnamed_addr global [11 x i16] zeroinitializer, align 2
+@"YY%" = internal unnamed_addr global [11 x i16] zeroinitializer, align 2
+@"EPI6%" = internal unnamed_addr global [6 x i16] zeroinitializer, align 2
+@"EPI36%" = internal unnamed_addr global [6 x i16] zeroinitializer, align 2
+@"CY%" = internal unnamed_addr global [401 x i16] zeroinitializer, align 2
+@"SLA%" = internal unnamed_addr global [321 x i16] zeroinitializer, align 2
+@"SLB%" = internal unnamed_addr global [321 x i16] zeroinitializer, align 2
+@"SC%" = internal unnamed_addr global [321 x i16] zeroinitializer, align 2
+@"DIV2%" = internal unnamed_addr global [256 x i16] zeroinitializer, align 2
+@"MUL32%" = internal unnamed_addr global [33 x i16] zeroinitializer, align 2
+@"MUL128%" = internal unnamed_addr global [129 x i16] zeroinitializer, align 2
+@"FS%" = internal unnamed_addr global [200 x i16] zeroinitializer, align 2
+@"KON%" = internal unnamed_addr global [128 x i16] zeroinitializer, align 2
+@"KA%" = internal unnamed_addr global [5 x i16] zeroinitializer, align 2
 @TEXT$ = internal global [22 x i8] zeroinitializer
 @"X!" = internal global [18 x i8] zeroinitializer
 @"Y!" = internal global [18 x i8] zeroinitializer
@@ -51,14 +54,11 @@ target datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:1
 @"ZPO%" = internal global [18 x i8] zeroinitializer
 @$arguments$85 = internal global [242 x i8] zeroinitializer
 @$string35 = internal constant <{ [2 x i8], ptr, [8 x i8] }> <{ [2 x i8] c"\07\00", ptr getelementptr (i8, ptr @$string35, i16 4), [8 x i8] c"-COPPER\00" }>
-@"XIT%" = internal global [2 x i8] zeroinitializer
+@"XIT%" = internal unnamed_addr global [1 x i16] zeroinitializer, align 2
 @A$ = internal global [4 x i8] zeroinitializer
 @$string36 = internal constant <{ [2 x i8], ptr, [12 x i8] }> <{ [2 x i8] c"\0B\00", ptr getelementptr (i8, ptr @$string36, i16 4), [12 x i8] c"fonts16.fnt\00" }>
 @C$ = internal global [4 x i8] zeroinitializer
 @$string37 = internal constant <{ [2 x i8], ptr, [2 x i8] }> <{ [2 x i8] c"\01\00", ptr getelementptr (i8, ptr @$string37, i16 4), [2 x i8] c" \00" }>
-@"I%" = internal global [2 x i8] zeroinitializer
-@"Y%" = internal global [2 x i8] zeroinitializer
-@"X%" = internal global [2 x i8] zeroinitializer
 @$string38 = internal constant <{ [2 x i8], ptr, [20 x i8] }> <{ [2 x i8] c"\14\00", ptr getelementptr (i8, ptr @$string38, i16 4), [20 x i8] c"   Ok! Let's get    " }>
 @$string39 = internal constant <{ [2 x i8], ptr, [20 x i8] }> <{ [2 x i8] c"\14\00", ptr getelementptr (i8, ptr @$string39, i16 4), [20 x i8] c"  serious now :)    " }>
 @$string40 = internal constant <{ [2 x i8], ptr, [20 x i8] }> <{ [2 x i8] c"\14\00", ptr getelementptr (i8, ptr @$string40, i16 4), [20 x i8] c"                    " }>
@@ -115,28 +115,36 @@ target datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:1
 @$string90 = internal constant <{ [2 x i8], ptr, [2 x i8] }> <{ [2 x i8] c"\01\00", ptr getelementptr (i8, ptr @$string90, i16 4), [2 x i8] c" \00" }>
 @GG$ = internal global [4 x i8] zeroinitializer
 @$string91 = internal constant <{ [2 x i8], ptr, [2 x i8] }> <{ [2 x i8] c"\01\00", ptr getelementptr (i8, ptr @$string91, i16 4), [2 x i8] c" \00" }>
-@"GI%" = internal global [2 x i8] zeroinitializer
-@"GG%" = internal global [2 x i8] zeroinitializer
+@"GI%" = internal unnamed_addr global [1 x i16] zeroinitializer, align 2
+@"GG%" = internal unnamed_addr global [1 x i16] zeroinitializer, align 2
 @$string92 = internal constant <{ [2 x i8], ptr }> <{ [2 x i8] zeroinitializer, ptr getelementptr (i8, ptr @$string92, i16 4) }>
-@"PX%" = internal global [2 x i8] zeroinitializer
-@"PY%" = internal global [2 x i8] zeroinitializer
-@"PA%" = internal global [2 x i8] zeroinitializer
-@"PS%" = internal global [2 x i8] zeroinitializer
-@"RA!" = internal global [4 x i8] zeroinitializer
-@"DPP%" = internal global [2 x i8] zeroinitializer
-@"MAP%" = internal global [2 x i8] zeroinitializer
-@"K%" = internal global [2 x i8] zeroinitializer
-@"FPS%" = internal global [2 x i8] zeroinitializer
-@"FILEI%" = internal global [2 x i8] zeroinitializer
+@"PX%" = internal unnamed_addr global [1 x i16] zeroinitializer, align 2
+@"PY%" = internal unnamed_addr global [1 x i16] zeroinitializer, align 2
+@"PA%" = internal unnamed_addr global [1 x i16] zeroinitializer, align 2
+@"PS%" = internal unnamed_addr global [1 x i16] zeroinitializer, align 2
+@"RA!" = internal unnamed_addr global [1 x float] zeroinitializer, align 4
+@"DPP%" = internal unnamed_addr global [1 x i16] zeroinitializer, align 2
+@"MAP%" = internal unnamed_addr global [1 x i16] zeroinitializer, align 2
+@"K%" = internal global [1 x i16] zeroinitializer, align 2
+@"FPS%" = internal unnamed_addr global [1 x i16] zeroinitializer, align 2
+@"FILEI%" = internal unnamed_addr global [1 x i16] zeroinitializer, align 2
 @$string94 = internal constant <{ [2 x i8], ptr }> <{ [2 x i8] zeroinitializer, ptr getelementptr (i8, ptr @$string94, i16 4) }>
-@"NDTS%" = internal global [2 x i8] zeroinitializer
-@"NDTSO%" = internal global [2 x i8] zeroinitializer
-@"XP!" = internal global [4 x i8] zeroinitializer
-@"OBJ%" = internal global [2 x i8] zeroinitializer
-@"FTYPE%" = internal global [2 x i8] zeroinitializer
-@"GGI%" = internal global [2 x i8] zeroinitializer
-@"NLNS%" = internal global [2 x i8] zeroinitializer
-@"NPLS%" = internal global [2 x i8] zeroinitializer
+@"NDTS%" = internal global [1 x i16] zeroinitializer, align 2
+@"NDTSO%" = internal unnamed_addr global [1 x i16] zeroinitializer, align 2
+@"XC!" = internal unnamed_addr global [1 x float] zeroinitializer, align 4
+@"YC!" = internal unnamed_addr global [1 x float] zeroinitializer, align 4
+@"ZC!" = internal unnamed_addr global [1 x float] zeroinitializer, align 4
+@"RXC!" = internal unnamed_addr global [1 x float] zeroinitializer, align 4
+@"RYC!" = internal unnamed_addr global [1 x float] zeroinitializer, align 4
+@"RZC!" = internal unnamed_addr global [1 x float] zeroinitializer, align 4
+@"XP!" = internal global [1 x float] zeroinitializer, align 4
+@"YP!" = internal global [1 x float] zeroinitializer, align 4
+@"ZP!" = internal global [1 x float] zeroinitializer, align 4
+@"OBJ%" = internal global [1 x i16] zeroinitializer, align 2
+@"FTYPE%" = internal unnamed_addr global [1 x i16] zeroinitializer, align 2
+@"GGI%" = internal unnamed_addr global [1 x i16] zeroinitializer, align 2
+@"NLNS%" = internal global [1 x i16] zeroinitializer, align 2
+@"NPLS%" = internal global [1 x i16] zeroinitializer, align 2
 @$string95 = internal constant <{ [2 x i8], ptr }> <{ [2 x i8] zeroinitializer, ptr getelementptr (i8, ptr @$string95, i16 4) }>
 @$string97 = internal constant <{ [2 x i8], ptr, [2 x i8] }> <{ [2 x i8] c"\01\00", ptr getelementptr (i8, ptr @$string97, i16 4), [2 x i8] c" \00" }>
 @$string98 = internal constant <{ [2 x i8], ptr, [2 x i8] }> <{ [2 x i8] c"\01\00", ptr getelementptr (i8, ptr @$string98, i16 4), [2 x i8] c" \00" }>
@@ -273,27 +281,19 @@ target datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:1
 @$string251 = internal constant <{ [2 x i8], ptr, [4 x i8] }> <{ [2 x i8] c"\04\00", ptr getelementptr (i8, ptr @$string251, i16 4), [4 x i8] c".BIN" }>
 @$string252 = internal constant <{ [2 x i8], ptr, [2 x i8] }> <{ [2 x i8] c"\01\00", ptr getelementptr (i8, ptr @$string252, i16 4), [2 x i8] c"T\00" }>
 @$string253 = internal constant <{ [2 x i8], ptr, [4 x i8] }> <{ [2 x i8] c"\04\00", ptr getelementptr (i8, ptr @$string253, i16 4), [4 x i8] c".BIN" }>
-@"YY%.0" = internal global i16 0, align 2
-@"YY%.1" = internal global i16 0, align 2
-@"YY%.2" = internal global i16 0, align 2
-@"KON%.0" = internal global i16 0, align 2
-@"KON%.1" = internal global i16 0, align 2
-@"KON%.2" = internal global i16 0, align 2
-@"KON%.3" = internal global i16 0, align 2
-@"KON%.4" = internal global i16 0, align 2
-@"KON%.5" = internal global i16 0, align 2
 
-define internal cc 1000 void @__main() addrspace(1) "llrm-fp-eval"="x87-extended" noreturn {
+define internal cc 1005 void @__main() addrspace(1) norecurse "llrm-fp-eval"="x87-extended" noreturn llrm-end-biased {
 b1:
+  tail call cc 1000 addrspace(1) void @llrm.qb.$QB$ZBSS()
   store i16 1, ptr @$arguments$85, align 16, !tbaa !2
   store double 1.000000e+00, ptr getelementptr inbounds nuw (i8, ptr @$arguments$85, i16 2), !tbaa !2
   tail call cc 1000 addrspace(1) void @llrm.qb.B$RNZP(double 1.000000e+00)
   %0 = tail call cc 1000 addrspace(1) ptr @llrm.qb.B$FCMD()
   %1 = tail call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr %0, ptr @$string35)
   %2 = icmp eq i16 %1, 0
-  br i1 %2, label %b4, label %35
+  br i1 %2, label %b4, label %b6, !prof !83
 
-3:
+b2:
   store i16 0, ptr @"XIT%", !tbaa !2
   tail call cc 1000 addrspace(1) void @llrm.qb.B$N1I2(i16 0, i16 0)
   tail call cc 1000 addrspace(1) void @llrm.qb.B$N2I2(i16 320, i16 200)
@@ -308,46 +308,7 @@ b1:
   store i16 3, ptr getelementptr inbounds nuw (i8, ptr @$arguments$85, i16 176), align 16, !tbaa !2
   tail call cc 1000 addrspace(1) void @BENCHMARK(ptr getelementptr inbounds nuw (i8, ptr @$arguments$85, i16 176))
   store i16 0, ptr @"XIT%", !tbaa !2
-  tail call void @llrm.ia16.out.i8(i16 967, i8 0) memory(inaccessiblemem: readwrite)
-  %4 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"R%", i16 2), !tbaa !2
-  %5 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"R%", i16 10), !tbaa !2
-  %6 = inttoptr i16 %4 to ptr addrspace(2)
-  %7 = addrspacecast ptr addrspace(2) %6 to ptr addrspace(1)
-  %8 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"G%", i16 2), !tbaa !2
-  %9 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"G%", i16 10), !tbaa !2
-  %10 = inttoptr i16 %8 to ptr addrspace(2)
-  %11 = addrspacecast ptr addrspace(2) %10 to ptr addrspace(1)
-  %12 = getelementptr i8, ptr addrspace(1) %11, i16 %9
-  %13 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"B%", i16 2), !tbaa !2
-  %14 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"B%", i16 10), !tbaa !2
-  %15 = inttoptr i16 %13 to ptr addrspace(2)
-  %16 = addrspacecast ptr addrspace(2) %15 to ptr addrspace(1)
-  %17 = getelementptr i8, ptr addrspace(1) %16, i16 %14
-  %18 = getelementptr i8, ptr addrspace(1) %7, i16 %5
-  br label %19
-
-19:
-  %20 = phi i16 [ %33, %19 ], [ -512, %3 ]
-  %21 = getelementptr i8, ptr addrspace(1) %18, i16 %20
-  %22 = getelementptr i8, ptr addrspace(1) %21, i16 512
-  %23 = tail call i8 @llrm.ia16.in.i8(i16 969) memory(inaccessiblemem: readwrite)
-  %24 = zext i8 %23 to i16
-  store i16 %24, ptr addrspace(1) %22, !tbaa !60
-  %25 = getelementptr i8, ptr addrspace(1) %12, i16 %20
-  %26 = getelementptr i8, ptr addrspace(1) %25, i16 512
-  %27 = tail call i8 @llrm.ia16.in.i8(i16 969) memory(inaccessiblemem: readwrite)
-  %28 = zext i8 %27 to i16
-  store i16 %28, ptr addrspace(1) %26, !tbaa !62
-  %29 = getelementptr i8, ptr addrspace(1) %17, i16 %20
-  %30 = getelementptr i8, ptr addrspace(1) %29, i16 512
-  %31 = tail call i8 @llrm.ia16.in.i8(i16 969) memory(inaccessiblemem: readwrite)
-  %32 = zext i8 %31 to i16
-  store i16 %32, ptr addrspace(1) %30, !tbaa !64
-  %33 = add nsw i16 %20, 2
-  %exitcond5 = icmp eq i16 %33, 0
-  br i1 %exitcond5, label %34, label %19
-
-34:
+  tail call cc 1000 addrspace(1) void @GETPAL()
   store i16 0, ptr getelementptr inbounds nuw (i8, ptr @$arguments$85, i16 178), !tbaa !2
   store i32 2031871, ptr getelementptr inbounds nuw (i8, ptr @$arguments$85, i16 180), align 4
   store i32 0, ptr getelementptr inbounds nuw (i8, ptr @$arguments$85, i16 184), align 8
@@ -384,7 +345,7 @@ b4:
   tail call cc 1000 addrspace(1) void @llrm.qb.B$CEND()
   unreachable
 
-35:
+b6:
   tail call cc 1000 addrspace(1) void @llrm.qb.B$CSCN(i16 1, i16 13, i16 2)
   store i16 15, ptr getelementptr inbounds nuw (i8, ptr @$arguments$85, i16 10), !tbaa !2
   tail call cc 1000 addrspace(1) void @DEEDLINESAX(ptr getelementptr inbounds nuw (i8, ptr @$arguments$85, i16 10))
@@ -405,46 +366,7 @@ b4:
   tail call cc 1000 addrspace(1) void @llrm.qb.B$DDIM(i16 0, i16 255, i16 2, i16 257, ptr @"FPOS%")
   tail call cc 1000 addrspace(1) void @llrm.qb.B$DDIM(i16 0, i16 22016, i16 2, i16 257, ptr @"FONTS%")
   tail call cc 1000 addrspace(1) void @SETCROSFADEPAL(ptr @"R%", ptr @"R1%", ptr @"G%", ptr @"G1%", ptr @"B%", ptr @"B1%")
-  tail call void @llrm.ia16.out.i8(i16 967, i8 0) memory(inaccessiblemem: readwrite)
-  %36 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"R%", i16 2), !tbaa !2
-  %37 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"R%", i16 10), !tbaa !2
-  %38 = inttoptr i16 %36 to ptr addrspace(2)
-  %39 = addrspacecast ptr addrspace(2) %38 to ptr addrspace(1)
-  %40 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"G%", i16 2), !tbaa !2
-  %41 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"G%", i16 10), !tbaa !2
-  %42 = inttoptr i16 %40 to ptr addrspace(2)
-  %43 = addrspacecast ptr addrspace(2) %42 to ptr addrspace(1)
-  %44 = getelementptr i8, ptr addrspace(1) %43, i16 %41
-  %45 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"B%", i16 2), !tbaa !2
-  %46 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"B%", i16 10), !tbaa !2
-  %47 = inttoptr i16 %45 to ptr addrspace(2)
-  %48 = addrspacecast ptr addrspace(2) %47 to ptr addrspace(1)
-  %49 = getelementptr i8, ptr addrspace(1) %48, i16 %46
-  %50 = getelementptr i8, ptr addrspace(1) %39, i16 %37
-  br label %51
-
-51:
-  %52 = phi i16 [ %65, %51 ], [ -512, %35 ]
-  %53 = getelementptr i8, ptr addrspace(1) %50, i16 %52
-  %54 = getelementptr i8, ptr addrspace(1) %53, i16 512
-  %55 = tail call i8 @llrm.ia16.in.i8(i16 969) memory(inaccessiblemem: readwrite)
-  %56 = zext i8 %55 to i16
-  store i16 %56, ptr addrspace(1) %54, !tbaa !60
-  %57 = getelementptr i8, ptr addrspace(1) %44, i16 %52
-  %58 = getelementptr i8, ptr addrspace(1) %57, i16 512
-  %59 = tail call i8 @llrm.ia16.in.i8(i16 969) memory(inaccessiblemem: readwrite)
-  %60 = zext i8 %59 to i16
-  store i16 %60, ptr addrspace(1) %58, !tbaa !62
-  %61 = getelementptr i8, ptr addrspace(1) %49, i16 %52
-  %62 = getelementptr i8, ptr addrspace(1) %61, i16 512
-  %63 = tail call i8 @llrm.ia16.in.i8(i16 969) memory(inaccessiblemem: readwrite)
-  %64 = zext i8 %63 to i16
-  store i16 %64, ptr addrspace(1) %62, !tbaa !64
-  %65 = add nsw i16 %52, 2
-  %exitcond4 = icmp eq i16 %65, 0
-  br i1 %exitcond4, label %66, label %51
-
-66:
+  tail call cc 1000 addrspace(1) void @GETPAL()
   store i32 16711680, ptr getelementptr inbounds nuw (i8, ptr @$arguments$85, i16 20), align 4
   store i32 1, ptr getelementptr inbounds nuw (i8, ptr @$arguments$85, i16 24), align 8
   store i32 0, ptr getelementptr inbounds nuw (i8, ptr @$arguments$85, i16 28), align 4
@@ -452,214 +374,211 @@ b4:
   tail call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string36, ptr @A$)
   tail call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string37, ptr @C$)
   tail call cc 1000 addrspace(1) void @llrm.qb.B$OPEN(ptr @A$, i16 1, i16 -1, i16 32)
-  store i16 0, ptr @"I%", !tbaa !2
   store i32 65791, ptr @$data, align 16
   br label %b8
 
 b8:
-  %67 = phi i16 [ %82, %73 ], [ 0, %66 ]
-  %68 = phi i16 [ %81, %73 ], [ 1, %66 ]
-  %69 = icmp sgt i16 %68, -1
-  %70 = load i16, ptr @$data, align 16, !tbaa !2
-  br i1 %69, label %b9, label %b10
+  %3 = phi i16 [ %17, %b11 ], [ 0, %b6 ]
+  %4 = phi i16 [ %16, %b11 ], [ 1, %b6 ]
+  %5 = icmp sgt i16 %4, -1
+  br i1 %5, label %b9, label %b10
 
 b9:
-  %71 = icmp sgt i16 %67, %70
-  br i1 %71, label %b12, label %73
+  %6 = load i16, ptr @$data, align 16, !tbaa !2
+  %7 = icmp sgt i16 %3, %6
+  br i1 %7, label %b12, label %b11
 
 b10:
-  %72 = icmp slt i16 %67, %70
-  br i1 %72, label %b12, label %73
+  %8 = load i16, ptr @$data, align 16, !tbaa !2
+  %9 = icmp slt i16 %3, %8
+  br i1 %9, label %b12, label %b11
 
-73:
+b11:
   tail call cc 1000 addrspace(1) void @llrm.qb.B$GET3(i16 1, ptr addrspace(1) addrspacecast (ptr @C$ to ptr addrspace(1)), i16 0)
-  %74 = load i16, ptr @"I%", !tbaa !2
-  %75 = shl i16 %74, 1
-  %76 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"FPOS%", i16 2), !tbaa !2
-  %77 = inttoptr i16 %76 to ptr addrspace(2)
-  %78 = addrspacecast ptr addrspace(2) %77 to ptr addrspace(1)
-  %79 = getelementptr i8, ptr addrspace(1) %78, i16 %75
-  %data3 = load ptr, ptr getelementptr inbounds nuw (i8, ptr @C$, i16 2)
+  %10 = shl i16 %3, 1
+  %11 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"FPOS%", i16 2), !tbaa !2
+  %12 = inttoptr i16 %11 to ptr addrspace(2), !llrm.descriptor !85
+  %13 = addrspacecast ptr addrspace(2) %12 to ptr addrspace(1)
+  %14 = getelementptr i8, ptr addrspace(1) %13, i16 %10
+  %data3 = load ptr, ptr getelementptr (i8, ptr @C$, i16 2)
   %byte3 = load i8, ptr %data3
-  %80 = zext i8 %byte3 to i16
-  store i16 %80, ptr addrspace(1) %79, !tbaa !6
-  %81 = load i16, ptr getelementptr inbounds nuw (i8, ptr @$data, i16 2), !tbaa !2
-  %82 = add nsw i16 %81, %74
-  store i16 %82, ptr @"I%", !tbaa !2
+  %15 = zext i8 %byte3 to i16
+  store i16 %15, ptr addrspace(1) %14, !tbaa !10
+  %16 = load i16, ptr getelementptr inbounds nuw (i8, ptr @$data, i16 2), !tbaa !2
+  %17 = add nsw i16 %16, %3
   br label %b8
 
 b12:
-  store i16 0, ptr @"I%", !tbaa !2
   store i32 65621, ptr getelementptr inbounds nuw (i8, ptr @$data, i16 4), align 4
   br label %b13
 
 b13:
-  %83 = phi i16 [ %197, %b22 ], [ 0, %b12 ]
-  %84 = phi i16 [ %196, %b22 ], [ 1, %b12 ]
-  %85 = icmp sgt i16 %84, -1
-  %86 = load i16, ptr getelementptr inbounds nuw (i8, ptr @$data, i16 4), align 4, !tbaa !2
-  br i1 %85, label %b14, label %b15
+  %18 = phi i16 [ %133, %b22 ], [ 0, %b12 ]
+  %19 = phi i16 [ %132, %b22 ], [ 1, %b12 ]
+  %20 = icmp sgt i16 %19, -1
+  br i1 %20, label %b14, label %b15
 
 b14:
-  %87 = icmp sgt i16 %83, %86
-  br i1 %87, label %b17, label %b16
+  %21 = load i16, ptr getelementptr inbounds nuw (i8, ptr @$data, i16 4), align 4, !tbaa !2
+  %22 = icmp sgt i16 %18, %21
+  br i1 %22, label %b17, label %b16
 
 b15:
-  %88 = icmp slt i16 %83, %86
-  br i1 %88, label %b17, label %b16
+  %23 = load i16, ptr getelementptr inbounds nuw (i8, ptr @$data, i16 4), align 4, !tbaa !2
+  %24 = icmp slt i16 %18, %23
+  br i1 %24, label %b17, label %b16
 
 b16:
-  store i16 0, ptr @"Y%", !tbaa !2
   store i32 65551, ptr getelementptr inbounds nuw (i8, ptr @$data, i16 8), align 8
-  %89 = shl i16 %83, 8
+  %25 = shl i16 %18, 8
   br label %b18
 
 b17:
   tail call cc 1000 addrspace(1) void @llrm.qb.B$CLOS(i16 1, i16 1)
   tail call cc 1000 addrspace(1) void @llrm.qb.B$DDIM(i16 0, i16 3, i16 0, i16 11, i16 4, i16 -32766, ptr @TEXT$)
-  %90 = load ptr, ptr getelementptr inbounds nuw (i8, ptr @TEXT$, i16 10), !tbaa !2
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string38, ptr %90)
+  %26 = load ptr, ptr getelementptr inbounds nuw (i8, ptr @TEXT$, i16 10), !tbaa !2
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string38, ptr %26)
+  %27 = load ptr, ptr getelementptr inbounds nuw (i8, ptr @TEXT$, i16 10), !tbaa !2
+  %28 = getelementptr i8, ptr %27, i16 16
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string39, ptr %28)
+  %29 = load ptr, ptr getelementptr inbounds nuw (i8, ptr @TEXT$, i16 10), !tbaa !2
+  %30 = getelementptr i8, ptr %29, i16 32
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string40, ptr %30)
+  %31 = load ptr, ptr getelementptr inbounds nuw (i8, ptr @TEXT$, i16 10), !tbaa !2
+  %32 = getelementptr i8, ptr %31, i16 48
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string41, ptr %32)
+  %33 = load ptr, ptr getelementptr inbounds nuw (i8, ptr @TEXT$, i16 10), !tbaa !2
+  %34 = getelementptr i8, ptr %33, i16 64
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string42, ptr %34)
+  %35 = load ptr, ptr getelementptr inbounds nuw (i8, ptr @TEXT$, i16 10), !tbaa !2
+  %36 = getelementptr i8, ptr %35, i16 80
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string43, ptr %36)
+  %37 = load ptr, ptr getelementptr inbounds nuw (i8, ptr @TEXT$, i16 10), !tbaa !2
+  %38 = getelementptr i8, ptr %37, i16 96
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string44, ptr %38)
+  %39 = load ptr, ptr getelementptr inbounds nuw (i8, ptr @TEXT$, i16 10), !tbaa !2
+  %40 = getelementptr i8, ptr %39, i16 112
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string45, ptr %40)
+  %41 = load ptr, ptr getelementptr inbounds nuw (i8, ptr @TEXT$, i16 10), !tbaa !2
+  %42 = getelementptr i8, ptr %41, i16 128
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string46, ptr %42)
+  %43 = load ptr, ptr getelementptr inbounds nuw (i8, ptr @TEXT$, i16 10), !tbaa !2
+  %44 = getelementptr i8, ptr %43, i16 144
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string47, ptr %44)
+  %45 = load ptr, ptr getelementptr inbounds nuw (i8, ptr @TEXT$, i16 10), !tbaa !2
+  %46 = getelementptr i8, ptr %45, i16 160
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string48, ptr %46)
+  %47 = load ptr, ptr getelementptr inbounds nuw (i8, ptr @TEXT$, i16 10), !tbaa !2
+  %48 = getelementptr i8, ptr %47, i16 176
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string49, ptr %48)
+  %49 = load ptr, ptr getelementptr inbounds nuw (i8, ptr @TEXT$, i16 10), !tbaa !2
+  %50 = getelementptr i8, ptr %49, i16 4
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string50, ptr %50)
+  %51 = load ptr, ptr getelementptr inbounds nuw (i8, ptr @TEXT$, i16 10), !tbaa !2
+  %52 = getelementptr i8, ptr %51, i16 20
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string51, ptr %52)
+  %53 = load ptr, ptr getelementptr inbounds nuw (i8, ptr @TEXT$, i16 10), !tbaa !2
+  %54 = getelementptr i8, ptr %53, i16 36
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string52, ptr %54)
+  %55 = load ptr, ptr getelementptr inbounds nuw (i8, ptr @TEXT$, i16 10), !tbaa !2
+  %56 = getelementptr i8, ptr %55, i16 52
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string53, ptr %56)
+  %57 = load ptr, ptr getelementptr inbounds nuw (i8, ptr @TEXT$, i16 10), !tbaa !2
+  %58 = getelementptr i8, ptr %57, i16 68
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string54, ptr %58)
+  %59 = load ptr, ptr getelementptr inbounds nuw (i8, ptr @TEXT$, i16 10), !tbaa !2
+  %60 = getelementptr i8, ptr %59, i16 84
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string55, ptr %60)
+  %61 = load ptr, ptr getelementptr inbounds nuw (i8, ptr @TEXT$, i16 10), !tbaa !2
+  %62 = getelementptr i8, ptr %61, i16 100
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string56, ptr %62)
+  %63 = load ptr, ptr getelementptr inbounds nuw (i8, ptr @TEXT$, i16 10), !tbaa !2
+  %64 = getelementptr i8, ptr %63, i16 116
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string57, ptr %64)
+  %65 = load ptr, ptr getelementptr inbounds nuw (i8, ptr @TEXT$, i16 10), !tbaa !2
+  %66 = getelementptr i8, ptr %65, i16 132
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string58, ptr %66)
+  %67 = load ptr, ptr getelementptr inbounds nuw (i8, ptr @TEXT$, i16 10), !tbaa !2
+  %68 = getelementptr i8, ptr %67, i16 148
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string59, ptr %68)
+  %69 = load ptr, ptr getelementptr inbounds nuw (i8, ptr @TEXT$, i16 10), !tbaa !2
+  %70 = getelementptr i8, ptr %69, i16 164
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string60, ptr %70)
+  %71 = load ptr, ptr getelementptr inbounds nuw (i8, ptr @TEXT$, i16 10), !tbaa !2
+  %72 = getelementptr i8, ptr %71, i16 180
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string61, ptr %72)
+  %73 = load ptr, ptr getelementptr inbounds nuw (i8, ptr @TEXT$, i16 10), !tbaa !2
+  %74 = getelementptr i8, ptr %73, i16 8
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string62, ptr %74)
+  %75 = load ptr, ptr getelementptr inbounds nuw (i8, ptr @TEXT$, i16 10), !tbaa !2
+  %76 = getelementptr i8, ptr %75, i16 24
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string63, ptr %76)
+  %77 = load ptr, ptr getelementptr inbounds nuw (i8, ptr @TEXT$, i16 10), !tbaa !2
+  %78 = getelementptr i8, ptr %77, i16 40
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string64, ptr %78)
+  %79 = load ptr, ptr getelementptr inbounds nuw (i8, ptr @TEXT$, i16 10), !tbaa !2
+  %80 = getelementptr i8, ptr %79, i16 56
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string65, ptr %80)
+  %81 = load ptr, ptr getelementptr inbounds nuw (i8, ptr @TEXT$, i16 10), !tbaa !2
+  %82 = getelementptr i8, ptr %81, i16 72
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string66, ptr %82)
+  %83 = load ptr, ptr getelementptr inbounds nuw (i8, ptr @TEXT$, i16 10), !tbaa !2
+  %84 = getelementptr i8, ptr %83, i16 88
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string67, ptr %84)
+  %85 = load ptr, ptr getelementptr inbounds nuw (i8, ptr @TEXT$, i16 10), !tbaa !2
+  %86 = getelementptr i8, ptr %85, i16 104
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string68, ptr %86)
+  %87 = load ptr, ptr getelementptr inbounds nuw (i8, ptr @TEXT$, i16 10), !tbaa !2
+  %88 = getelementptr i8, ptr %87, i16 120
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string69, ptr %88)
+  %89 = load ptr, ptr getelementptr inbounds nuw (i8, ptr @TEXT$, i16 10), !tbaa !2
+  %90 = getelementptr i8, ptr %89, i16 136
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string70, ptr %90)
   %91 = load ptr, ptr getelementptr inbounds nuw (i8, ptr @TEXT$, i16 10), !tbaa !2
-  %92 = getelementptr i8, ptr %91, i16 16
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string39, ptr %92)
+  %92 = getelementptr i8, ptr %91, i16 152
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string71, ptr %92)
   %93 = load ptr, ptr getelementptr inbounds nuw (i8, ptr @TEXT$, i16 10), !tbaa !2
-  %94 = getelementptr i8, ptr %93, i16 32
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string40, ptr %94)
+  %94 = getelementptr i8, ptr %93, i16 168
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string72, ptr %94)
   %95 = load ptr, ptr getelementptr inbounds nuw (i8, ptr @TEXT$, i16 10), !tbaa !2
-  %96 = getelementptr i8, ptr %95, i16 48
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string41, ptr %96)
+  %96 = getelementptr i8, ptr %95, i16 184
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string73, ptr %96)
   %97 = load ptr, ptr getelementptr inbounds nuw (i8, ptr @TEXT$, i16 10), !tbaa !2
-  %98 = getelementptr i8, ptr %97, i16 64
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string42, ptr %98)
+  %98 = getelementptr i8, ptr %97, i16 12
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string74, ptr %98)
   %99 = load ptr, ptr getelementptr inbounds nuw (i8, ptr @TEXT$, i16 10), !tbaa !2
-  %100 = getelementptr i8, ptr %99, i16 80
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string43, ptr %100)
+  %100 = getelementptr i8, ptr %99, i16 28
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string75, ptr %100)
   %101 = load ptr, ptr getelementptr inbounds nuw (i8, ptr @TEXT$, i16 10), !tbaa !2
-  %102 = getelementptr i8, ptr %101, i16 96
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string44, ptr %102)
+  %102 = getelementptr i8, ptr %101, i16 44
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string76, ptr %102)
   %103 = load ptr, ptr getelementptr inbounds nuw (i8, ptr @TEXT$, i16 10), !tbaa !2
-  %104 = getelementptr i8, ptr %103, i16 112
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string45, ptr %104)
+  %104 = getelementptr i8, ptr %103, i16 60
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string77, ptr %104)
   %105 = load ptr, ptr getelementptr inbounds nuw (i8, ptr @TEXT$, i16 10), !tbaa !2
-  %106 = getelementptr i8, ptr %105, i16 128
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string46, ptr %106)
+  %106 = getelementptr i8, ptr %105, i16 76
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string78, ptr %106)
   %107 = load ptr, ptr getelementptr inbounds nuw (i8, ptr @TEXT$, i16 10), !tbaa !2
-  %108 = getelementptr i8, ptr %107, i16 144
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string47, ptr %108)
+  %108 = getelementptr i8, ptr %107, i16 92
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string79, ptr %108)
   %109 = load ptr, ptr getelementptr inbounds nuw (i8, ptr @TEXT$, i16 10), !tbaa !2
-  %110 = getelementptr i8, ptr %109, i16 160
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string48, ptr %110)
+  %110 = getelementptr i8, ptr %109, i16 108
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string80, ptr %110)
   %111 = load ptr, ptr getelementptr inbounds nuw (i8, ptr @TEXT$, i16 10), !tbaa !2
-  %112 = getelementptr i8, ptr %111, i16 176
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string49, ptr %112)
+  %112 = getelementptr i8, ptr %111, i16 124
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string81, ptr %112)
   %113 = load ptr, ptr getelementptr inbounds nuw (i8, ptr @TEXT$, i16 10), !tbaa !2
-  %114 = getelementptr i8, ptr %113, i16 4
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string50, ptr %114)
+  %114 = getelementptr i8, ptr %113, i16 140
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string82, ptr %114)
   %115 = load ptr, ptr getelementptr inbounds nuw (i8, ptr @TEXT$, i16 10), !tbaa !2
-  %116 = getelementptr i8, ptr %115, i16 20
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string51, ptr %116)
+  %116 = getelementptr i8, ptr %115, i16 156
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string83, ptr %116)
   %117 = load ptr, ptr getelementptr inbounds nuw (i8, ptr @TEXT$, i16 10), !tbaa !2
-  %118 = getelementptr i8, ptr %117, i16 36
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string52, ptr %118)
+  %118 = getelementptr i8, ptr %117, i16 172
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string84, ptr %118)
   %119 = load ptr, ptr getelementptr inbounds nuw (i8, ptr @TEXT$, i16 10), !tbaa !2
-  %120 = getelementptr i8, ptr %119, i16 52
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string53, ptr %120)
-  %121 = load ptr, ptr getelementptr inbounds nuw (i8, ptr @TEXT$, i16 10), !tbaa !2
-  %122 = getelementptr i8, ptr %121, i16 68
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string54, ptr %122)
-  %123 = load ptr, ptr getelementptr inbounds nuw (i8, ptr @TEXT$, i16 10), !tbaa !2
-  %124 = getelementptr i8, ptr %123, i16 84
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string55, ptr %124)
-  %125 = load ptr, ptr getelementptr inbounds nuw (i8, ptr @TEXT$, i16 10), !tbaa !2
-  %126 = getelementptr i8, ptr %125, i16 100
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string56, ptr %126)
-  %127 = load ptr, ptr getelementptr inbounds nuw (i8, ptr @TEXT$, i16 10), !tbaa !2
-  %128 = getelementptr i8, ptr %127, i16 116
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string57, ptr %128)
-  %129 = load ptr, ptr getelementptr inbounds nuw (i8, ptr @TEXT$, i16 10), !tbaa !2
-  %130 = getelementptr i8, ptr %129, i16 132
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string58, ptr %130)
-  %131 = load ptr, ptr getelementptr inbounds nuw (i8, ptr @TEXT$, i16 10), !tbaa !2
-  %132 = getelementptr i8, ptr %131, i16 148
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string59, ptr %132)
-  %133 = load ptr, ptr getelementptr inbounds nuw (i8, ptr @TEXT$, i16 10), !tbaa !2
-  %134 = getelementptr i8, ptr %133, i16 164
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string60, ptr %134)
-  %135 = load ptr, ptr getelementptr inbounds nuw (i8, ptr @TEXT$, i16 10), !tbaa !2
-  %136 = getelementptr i8, ptr %135, i16 180
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string61, ptr %136)
-  %137 = load ptr, ptr getelementptr inbounds nuw (i8, ptr @TEXT$, i16 10), !tbaa !2
-  %138 = getelementptr i8, ptr %137, i16 8
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string62, ptr %138)
-  %139 = load ptr, ptr getelementptr inbounds nuw (i8, ptr @TEXT$, i16 10), !tbaa !2
-  %140 = getelementptr i8, ptr %139, i16 24
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string63, ptr %140)
-  %141 = load ptr, ptr getelementptr inbounds nuw (i8, ptr @TEXT$, i16 10), !tbaa !2
-  %142 = getelementptr i8, ptr %141, i16 40
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string64, ptr %142)
-  %143 = load ptr, ptr getelementptr inbounds nuw (i8, ptr @TEXT$, i16 10), !tbaa !2
-  %144 = getelementptr i8, ptr %143, i16 56
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string65, ptr %144)
-  %145 = load ptr, ptr getelementptr inbounds nuw (i8, ptr @TEXT$, i16 10), !tbaa !2
-  %146 = getelementptr i8, ptr %145, i16 72
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string66, ptr %146)
-  %147 = load ptr, ptr getelementptr inbounds nuw (i8, ptr @TEXT$, i16 10), !tbaa !2
-  %148 = getelementptr i8, ptr %147, i16 88
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string67, ptr %148)
-  %149 = load ptr, ptr getelementptr inbounds nuw (i8, ptr @TEXT$, i16 10), !tbaa !2
-  %150 = getelementptr i8, ptr %149, i16 104
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string68, ptr %150)
-  %151 = load ptr, ptr getelementptr inbounds nuw (i8, ptr @TEXT$, i16 10), !tbaa !2
-  %152 = getelementptr i8, ptr %151, i16 120
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string69, ptr %152)
-  %153 = load ptr, ptr getelementptr inbounds nuw (i8, ptr @TEXT$, i16 10), !tbaa !2
-  %154 = getelementptr i8, ptr %153, i16 136
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string70, ptr %154)
-  %155 = load ptr, ptr getelementptr inbounds nuw (i8, ptr @TEXT$, i16 10), !tbaa !2
-  %156 = getelementptr i8, ptr %155, i16 152
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string71, ptr %156)
-  %157 = load ptr, ptr getelementptr inbounds nuw (i8, ptr @TEXT$, i16 10), !tbaa !2
-  %158 = getelementptr i8, ptr %157, i16 168
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string72, ptr %158)
-  %159 = load ptr, ptr getelementptr inbounds nuw (i8, ptr @TEXT$, i16 10), !tbaa !2
-  %160 = getelementptr i8, ptr %159, i16 184
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string73, ptr %160)
-  %161 = load ptr, ptr getelementptr inbounds nuw (i8, ptr @TEXT$, i16 10), !tbaa !2
-  %162 = getelementptr i8, ptr %161, i16 12
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string74, ptr %162)
-  %163 = load ptr, ptr getelementptr inbounds nuw (i8, ptr @TEXT$, i16 10), !tbaa !2
-  %164 = getelementptr i8, ptr %163, i16 28
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string75, ptr %164)
-  %165 = load ptr, ptr getelementptr inbounds nuw (i8, ptr @TEXT$, i16 10), !tbaa !2
-  %166 = getelementptr i8, ptr %165, i16 44
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string76, ptr %166)
-  %167 = load ptr, ptr getelementptr inbounds nuw (i8, ptr @TEXT$, i16 10), !tbaa !2
-  %168 = getelementptr i8, ptr %167, i16 60
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string77, ptr %168)
-  %169 = load ptr, ptr getelementptr inbounds nuw (i8, ptr @TEXT$, i16 10), !tbaa !2
-  %170 = getelementptr i8, ptr %169, i16 76
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string78, ptr %170)
-  %171 = load ptr, ptr getelementptr inbounds nuw (i8, ptr @TEXT$, i16 10), !tbaa !2
-  %172 = getelementptr i8, ptr %171, i16 92
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string79, ptr %172)
-  %173 = load ptr, ptr getelementptr inbounds nuw (i8, ptr @TEXT$, i16 10), !tbaa !2
-  %174 = getelementptr i8, ptr %173, i16 108
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string80, ptr %174)
-  %175 = load ptr, ptr getelementptr inbounds nuw (i8, ptr @TEXT$, i16 10), !tbaa !2
-  %176 = getelementptr i8, ptr %175, i16 124
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string81, ptr %176)
-  %177 = load ptr, ptr getelementptr inbounds nuw (i8, ptr @TEXT$, i16 10), !tbaa !2
-  %178 = getelementptr i8, ptr %177, i16 140
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string82, ptr %178)
-  %179 = load ptr, ptr getelementptr inbounds nuw (i8, ptr @TEXT$, i16 10), !tbaa !2
-  %180 = getelementptr i8, ptr %179, i16 156
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string83, ptr %180)
-  %181 = load ptr, ptr getelementptr inbounds nuw (i8, ptr @TEXT$, i16 10), !tbaa !2
-  %182 = getelementptr i8, ptr %181, i16 172
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string84, ptr %182)
-  %183 = load ptr, ptr getelementptr inbounds nuw (i8, ptr @TEXT$, i16 10), !tbaa !2
-  %184 = getelementptr i8, ptr %183, i16 188
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string85, ptr %184)
+  %120 = getelementptr i8, ptr %119, i16 188
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string85, ptr %120)
   tail call cc 1000 addrspace(1) void @llrm.qb.B$SCLS(i16 -1)
   store i32 65536, ptr getelementptr inbounds nuw (i8, ptr @$arguments$85, i16 32), align 16
   tail call cc 1000 addrspace(1) void @INITCROSFADEPICS(ptr getelementptr inbounds nuw (i8, ptr @$arguments$85, i16 32), ptr getelementptr inbounds nuw (i8, ptr @$arguments$85, i16 34))
@@ -667,182 +586,99 @@ b17:
   store i32 256, ptr getelementptr inbounds nuw (i8, ptr @$arguments$85, i16 40), align 8
   store i32 0, ptr getelementptr inbounds nuw (i8, ptr @$arguments$85, i16 44), align 4
   tail call cc 1000 addrspace(1) void @FADEFROMCOLOR(ptr getelementptr inbounds nuw (i8, ptr @$arguments$85, i16 36), ptr getelementptr inbounds nuw (i8, ptr @$arguments$85, i16 38), ptr getelementptr inbounds nuw (i8, ptr @$arguments$85, i16 40), ptr getelementptr inbounds nuw (i8, ptr @$arguments$85, i16 42), ptr getelementptr inbounds nuw (i8, ptr @$arguments$85, i16 44), ptr getelementptr inbounds nuw (i8, ptr @$arguments$85, i16 46))
-  %185 = load i16, ptr @"XIT%", !tbaa !2
-  %186 = icmp eq i16 %185, 1
-  br i1 %186, label %220, label %b30
+  %121 = load i16, ptr @"XIT%", !tbaa !2
+  %122 = icmp eq i16 %121, 1
+  br i1 %122, label %b28, label %b30
 
 b18:
-  %187 = phi i16 [ %219, %b27 ], [ 0, %b16 ]
-  %188 = phi i16 [ %218, %b27 ], [ 1, %b16 ]
-  %189 = icmp sgt i16 %188, -1
-  %190 = load i16, ptr getelementptr inbounds nuw (i8, ptr @$data, i16 8), align 8, !tbaa !2
-  br i1 %189, label %b19, label %b20
+  %123 = phi i16 [ %153, %b27 ], [ 0, %b16 ]
+  %124 = phi i16 [ %152, %b27 ], [ 1, %b16 ]
+  %125 = icmp sgt i16 %124, -1
+  br i1 %125, label %b19, label %b20
 
 b19:
-  %191 = icmp sgt i16 %187, %190
-  br i1 %191, label %b22, label %b21
+  %126 = load i16, ptr getelementptr inbounds nuw (i8, ptr @$data, i16 8), align 8, !tbaa !2
+  %127 = icmp sgt i16 %123, %126
+  br i1 %127, label %b22, label %b21
 
 b20:
-  %192 = icmp slt i16 %187, %190
-  br i1 %192, label %b22, label %b21
+  %128 = load i16, ptr getelementptr inbounds nuw (i8, ptr @$data, i16 8), align 8, !tbaa !2
+  %129 = icmp slt i16 %123, %128
+  br i1 %129, label %b22, label %b21
 
 b21:
-  store i16 0, ptr @"X%", !tbaa !2
   store i32 65551, ptr getelementptr inbounds nuw (i8, ptr @$data, i16 12), align 4
-  %193 = shl i16 %187, 4
-  %194 = add i16 %193, %89
+  %130 = shl i16 %123, 4
+  %131 = add i16 %130, %25
   br label %b23
 
 b22:
-  %195 = load i16, ptr @"I%", !tbaa !2
-  %196 = load i16, ptr getelementptr inbounds nuw (i8, ptr @$data, i16 6), !tbaa !2
-  %197 = add nsw i16 %196, %195
-  store i16 %197, ptr @"I%", !tbaa !2
+  %132 = load i16, ptr getelementptr inbounds nuw (i8, ptr @$data, i16 6), !tbaa !2
+  %133 = add nsw i16 %132, %18
   br label %b13
 
 b23:
-  %198 = phi i16 [ %216, %204 ], [ 0, %b21 ]
-  %199 = phi i16 [ %215, %204 ], [ 1, %b21 ]
-  %200 = icmp sgt i16 %199, -1
-  %201 = load i16, ptr getelementptr inbounds nuw (i8, ptr @$data, i16 12), align 4, !tbaa !2
-  br i1 %200, label %b24, label %b25
+  %134 = phi i16 [ %151, %b26 ], [ 0, %b21 ]
+  %135 = phi i16 [ %150, %b26 ], [ 1, %b21 ]
+  %136 = icmp sgt i16 %135, -1
+  br i1 %136, label %b24, label %b25
 
 b24:
-  %202 = icmp sgt i16 %198, %201
-  br i1 %202, label %b27, label %204
+  %137 = load i16, ptr getelementptr inbounds nuw (i8, ptr @$data, i16 12), align 4, !tbaa !2
+  %138 = icmp sgt i16 %134, %137
+  br i1 %138, label %b27, label %b26
 
 b25:
-  %203 = icmp slt i16 %198, %201
-  br i1 %203, label %b27, label %204
+  %139 = load i16, ptr getelementptr inbounds nuw (i8, ptr @$data, i16 12), align 4, !tbaa !2
+  %140 = icmp slt i16 %134, %139
+  br i1 %140, label %b27, label %b26
 
-204:
+b26:
   tail call cc 1000 addrspace(1) void @llrm.qb.B$GET3(i16 1, ptr addrspace(1) addrspacecast (ptr @C$ to ptr addrspace(1)), i16 0)
-  %205 = load i16, ptr @"X%", !tbaa !2
-  %206 = add i16 %194, %205
-  %207 = shl i16 %206, 1
-  %208 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"FONTS%", i16 2), !tbaa !2
-  %209 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"FONTS%", i16 10), !tbaa !2
-  %210 = inttoptr i16 %208 to ptr addrspace(2)
-  %211 = addrspacecast ptr addrspace(2) %210 to ptr addrspace(1)
-  %212 = getelementptr i8, ptr addrspace(1) %211, i16 %209
-  %213 = getelementptr i8, ptr addrspace(1) %212, i16 %207
-  %data2 = load ptr, ptr getelementptr inbounds nuw (i8, ptr @C$, i16 2)
+  %141 = add i16 %131, %134
+  %142 = shl i16 %141, 1
+  %143 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"FONTS%", i16 2), !tbaa !2
+  %144 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"FONTS%", i16 10), !tbaa !2
+  %145 = inttoptr i16 %143 to ptr addrspace(2), !llrm.descriptor !85
+  %146 = addrspacecast ptr addrspace(2) %145 to ptr addrspace(1)
+  %147 = getelementptr i8, ptr addrspace(1) %146, i16 %144
+  %148 = getelementptr i8, ptr addrspace(1) %147, i16 %142
+  %data2 = load ptr, ptr getelementptr (i8, ptr @C$, i16 2)
   %byte2 = load i8, ptr %data2
-  %214 = zext i8 %byte2 to i16
-  store i16 %214, ptr addrspace(1) %213, !tbaa !10
-  %215 = load i16, ptr getelementptr inbounds nuw (i8, ptr @$data, i16 14), !tbaa !2
-  %216 = add nsw i16 %215, %205
-  store i16 %216, ptr @"X%", !tbaa !2
+  %149 = zext i8 %byte2 to i16
+  store i16 %149, ptr addrspace(1) %148, !tbaa !14
+  %150 = load i16, ptr getelementptr inbounds nuw (i8, ptr @$data, i16 14), !tbaa !2
+  %151 = add nsw i16 %150, %134
   br label %b23
 
 b27:
-  %217 = load i16, ptr @"Y%", !tbaa !2
-  %218 = load i16, ptr getelementptr inbounds nuw (i8, ptr @$data, i16 10), !tbaa !2
-  %219 = add nsw i16 %218, %217
-  store i16 %219, ptr @"Y%", !tbaa !2
+  %152 = load i16, ptr getelementptr inbounds nuw (i8, ptr @$data, i16 10), !tbaa !2
+  %153 = add nsw i16 %152, %123
   br label %b18
 
-220:
+b28:
   store i16 2, ptr @"XIT%", !tbaa !2
-  tail call void @llrm.ia16.out.i8(i16 967, i8 0) memory(inaccessiblemem: readwrite)
-  %221 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"R%", i16 2), !tbaa !2
-  %222 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"R%", i16 10), !tbaa !2
-  %223 = inttoptr i16 %221 to ptr addrspace(2)
-  %224 = addrspacecast ptr addrspace(2) %223 to ptr addrspace(1)
-  %225 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"G%", i16 2), !tbaa !2
-  %226 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"G%", i16 10), !tbaa !2
-  %227 = inttoptr i16 %225 to ptr addrspace(2)
-  %228 = addrspacecast ptr addrspace(2) %227 to ptr addrspace(1)
-  %229 = getelementptr i8, ptr addrspace(1) %228, i16 %226
-  %230 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"B%", i16 2), !tbaa !2
-  %231 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"B%", i16 10), !tbaa !2
-  %232 = inttoptr i16 %230 to ptr addrspace(2)
-  %233 = addrspacecast ptr addrspace(2) %232 to ptr addrspace(1)
-  %234 = getelementptr i8, ptr addrspace(1) %233, i16 %231
-  %235 = getelementptr i8, ptr addrspace(1) %224, i16 %222
-  br label %236
-
-236:
-  %237 = phi i16 [ %250, %236 ], [ -512, %220 ]
-  %238 = getelementptr i8, ptr addrspace(1) %235, i16 %237
-  %239 = getelementptr i8, ptr addrspace(1) %238, i16 512
-  %240 = tail call i8 @llrm.ia16.in.i8(i16 969) memory(inaccessiblemem: readwrite)
-  %241 = zext i8 %240 to i16
-  store i16 %241, ptr addrspace(1) %239, !tbaa !60
-  %242 = getelementptr i8, ptr addrspace(1) %229, i16 %237
-  %243 = getelementptr i8, ptr addrspace(1) %242, i16 512
-  %244 = tail call i8 @llrm.ia16.in.i8(i16 969) memory(inaccessiblemem: readwrite)
-  %245 = zext i8 %244 to i16
-  store i16 %245, ptr addrspace(1) %243, !tbaa !62
-  %246 = getelementptr i8, ptr addrspace(1) %234, i16 %237
-  %247 = getelementptr i8, ptr addrspace(1) %246, i16 512
-  %248 = tail call i8 @llrm.ia16.in.i8(i16 969) memory(inaccessiblemem: readwrite)
-  %249 = zext i8 %248 to i16
-  store i16 %249, ptr addrspace(1) %247, !tbaa !64
-  %250 = add nsw i16 %237, 2
-  %exitcond3 = icmp eq i16 %250, 0
-  br i1 %exitcond3, label %251, label %236
-
-251:
+  tail call cc 1000 addrspace(1) void @GETPAL()
   store i32 16711680, ptr getelementptr inbounds nuw (i8, ptr @$arguments$85, i16 48), align 16
   store i32 64, ptr getelementptr inbounds nuw (i8, ptr @$arguments$85, i16 52), align 4
   store i32 0, ptr getelementptr inbounds nuw (i8, ptr @$arguments$85, i16 56), align 8
   tail call cc 1000 addrspace(1) void @FADETOCOLOR(ptr getelementptr inbounds nuw (i8, ptr @$arguments$85, i16 48), ptr getelementptr inbounds nuw (i8, ptr @$arguments$85, i16 50), ptr getelementptr inbounds nuw (i8, ptr @$arguments$85, i16 52), ptr getelementptr inbounds nuw (i8, ptr @$arguments$85, i16 54), ptr getelementptr inbounds nuw (i8, ptr @$arguments$85, i16 56), ptr getelementptr inbounds nuw (i8, ptr @$arguments$85, i16 58))
-  br label %3
+  br label %b2
 
 b30:
   tail call cc 1000 addrspace(1) void @CROSFADE(ptr @"R%", ptr @"R1%", ptr @"G%", ptr @"G1%", ptr @"B%", ptr @"B1%")
-  %252 = load i16, ptr @"XIT%", !tbaa !2
-  %253 = icmp eq i16 %252, 1
-  br i1 %253, label %254, label %b34
+  %154 = load i16, ptr @"XIT%", !tbaa !2
+  %155 = icmp eq i16 %154, 1
+  br i1 %155, label %b32, label %b34
 
-254:
+b32:
   store i16 2, ptr @"XIT%", !tbaa !2
-  tail call void @llrm.ia16.out.i8(i16 967, i8 0) memory(inaccessiblemem: readwrite)
-  %255 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"R%", i16 2), !tbaa !2
-  %256 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"R%", i16 10), !tbaa !2
-  %257 = inttoptr i16 %255 to ptr addrspace(2)
-  %258 = addrspacecast ptr addrspace(2) %257 to ptr addrspace(1)
-  %259 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"G%", i16 2), !tbaa !2
-  %260 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"G%", i16 10), !tbaa !2
-  %261 = inttoptr i16 %259 to ptr addrspace(2)
-  %262 = addrspacecast ptr addrspace(2) %261 to ptr addrspace(1)
-  %263 = getelementptr i8, ptr addrspace(1) %262, i16 %260
-  %264 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"B%", i16 2), !tbaa !2
-  %265 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"B%", i16 10), !tbaa !2
-  %266 = inttoptr i16 %264 to ptr addrspace(2)
-  %267 = addrspacecast ptr addrspace(2) %266 to ptr addrspace(1)
-  %268 = getelementptr i8, ptr addrspace(1) %267, i16 %265
-  %269 = getelementptr i8, ptr addrspace(1) %258, i16 %256
-  br label %270
-
-270:
-  %271 = phi i16 [ %284, %270 ], [ -512, %254 ]
-  %272 = getelementptr i8, ptr addrspace(1) %269, i16 %271
-  %273 = getelementptr i8, ptr addrspace(1) %272, i16 512
-  %274 = tail call i8 @llrm.ia16.in.i8(i16 969) memory(inaccessiblemem: readwrite)
-  %275 = zext i8 %274 to i16
-  store i16 %275, ptr addrspace(1) %273, !tbaa !60
-  %276 = getelementptr i8, ptr addrspace(1) %263, i16 %271
-  %277 = getelementptr i8, ptr addrspace(1) %276, i16 512
-  %278 = tail call i8 @llrm.ia16.in.i8(i16 969) memory(inaccessiblemem: readwrite)
-  %279 = zext i8 %278 to i16
-  store i16 %279, ptr addrspace(1) %277, !tbaa !62
-  %280 = getelementptr i8, ptr addrspace(1) %268, i16 %271
-  %281 = getelementptr i8, ptr addrspace(1) %280, i16 512
-  %282 = tail call i8 @llrm.ia16.in.i8(i16 969) memory(inaccessiblemem: readwrite)
-  %283 = zext i8 %282 to i16
-  store i16 %283, ptr addrspace(1) %281, !tbaa !64
-  %284 = add nsw i16 %271, 2
-  %exitcond2 = icmp eq i16 %284, 0
-  br i1 %exitcond2, label %285, label %270
-
-285:
+  tail call cc 1000 addrspace(1) void @GETPAL()
   store i32 16711680, ptr getelementptr inbounds nuw (i8, ptr @$arguments$85, i16 60), align 4
   store i32 64, ptr getelementptr inbounds nuw (i8, ptr @$arguments$85, i16 64), align 16
   store i32 0, ptr getelementptr inbounds nuw (i8, ptr @$arguments$85, i16 68), align 4
   tail call cc 1000 addrspace(1) void @FADETOCOLOR(ptr getelementptr inbounds nuw (i8, ptr @$arguments$85, i16 60), ptr getelementptr inbounds nuw (i8, ptr @$arguments$85, i16 62), ptr getelementptr inbounds nuw (i8, ptr @$arguments$85, i16 64), ptr getelementptr inbounds nuw (i8, ptr @$arguments$85, i16 66), ptr getelementptr inbounds nuw (i8, ptr @$arguments$85, i16 68), ptr getelementptr inbounds nuw (i8, ptr @$arguments$85, i16 70))
-  br label %3
+  br label %b2
 
 b34:
   store i32 65537, ptr getelementptr inbounds nuw (i8, ptr @$arguments$85, i16 72), align 8
@@ -850,111 +686,33 @@ b34:
   tail call cc 1000 addrspace(1) void @SETCROSFADEPAL(ptr @"R%", ptr @"R1%", ptr @"G%", ptr @"G1%", ptr @"B%", ptr @"B1%")
   store i32 131073, ptr getelementptr inbounds nuw (i8, ptr @$arguments$85, i16 76), align 4
   tail call cc 1000 addrspace(1) void @INITCROSFADEPICS(ptr getelementptr inbounds nuw (i8, ptr @$arguments$85, i16 76), ptr getelementptr inbounds nuw (i8, ptr @$arguments$85, i16 78))
-  %286 = load i16, ptr @"XIT%", !tbaa !2
-  %287 = icmp eq i16 %286, 1
-  br i1 %287, label %288, label %b38
+  %156 = load i16, ptr @"XIT%", !tbaa !2
+  %157 = icmp eq i16 %156, 1
+  br i1 %157, label %b36, label %b38
 
-288:
+b36:
   store i16 2, ptr @"XIT%", !tbaa !2
-  tail call void @llrm.ia16.out.i8(i16 967, i8 0) memory(inaccessiblemem: readwrite)
-  %289 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"R%", i16 2), !tbaa !2
-  %290 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"R%", i16 10), !tbaa !2
-  %291 = inttoptr i16 %289 to ptr addrspace(2)
-  %292 = addrspacecast ptr addrspace(2) %291 to ptr addrspace(1)
-  %293 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"G%", i16 2), !tbaa !2
-  %294 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"G%", i16 10), !tbaa !2
-  %295 = inttoptr i16 %293 to ptr addrspace(2)
-  %296 = addrspacecast ptr addrspace(2) %295 to ptr addrspace(1)
-  %297 = getelementptr i8, ptr addrspace(1) %296, i16 %294
-  %298 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"B%", i16 2), !tbaa !2
-  %299 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"B%", i16 10), !tbaa !2
-  %300 = inttoptr i16 %298 to ptr addrspace(2)
-  %301 = addrspacecast ptr addrspace(2) %300 to ptr addrspace(1)
-  %302 = getelementptr i8, ptr addrspace(1) %301, i16 %299
-  %303 = getelementptr i8, ptr addrspace(1) %292, i16 %290
-  br label %304
-
-304:
-  %305 = phi i16 [ %318, %304 ], [ -512, %288 ]
-  %306 = getelementptr i8, ptr addrspace(1) %303, i16 %305
-  %307 = getelementptr i8, ptr addrspace(1) %306, i16 512
-  %308 = tail call i8 @llrm.ia16.in.i8(i16 969) memory(inaccessiblemem: readwrite)
-  %309 = zext i8 %308 to i16
-  store i16 %309, ptr addrspace(1) %307, !tbaa !60
-  %310 = getelementptr i8, ptr addrspace(1) %297, i16 %305
-  %311 = getelementptr i8, ptr addrspace(1) %310, i16 512
-  %312 = tail call i8 @llrm.ia16.in.i8(i16 969) memory(inaccessiblemem: readwrite)
-  %313 = zext i8 %312 to i16
-  store i16 %313, ptr addrspace(1) %311, !tbaa !62
-  %314 = getelementptr i8, ptr addrspace(1) %302, i16 %305
-  %315 = getelementptr i8, ptr addrspace(1) %314, i16 512
-  %316 = tail call i8 @llrm.ia16.in.i8(i16 969) memory(inaccessiblemem: readwrite)
-  %317 = zext i8 %316 to i16
-  store i16 %317, ptr addrspace(1) %315, !tbaa !64
-  %318 = add nsw i16 %305, 2
-  %exitcond1 = icmp eq i16 %318, 0
-  br i1 %exitcond1, label %319, label %304
-
-319:
+  tail call cc 1000 addrspace(1) void @GETPAL()
   store i32 16711680, ptr getelementptr inbounds nuw (i8, ptr @$arguments$85, i16 80), align 16
   store i32 64, ptr getelementptr inbounds nuw (i8, ptr @$arguments$85, i16 84), align 4
   store i32 0, ptr getelementptr inbounds nuw (i8, ptr @$arguments$85, i16 88), align 8
   tail call cc 1000 addrspace(1) void @FADETOCOLOR(ptr getelementptr inbounds nuw (i8, ptr @$arguments$85, i16 80), ptr getelementptr inbounds nuw (i8, ptr @$arguments$85, i16 82), ptr getelementptr inbounds nuw (i8, ptr @$arguments$85, i16 84), ptr getelementptr inbounds nuw (i8, ptr @$arguments$85, i16 86), ptr getelementptr inbounds nuw (i8, ptr @$arguments$85, i16 88), ptr getelementptr inbounds nuw (i8, ptr @$arguments$85, i16 90))
-  br label %3
+  br label %b2
 
 b38:
   tail call cc 1000 addrspace(1) void @CROSFADE(ptr @"R%", ptr @"R1%", ptr @"G%", ptr @"G1%", ptr @"B%", ptr @"B1%")
-  %320 = load i16, ptr @"XIT%", !tbaa !2
-  %321 = icmp eq i16 %320, 1
-  br i1 %321, label %322, label %b46
+  %158 = load i16, ptr @"XIT%", !tbaa !2
+  %159 = icmp eq i16 %158, 1
+  br i1 %159, label %b40, label %b46
 
-322:
+b40:
   store i16 2, ptr @"XIT%", !tbaa !2
-  tail call void @llrm.ia16.out.i8(i16 967, i8 0) memory(inaccessiblemem: readwrite)
-  %323 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"R%", i16 2), !tbaa !2
-  %324 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"R%", i16 10), !tbaa !2
-  %325 = inttoptr i16 %323 to ptr addrspace(2)
-  %326 = addrspacecast ptr addrspace(2) %325 to ptr addrspace(1)
-  %327 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"G%", i16 2), !tbaa !2
-  %328 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"G%", i16 10), !tbaa !2
-  %329 = inttoptr i16 %327 to ptr addrspace(2)
-  %330 = addrspacecast ptr addrspace(2) %329 to ptr addrspace(1)
-  %331 = getelementptr i8, ptr addrspace(1) %330, i16 %328
-  %332 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"B%", i16 2), !tbaa !2
-  %333 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"B%", i16 10), !tbaa !2
-  %334 = inttoptr i16 %332 to ptr addrspace(2)
-  %335 = addrspacecast ptr addrspace(2) %334 to ptr addrspace(1)
-  %336 = getelementptr i8, ptr addrspace(1) %335, i16 %333
-  %337 = getelementptr i8, ptr addrspace(1) %326, i16 %324
-  br label %338
-
-338:
-  %339 = phi i16 [ %352, %338 ], [ -512, %322 ]
-  %340 = getelementptr i8, ptr addrspace(1) %337, i16 %339
-  %341 = getelementptr i8, ptr addrspace(1) %340, i16 512
-  %342 = tail call i8 @llrm.ia16.in.i8(i16 969) memory(inaccessiblemem: readwrite)
-  %343 = zext i8 %342 to i16
-  store i16 %343, ptr addrspace(1) %341, !tbaa !60
-  %344 = getelementptr i8, ptr addrspace(1) %331, i16 %339
-  %345 = getelementptr i8, ptr addrspace(1) %344, i16 512
-  %346 = tail call i8 @llrm.ia16.in.i8(i16 969) memory(inaccessiblemem: readwrite)
-  %347 = zext i8 %346 to i16
-  store i16 %347, ptr addrspace(1) %345, !tbaa !62
-  %348 = getelementptr i8, ptr addrspace(1) %336, i16 %339
-  %349 = getelementptr i8, ptr addrspace(1) %348, i16 512
-  %350 = tail call i8 @llrm.ia16.in.i8(i16 969) memory(inaccessiblemem: readwrite)
-  %351 = zext i8 %350 to i16
-  store i16 %351, ptr addrspace(1) %349, !tbaa !64
-  %352 = add nsw i16 %339, 2
-  %exitcond = icmp eq i16 %352, 0
-  br i1 %exitcond, label %353, label %338
-
-353:
+  tail call cc 1000 addrspace(1) void @GETPAL()
   store i32 16711680, ptr getelementptr inbounds nuw (i8, ptr @$arguments$85, i16 92), align 4
   store i32 64, ptr getelementptr inbounds nuw (i8, ptr @$arguments$85, i16 96), align 16
   store i32 0, ptr getelementptr inbounds nuw (i8, ptr @$arguments$85, i16 100), align 4
   tail call cc 1000 addrspace(1) void @FADETOCOLOR(ptr getelementptr inbounds nuw (i8, ptr @$arguments$85, i16 92), ptr getelementptr inbounds nuw (i8, ptr @$arguments$85, i16 94), ptr getelementptr inbounds nuw (i8, ptr @$arguments$85, i16 96), ptr getelementptr inbounds nuw (i8, ptr @$arguments$85, i16 98), ptr getelementptr inbounds nuw (i8, ptr @$arguments$85, i16 100), ptr getelementptr inbounds nuw (i8, ptr @$arguments$85, i16 102))
-  br label %3
+  br label %b2
 
 b46:
   store i32 131074, ptr getelementptr inbounds nuw (i8, ptr @$arguments$85, i16 116), align 4
@@ -963,9 +721,9 @@ b46:
   store i32 196610, ptr getelementptr inbounds nuw (i8, ptr @$arguments$85, i16 120), align 8
   tail call cc 1000 addrspace(1) void @INITCROSFADEPICS(ptr getelementptr inbounds nuw (i8, ptr @$arguments$85, i16 120), ptr getelementptr inbounds nuw (i8, ptr @$arguments$85, i16 122))
   tail call cc 1000 addrspace(1) void @CROSFADE(ptr @"R%", ptr @"R1%", ptr @"G%", ptr @"G1%", ptr @"B%", ptr @"B1%")
-  %354 = load i16, ptr @"XIT%", !tbaa !2
-  %355 = icmp eq i16 %354, 1
-  br i1 %355, label %b48, label %b54
+  %160 = load i16, ptr @"XIT%", !tbaa !2
+  %161 = icmp eq i16 %160, 1
+  br i1 %161, label %b48, label %b54
 
 b48:
   store i16 2, ptr @"XIT%", !tbaa !2
@@ -974,7 +732,7 @@ b48:
   store i32 64, ptr getelementptr inbounds nuw (i8, ptr @$arguments$85, i16 128), align 16
   store i32 0, ptr getelementptr inbounds nuw (i8, ptr @$arguments$85, i16 132), align 4
   tail call cc 1000 addrspace(1) void @FADETOCOLOR(ptr getelementptr inbounds nuw (i8, ptr @$arguments$85, i16 124), ptr getelementptr inbounds nuw (i8, ptr @$arguments$85, i16 126), ptr getelementptr inbounds nuw (i8, ptr @$arguments$85, i16 128), ptr getelementptr inbounds nuw (i8, ptr @$arguments$85, i16 130), ptr getelementptr inbounds nuw (i8, ptr @$arguments$85, i16 132), ptr getelementptr inbounds nuw (i8, ptr @$arguments$85, i16 134))
-  br label %3
+  br label %b2
 
 b54:
   tail call cc 1000 addrspace(1) void @GETPAL()
@@ -982,9 +740,9 @@ b54:
   store i32 4129024, ptr getelementptr inbounds nuw (i8, ptr @$arguments$85, i16 152), align 8
   store i32 4128831, ptr getelementptr inbounds nuw (i8, ptr @$arguments$85, i16 156), align 4
   tail call cc 1000 addrspace(1) void @FADETOCOLOR(ptr getelementptr inbounds nuw (i8, ptr @$arguments$85, i16 148), ptr getelementptr inbounds nuw (i8, ptr @$arguments$85, i16 150), ptr getelementptr inbounds nuw (i8, ptr @$arguments$85, i16 152), ptr getelementptr inbounds nuw (i8, ptr @$arguments$85, i16 154), ptr getelementptr inbounds nuw (i8, ptr @$arguments$85, i16 156), ptr getelementptr inbounds nuw (i8, ptr @$arguments$85, i16 158))
-  %356 = load i16, ptr @"XIT%", !tbaa !2
-  %357 = icmp eq i16 %356, 1
-  br i1 %357, label %b56, label %3
+  %162 = load i16, ptr @"XIT%", !tbaa !2
+  %163 = icmp eq i16 %162, 1
+  br i1 %163, label %b56, label %b2
 
 b56:
   store i16 2, ptr @"XIT%", !tbaa !2
@@ -993,56 +751,54 @@ b56:
   store i32 64, ptr getelementptr inbounds nuw (i8, ptr @$arguments$85, i16 164), align 4
   store i32 0, ptr getelementptr inbounds nuw (i8, ptr @$arguments$85, i16 168), align 8
   tail call cc 1000 addrspace(1) void @FADETOCOLOR(ptr getelementptr inbounds nuw (i8, ptr @$arguments$85, i16 160), ptr getelementptr inbounds nuw (i8, ptr @$arguments$85, i16 162), ptr getelementptr inbounds nuw (i8, ptr @$arguments$85, i16 164), ptr getelementptr inbounds nuw (i8, ptr @$arguments$85, i16 166), ptr getelementptr inbounds nuw (i8, ptr @$arguments$85, i16 168), ptr getelementptr inbounds nuw (i8, ptr @$arguments$85, i16 170))
-  br label %3
+  br label %b2
 
 b63:
-  %358 = phi i16 [ -1654, %34 ], [ %373, %b66 ]
-  %359 = phi i16 [ 0, %34 ], [ %372, %b66 ]
-  %360 = sitofp i16 %359 to float
-  %361 = fdiv float %360, 5.000000e+01
-  %362 = tail call float @llvm.fabs.f32(float %361)
-  %363 = fcmp ogt float %362, 0x41E0000000000000
-  br i1 %363, label %b65, label %b66
+  %164 = phi i16 [ -1654, %b2 ], [ %179, %b66 ]
+  %165 = phi i16 [ 0, %b2 ], [ %178, %b66 ]
+  %166 = uitofp nneg i16 %165 to float
+  %167 = fdiv float %166, 5.000000e+01
+  %168 = tail call float @llvm.fabs.f32(float %167)
+  %169 = fcmp ogt float %168, 0x41E0000000000000
+  br i1 %169, label %b65, label %b66, !prof !83
 
 b64:
-  store i16 827, ptr @"I%", align 2
   store i16 826, ptr getelementptr inbounds nuw (i8, ptr @$arguments$85, i16 192), align 16, !tbaa !2
   store i32 99, ptr getelementptr inbounds nuw (i8, ptr @$data, i16 20), align 4, !tbaa !2
   store i32 1, ptr getelementptr inbounds nuw (i8, ptr @$data, i16 24), align 8, !tbaa !2
-  %364 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"YPK&", i16 2), !tbaa !2
-  %365 = inttoptr i16 %364 to ptr addrspace(2)
-  %366 = addrspacecast ptr addrspace(2) %365 to ptr addrspace(1)
+  %170 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"YPK&", i16 2), !tbaa !2
+  %171 = inttoptr i16 %170 to ptr addrspace(2), !llrm.descriptor !85
+  %172 = addrspacecast ptr addrspace(2) %171 to ptr addrspace(1)
   br label %b70
 
 b65:
-  store i16 %359, ptr @"I%", align 2
-  store i16 %359, ptr getelementptr inbounds nuw (i8, ptr @$arguments$85, i16 192), align 16, !tbaa !2
+  store i16 %165, ptr getelementptr inbounds nuw (i8, ptr @$arguments$85, i16 192), align 16, !tbaa !2
   tail call cc 1000 addrspace(1) void @llrm.qb.B$SERR(i16 5) cold
   unreachable
 
 b66:
-  %367 = tail call float @llvm.sin.f32(float %361)
+  %173 = tail call float @llvm.sin.f32(float %167)
   store i16 48, ptr getelementptr inbounds nuw (i8, ptr @$arguments$85, i16 196), align 4, !tbaa !2
-  %368 = fmul float %367, 4.800000e+01
-  %369 = tail call i16 @llvm.lrint.i16.f32(float %368)
-  %370 = getelementptr i8, ptr @"FSIN1%", i16 %358
-  %371 = getelementptr i8, ptr %370, i16 1750
-  store i16 %369, ptr %371, !tbaa !2
-  %372 = add nuw nsw i16 %359, 1
-  %373 = add nsw i16 %358, 2
-  %exitcond7 = icmp eq i16 %373, 0
-  br i1 %exitcond7, label %b64, label %b63
+  %174 = fmul float %173, 4.800000e+01
+  %175 = tail call i16 @llvm.lrint.i16.f32(float %174)
+  %176 = getelementptr i8, ptr @"FSIN1%", i16 %164
+  %177 = getelementptr i8, ptr %176, i16 1750
+  store i16 %175, ptr %177, !tbaa !4
+  %178 = add nuw nsw i16 %165, 1
+  %179 = add nsw i16 %164, 2
+  %exitcond = icmp eq i16 %179, 0
+  br i1 %exitcond, label %b64, label %b63
 
 b70:
-  %374 = phi ptr addrspace(1) [ %366, %b64 ], [ %377, %b70 ]
-  %375 = phi i32 [ 0, %b64 ], [ %376, %b70 ]
-  store i32 %375, ptr addrspace(1) %374, !tbaa !12
-  %376 = add nuw nsw i32 %375, 320
-  %377 = getelementptr i8, ptr addrspace(1) %374, i16 4
-  %exitcond6 = icmp eq i32 %376, 64000
-  br i1 %exitcond6, label %378, label %b70
+  %180 = phi ptr addrspace(1) [ %172, %b64 ], [ %183, %b70 ]
+  %181 = phi i32 [ 0, %b64 ], [ %182, %b70 ]
+  store i32 %181, ptr addrspace(1) %180, !tbaa !16
+  %182 = add nuw nsw i32 %181, 320
+  %183 = getelementptr i8, ptr addrspace(1) %180, i16 4
+  %exitcond1 = icmp eq i32 %182, 64000
+  br i1 %exitcond1, label %b71, label %b70
 
-378:
+b71:
   tail call cc 1000 addrspace(1) void @ACTIONS3D()
   store i16 5, ptr getelementptr inbounds nuw (i8, ptr @$arguments$85, i16 198), !tbaa !2
   tail call cc 1000 addrspace(1) void @BENCHMARK(ptr getelementptr inbounds nuw (i8, ptr @$arguments$85, i16 198))
@@ -1077,22 +833,22 @@ b70:
   store i16 0, ptr @"GI%", !tbaa !2
   tail call cc 1000 addrspace(1) void @llrm.qb.B$OPEN(ptr @A$, i16 2, i16 -1, i16 32)
   tail call cc 1000 addrspace(1) void @llrm.qb.B$GET3(i16 2, ptr addrspace(1) addrspacecast (ptr @GI$ to ptr addrspace(1)), i16 0)
-  %data1 = load ptr, ptr getelementptr inbounds nuw (i8, ptr @GI$, i16 2)
+  %data1 = load ptr, ptr getelementptr (i8, ptr @GI$, i16 2)
   %byte1 = load i8, ptr %data1
-  %379 = zext i8 %byte1 to i16
-  store i16 %379, ptr @"GI%", !tbaa !2
+  %184 = zext i8 %byte1 to i16
+  store i16 %184, ptr @"GI%", !tbaa !2
   tail call cc 1000 addrspace(1) void @llrm.qb.B$GET3(i16 2, ptr addrspace(1) addrspacecast (ptr @GG$ to ptr addrspace(1)), i16 0)
-  %data = load ptr, ptr getelementptr inbounds nuw (i8, ptr @GG$, i16 2)
+  %data = load ptr, ptr getelementptr (i8, ptr @GG$, i16 2)
   %byte = load i8, ptr %data
-  %380 = zext i8 %byte to i16
-  store i16 %380, ptr @"GG%", !tbaa !2
+  %185 = zext i8 %byte to i16
+  store i16 %185, ptr @"GG%", !tbaa !2
   br label %b72
 
 b72:
-  %381 = tail call cc 1000 addrspace(1) ptr @llrm.qb.B$INKY()
-  %382 = tail call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr %381, ptr @$string92)
-  %383 = icmp ne i16 %382, 0
-  br i1 %383, label %b72, label %b74
+  %186 = tail call cc 1000 addrspace(1) ptr @llrm.qb.B$INKY()
+  %187 = tail call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr %186, ptr @$string92)
+  %188 = icmp ne i16 %187, 0
+  br i1 %188, label %b72, label %b74
 
 b74:
   store i16 96, ptr @"PX%", !tbaa !2
@@ -1100,105 +856,87 @@ b74:
   store i16 90, ptr @"PA%", !tbaa !2
   store i16 3, ptr @"PS%", !tbaa !2
   store i32 20971580, ptr getelementptr inbounds nuw (i8, ptr @$arguments$85, i16 220), align 4
-  store float 1.875000e-01, ptr @"RA!", !tbaa !2
+  store float 1.875000e-01, ptr @"RA!", align 4, !tbaa !2
   store i16 30, ptr getelementptr inbounds nuw (i8, ptr @$arguments$85, i16 224), align 16, !tbaa !2
-  %384 = fdiv float 3.000000e+01, 0x404CA66660000000
-  %385 = tail call float @llvm.fabs.f32(float %384)
-  %386 = fcmp ogt float %385, 0x41E0000000000000
-  br i1 %386, label %b75, label %b76
+  %189 = fdiv float 3.000000e+01, 0x404CA66660000000
+  %190 = tail call float @llvm.fabs.f32(float %189)
+  %191 = fcmp ogt float %190, 0x41E0000000000000
+  br i1 %191, label %b75, label %b76, !prof !83
 
 b75:
   tail call cc 1000 addrspace(1) void @llrm.qb.B$SERR(i16 5) cold
   unreachable
 
 b76:
-  %387 = tail call float @llvm.sin.f32(float %384)
-  %388 = tail call float @llvm.cos.f32(float %384)
-  %389 = fdiv float %387, %388
+  %192 = tail call float @llvm.sin.f32(float %189)
+  %193 = tail call float @llvm.cos.f32(float %189)
+  %194 = fdiv float %192, %193
   store i16 160, ptr getelementptr inbounds nuw (i8, ptr @$arguments$85, i16 226), !tbaa !2
-  %390 = fdiv float 1.600000e+02, %389
-  %391 = tail call i16 @llvm.lrint.i16.f32(float %390)
-  store i16 %391, ptr @"DPP%", !tbaa !2
+  %195 = fdiv float 1.600000e+02, %194
+  %196 = tail call i16 @llvm.lrint.i16.f32(float %195)
+  store i16 %196, ptr @"DPP%", !tbaa !2
   store i16 0, ptr @"MAP%", !tbaa !2
   store i16 0, ptr @"K%", !tbaa !2
   store i16 0, ptr @"FPS%", !tbaa !2
   store i16 0, ptr @"FILEI%", !tbaa !2
-  %392 = tail call cc 1000 addrspace(1) ptr @llrm.qb.B$INKY()
-  %393 = tail call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr %392, ptr @$string94)
-  %394 = icmp eq i16 %393, 0
-  br i1 %394, label %395, label %b3
-
-395:
-  br label %b78
+  br label %b77
 
 b77:
-  %396 = tail call cc 1000 addrspace(1) ptr @llrm.qb.B$INKY()
-  %397 = tail call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr %396, ptr @$string94)
-  %398 = icmp eq i16 %397, 0
-  br i1 %398, label %b78, label %b3
+  %197 = tail call cc 1000 addrspace(1) ptr @llrm.qb.B$INKY()
+  %198 = tail call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr %197, ptr @$string94)
+  %199 = icmp eq i16 %198, 0
+  br i1 %199, label %b78, label %b3
 
 b78:
-  %399 = load i16, ptr @"FPS%", !tbaa !2
-  %400 = add i16 %399, 1
-  store i16 %400, ptr @"FPS%", !tbaa !2
-  %401 = icmp slt i16 %400, 3500
-  br i1 %401, label %402, label %406
-
-402:
-  %403 = icmp eq i16 %400, 558
-  br i1 %403, label %410, label %404
-
-404:
-  %405 = icmp eq i16 %400, 2148
-  br i1 %405, label %b83, label %411
-
-406:
-  %407 = icmp eq i16 %400, 3500
-  br i1 %407, label %410, label %408
-
-408:
-  %409 = icmp eq i16 %400, 4760
-  br i1 %409, label %b83, label %411
+  %200 = load i16, ptr @"FPS%", !tbaa !2
+  %201 = add i16 %200, 1
+  store i16 %201, ptr @"FPS%", !tbaa !2
+  switch i16 %201, label %b91 [
+    i16 558, label %202
+    i16 2148, label %b83
+    i16 3500, label %202
+    i16 4760, label %b83
+  ]
 
 b83:
-  br label %410
+  br label %202
 
-410:
-  %sink = phi i16 [ 0, %b83 ], [ 1, %406 ], [ 1, %402 ]
+202:
+  %sink = phi i16 [ 0, %b83 ], [ 1, %b78 ], [ 1, %b78 ]
   store i16 %sink, ptr @"MAP%", !tbaa !2
-  br label %411
+  br label %b91
 
-411:
-  %412 = tail call i8 @llrm.ia16.in.i8(i16 96) memory(inaccessiblemem: readwrite)
-  %413 = icmp eq i8 %412, 1
-  br i1 %413, label %414, label %415
+b91:
+  %203 = tail call i8 @llrm.ia16.in.i8(i16 96) memory(inaccessiblemem: readwrite)
+  %204 = icmp eq i8 %203, 1
+  br i1 %204, label %205, label %206
 
-414:
+205:
   store i16 1, ptr @"XIT%", !tbaa !2
-  br label %415
+  br label %206
 
-415:
+206:
   tail call cc 1000 addrspace(1) void @LOADRECORD()
   tail call cc 1000 addrspace(1) void @ACTIONS()
-  %416 = load i16, ptr @"PY%", !tbaa !2
-  %417 = sdiv i16 %416, 16
-  %418 = getelementptr inbounds [2 x i8], ptr @"MUL128%", i16 %417
-  %419 = load i16, ptr %418, !tbaa !2
-  %420 = load i16, ptr @"PX%", !tbaa !2
-  %421 = sdiv i16 %420, 16
-  %422 = getelementptr [2 x i8], ptr @"SP%", i16 %419
-  %423 = getelementptr [2 x i8], ptr %422, i16 %421
-  store i16 64, ptr %423, !tbaa !2
+  %207 = load i16, ptr @"PY%", !tbaa !2
+  %208 = sdiv i16 %207, 16
+  %209 = getelementptr inbounds [2 x i8], ptr @"MUL128%", i16 %208
+  %210 = load i16, ptr %209, !tbaa !4
+  %211 = load i16, ptr @"PX%", !tbaa !2
+  %212 = sdiv i16 %211, 16
+  %213 = getelementptr [2 x i8], ptr @"SP%", i16 %210
+  %214 = getelementptr [2 x i8], ptr %213, i16 %212
+  store i16 64, ptr %214, !tbaa !4
   tail call cc 1000 addrspace(1) void @INTERSECTIONS()
   tail call cc 1000 addrspace(1) void @OUTPUT0()
-  %424 = load i16, ptr @"FILEI%", !tbaa !2
-  %425 = icmp eq i16 %424, 20
-  br i1 %425, label %b3, label %b77
+  %215 = load i16, ptr @"FILEI%", !tbaa !2
+  %216 = icmp eq i16 %215, 20
+  br i1 %216, label %b3, label %b77
 }
 
 define cc 1000 void @ACTIONS() addrspace(1) "llrm-fp-eval"="x87-extended" norecurse {
 b1:
-  %0 = load i16, ptr @"KON%.3", !tbaa !2
+  %0 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"KON%", i16 150), !tbaa !4
   %1 = icmp eq i16 %0, 1
   br i1 %1, label %b8, label %b14
 
@@ -1215,7 +953,7 @@ b10:
   br label %b14
 
 b14:
-  %6 = load i16, ptr @"KON%.4", !tbaa !2
+  %6 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"KON%", i16 154), !tbaa !4
   %7 = icmp eq i16 %6, 1
   br i1 %7, label %b15, label %b21
 
@@ -1232,7 +970,7 @@ b17:
   br label %b21
 
 b21:
-  %12 = load i16, ptr @"KON%.2", !tbaa !2
+  %12 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"KON%", i16 144), !tbaa !4
   %13 = icmp eq i16 %12, 1
   br i1 %13, label %b22, label %b35
 
@@ -1242,7 +980,7 @@ b22:
   %16 = fdiv float %15, 0x404CA66660000000
   %17 = tail call float @llvm.fabs.f32(float %16)
   %18 = fcmp ogt float %17, 0x41E0000000000000
-  br i1 %18, label %b24, label %b27
+  br i1 %18, label %b24, label %b27, !prof !83
 
 b24:
   tail call cc 1000 addrspace(1) void @llrm.qb.B$SERR(i16 5) cold
@@ -1263,11 +1001,11 @@ b27:
   %29 = load i16, ptr @"PY%", !tbaa !2
   %30 = sdiv i16 %29, 64
   %31 = getelementptr inbounds [2 x i8], ptr @"MUL32%", i16 %30
-  %32 = load i16, ptr %31, !tbaa !2
+  %32 = load i16, ptr %31, !tbaa !4
   %33 = sdiv i16 %28, 64
   %34 = getelementptr [2 x i8], ptr @"CD%", i16 %32
   %35 = getelementptr [2 x i8], ptr %34, i16 %33
-  %36 = load i16, ptr %35, !tbaa !2
+  %36 = load i16, ptr %35, !tbaa !4
   %37 = icmp eq i16 %36, 1
   br i1 %37, label %b28, label %b30
 
@@ -1282,17 +1020,17 @@ b30:
   store i16 %40, ptr @"PY%", !tbaa !2
   %41 = sdiv i16 %40, 64
   %42 = getelementptr inbounds [2 x i8], ptr @"MUL32%", i16 %41
-  %43 = load i16, ptr %42, !tbaa !2
+  %43 = load i16, ptr %42, !tbaa !4
   %44 = getelementptr [2 x i8], ptr @"CD%", i16 %43
   %45 = getelementptr [2 x i8], ptr %44, i16 %39
-  %46 = load i16, ptr %45, !tbaa !2
+  %46 = load i16, ptr %45, !tbaa !4
   %47 = icmp eq i16 %46, 1
   %spec.store.select = select i1 %47, i16 %29, i16 %40
   store i16 %spec.store.select, ptr @"PY%"
   br label %b35
 
 b35:
-  %48 = load i16, ptr @"KON%.5", !tbaa !2
+  %48 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"KON%", i16 160), !tbaa !4
   %49 = icmp eq i16 %48, 1
   br i1 %49, label %b36, label %b49
 
@@ -1302,7 +1040,7 @@ b36:
   %52 = fdiv float %51, 0x404CA66660000000
   %53 = tail call float @llvm.fabs.f32(float %52)
   %54 = fcmp ogt float %53, 0x41E0000000000000
-  br i1 %54, label %b38, label %b41
+  br i1 %54, label %b38, label %b41, !prof !83
 
 b38:
   tail call cc 1000 addrspace(1) void @llrm.qb.B$SERR(i16 5) cold
@@ -1323,11 +1061,11 @@ b41:
   %65 = load i16, ptr @"PY%", !tbaa !2
   %66 = sdiv i16 %65, 64
   %67 = getelementptr inbounds [2 x i8], ptr @"MUL32%", i16 %66
-  %68 = load i16, ptr %67, !tbaa !2
+  %68 = load i16, ptr %67, !tbaa !4
   %69 = sdiv i16 %64, 64
   %70 = getelementptr [2 x i8], ptr @"CD%", i16 %68
   %71 = getelementptr [2 x i8], ptr %70, i16 %69
-  %72 = load i16, ptr %71, !tbaa !2
+  %72 = load i16, ptr %71, !tbaa !4
   %73 = icmp eq i16 %72, 1
   br i1 %73, label %b42, label %b44
 
@@ -1342,17 +1080,17 @@ b44:
   store i16 %76, ptr @"PY%", !tbaa !2
   %77 = sdiv i16 %76, 64
   %78 = getelementptr inbounds [2 x i8], ptr @"MUL32%", i16 %77
-  %79 = load i16, ptr %78, !tbaa !2
+  %79 = load i16, ptr %78, !tbaa !4
   %80 = getelementptr [2 x i8], ptr @"CD%", i16 %79
   %81 = getelementptr [2 x i8], ptr %80, i16 %75
-  %82 = load i16, ptr %81, !tbaa !2
+  %82 = load i16, ptr %81, !tbaa !4
   %83 = icmp eq i16 %82, 1
   %spec.store.select1 = select i1 %83, i16 %65, i16 %76
   store i16 %spec.store.select1, ptr @"PY%"
   br label %b49
 
 b49:
-  %84 = load i16, ptr @"KON%.1", !tbaa !2
+  %84 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"KON%", i16 30), !tbaa !4
   %85 = icmp eq i16 %84, 1
   br i1 %85, label %b50, label %b56
 
@@ -1364,9 +1102,9 @@ b50:
   br label %b56
 
 b56:
-  %89 = load i16, ptr @"KON%.0", !tbaa !2
+  %89 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"KON%", i16 2), !tbaa !4
   %90 = icmp eq i16 %89, 1
-  br i1 %90, label %b57, label %91
+  br i1 %90, label %b57, label %91, !prof !83
 
 91:
   br label %b60
@@ -1385,7 +1123,7 @@ b62:
   ret void
 }
 
-define cc 1000 void @ACTIONS3D() addrspace(1) noinline "llrm-fp-eval"="x87-extended" norecurse {
+define cc 1000 void @ACTIONS3D() addrspace(1) noinline runtimeframe "llrm-fp-eval"="x87-extended" norecurse {
 b1:
   %0 = alloca float
   %1 = alloca float
@@ -1502,25 +1240,33 @@ b1:
   store i16 0, ptr @"K%", !tbaa !2
   tail call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string97, ptr @GI$)
   tail call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string98, ptr @GG$)
-  store float 0.000000e+00, ptr @"XP!", !tbaa !2
+  store float 0.000000e+00, ptr @"XP!", align 4, !tbaa !2
+  store float 0.000000e+00, ptr @"YP!", align 4, !tbaa !2
+  store float 8.000000e+02, ptr @"ZP!", align 4, !tbaa !2
   %56 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"ZPO%", i16 2), !tbaa !2
-  %57 = inttoptr i16 %56 to ptr addrspace(2)
+  %57 = inttoptr i16 %56 to ptr addrspace(2), !llrm.descriptor !86
   %58 = addrspacecast ptr addrspace(2) %57 to ptr addrspace(1)
   %59 = getelementptr i8, ptr addrspace(1) %58, i16 2
-  store i16 100, ptr addrspace(1) %59, !tbaa !14
+  store i16 100, ptr addrspace(1) %59, !tbaa !18
   %60 = getelementptr i8, ptr addrspace(1) %58, i16 4
-  store i16 200, ptr addrspace(1) %60, !tbaa !14
+  store i16 200, ptr addrspace(1) %60, !tbaa !18
   %61 = getelementptr i8, ptr addrspace(1) %58, i16 6
-  store i16 600, ptr addrspace(1) %61, !tbaa !14
+  store i16 600, ptr addrspace(1) %61, !tbaa !18
   %62 = getelementptr i8, ptr addrspace(1) %58, i16 8
-  store i16 800, ptr addrspace(1) %62, !tbaa !14
+  store i16 800, ptr addrspace(1) %62, !tbaa !18
   %63 = getelementptr i8, ptr addrspace(1) %58, i16 10
-  store i16 300, ptr addrspace(1) %63, !tbaa !14
+  store i16 300, ptr addrspace(1) %63, !tbaa !18
   %64 = getelementptr i8, ptr addrspace(1) %58, i16 12
-  store i16 300, ptr addrspace(1) %64, !tbaa !14
+  store i16 300, ptr addrspace(1) %64, !tbaa !18
   tail call cc 1000 addrspace(1) void @llrm.qb.B$CSCN(i16 1, i16 13, i16 2)
   tail call cc 1000 addrspace(1) void @llrm.qb.B$COLR(i16 1, i16 255, i16 2)
   store i16 -24576, ptr @b$seg, !tbaa !2
+  store float 0.000000e+00, ptr @"XC!", align 4, !tbaa !2
+  store float 0.000000e+00, ptr @"YC!", align 4, !tbaa !2
+  store float 0.000000e+00, ptr @"ZC!", align 4, !tbaa !2
+  store float 0.000000e+00, ptr @"RXC!", align 4, !tbaa !2
+  store float 0.000000e+00, ptr @"RYC!", align 4, !tbaa !2
+  store float 0.000000e+00, ptr @"RZC!", align 4, !tbaa !2
   call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string100, ptr nonnull %55)
   call cc 1000 addrspace(1) void @llrm.qb.B$OPEN(ptr nonnull %55, i16 2, i16 -1, i16 32)
   store i16 0, ptr @"K%", !tbaa !2
@@ -1528,7 +1274,10 @@ b1:
   call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr %65, ptr nonnull %54)
   %66 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %54, ptr @$string101)
   %67 = icmp eq i16 %66, 0
-  br i1 %67, label %b6, label %71
+  br i1 %67, label %b6, label %68, !prof !115
+
+68:
+  br label %b8
 
 b2:
   store i16 0, ptr @"FILEI%", !tbaa !2
@@ -1540,71 +1289,25 @@ b2:
   call cc 1000 addrspace(1) void @llrm.qb.B$STDL(ptr nonnull %3)
   ret void
 
-b4:
-  %68 = call cc 1000 addrspace(1) ptr @llrm.qb.B$INKY()
-  call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr %68, ptr nonnull %54)
-  %69 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %54, ptr @$string101)
-  %70 = icmp eq i16 %69, 0
-  br i1 %70, label %b6, label %71
-
 b6:
   call cc 1000 addrspace(1) void @llrm.qb.B$CEND()
   unreachable
 
-71:
-  %72 = phi float [ 8.000000e+02, %b1 ], [ %694, %b4 ]
-  %73 = phi float [ 0.000000e+00, %b1 ], [ %692, %b4 ]
-  %74 = phi float [ 0.000000e+00, %b1 ], [ %621, %b4 ]
-  %75 = phi float [ 0.000000e+00, %b1 ], [ %585, %b4 ]
-  %76 = phi float [ 0.000000e+00, %b1 ], [ %603, %b4 ]
-  %77 = phi float [ 0.000000e+00, %b1 ], [ %539, %b4 ]
-  %78 = phi float [ 0.000000e+00, %b1 ], [ %467, %b4 ]
-  %79 = phi float [ 0.000000e+00, %b1 ], [ %509, %b4 ]
-  %80 = load i16, ptr @"GGI%", !tbaa !2
-  %81 = load i16, ptr @"GI%", !tbaa !2
-  %82 = icmp slt i16 %80, %81
-  br i1 %82, label %83, label %85
+b8:
+  call cc 1000 addrspace(1) void @LOAD3DRECORD()
+  %data = load ptr, ptr getelementptr (i8, ptr @GG$, i16 2)
+  %byte = load i8, ptr %data
+  %69 = icmp eq i8 %byte, 0
+  %70 = select i1 %69, ptr @$string102, ptr @GG$
+  call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr %70, ptr nonnull %53)
+  %71 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string103)
+  %72 = icmp eq i16 %71, 0
+  %73 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string104)
+  %74 = icmp eq i16 %73, 0
+  %75 = or i1 %72, %74
+  br i1 %75, label %76, label %77
 
-83:
-  %84 = add nsw i16 %80, 1
-  store i16 %84, ptr @"GGI%", !tbaa !2
-  %data.pre = load ptr, ptr getelementptr inbounds nuw (i8, ptr @GG$, i16 2)
-  br label %90
-
-85:
-  call cc 1000 addrspace(1) void @llrm.qb.B$GET3(i16 2, ptr addrspace(1) addrspacecast (ptr @GI$ to ptr addrspace(1)), i16 0)
-  %data1 = load ptr, ptr getelementptr inbounds nuw (i8, ptr @GI$, i16 2)
-  %byte1 = load i8, ptr %data1
-  %86 = zext i8 %byte1 to i16
-  store i16 %86, ptr @"GI%", !tbaa !2
-  call cc 1000 addrspace(1) void @llrm.qb.B$GET3(i16 2, ptr addrspace(1) addrspacecast (ptr @GG$ to ptr addrspace(1)), i16 0)
-  %data2 = load ptr, ptr getelementptr inbounds nuw (i8, ptr @GG$, i16 2)
-  %byte2 = load i8, ptr %data2
-  %87 = zext i8 %byte2 to i16
-  store i16 %87, ptr @"GG%", !tbaa !2
-  store i16 1, ptr @"GGI%", !tbaa !2
-  %88 = load i16, ptr @"FILEI%", !tbaa !2
-  %89 = add i16 %88, 2
-  store i16 %89, ptr @"FILEI%", !tbaa !2
-  br label %90
-
-90:
-  %data3 = phi ptr [ %data2, %85 ], [ %data.pre, %83 ]
-  %byte = load i8, ptr %data3
-  %91 = icmp eq i8 %byte, 0
-  %92 = select i1 %91, ptr @$string102, ptr @GG$
-  call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr nonnull %92, ptr nonnull %53)
-  %93 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string103)
-  %94 = icmp eq i16 %93, 0
-  %95 = sext i1 %94 to i16
-  %96 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string104)
-  %97 = icmp eq i16 %96, 0
-  %98 = sext i1 %97 to i16
-  %99 = or i16 %98, %95
-  %100 = icmp eq i16 %99, 0
-  br i1 %100, label %b15, label %101
-
-101:
+76:
   store i16 0, ptr %52, !tbaa !2
   store i16 255, ptr %51, !tbaa !2
   store i16 0, ptr %50, !tbaa !2
@@ -1615,35 +1318,15 @@ b6:
   store i16 63, ptr %45, !tbaa !2
   br label %b14
 
-b14:
-  call cc 1000 addrspace(1) void @SETPAL(ptr nonnull %52, ptr nonnull %51, ptr nonnull %50, ptr nonnull %49, ptr nonnull %48, ptr nonnull %47, ptr nonnull %46, ptr nonnull %45)
-  store i16 1, ptr @"OBJ%", !tbaa !2
-  call cc 1000 addrspace(1) void @CREATEOBJECT(ptr @"OBJ%")
-  store i16 64, ptr @"NDTSO%", !tbaa !2
-  store i16 64, ptr @"NDTS%", !tbaa !2
-  call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string105, ptr nonnull %53)
-  %102 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string103)
-  %103 = icmp eq i16 %102, 0
-  %104 = sext i1 %103 to i16
-  %105 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string104)
-  %106 = icmp eq i16 %105, 0
-  %107 = sext i1 %106 to i16
-  %108 = or i16 %107, %104
-  %109 = icmp eq i16 %108, 0
-  br i1 %109, label %b15, label %b14
+77:
+  %78 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string106)
+  %79 = icmp eq i16 %78, 0
+  %80 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string107)
+  %81 = icmp eq i16 %80, 0
+  %82 = or i1 %79, %81
+  br i1 %82, label %83, label %89
 
-b15:
-  %110 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string106)
-  %111 = icmp eq i16 %110, 0
-  %112 = sext i1 %111 to i16
-  %113 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string107)
-  %114 = icmp eq i16 %113, 0
-  %115 = sext i1 %114 to i16
-  %116 = or i16 %115, %112
-  %117 = icmp eq i16 %116, 0
-  br i1 %117, label %b18, label %118
-
-118:
+83:
   store i16 0, ptr %44, !tbaa !2
   store i16 255, ptr %43, !tbaa !2
   store i16 0, ptr %42, !tbaa !2
@@ -1654,35 +1337,29 @@ b15:
   store i16 15, ptr %37, !tbaa !2
   br label %b17
 
-b17:
-  call cc 1000 addrspace(1) void @SETPAL(ptr nonnull %44, ptr nonnull %43, ptr nonnull %42, ptr nonnull %41, ptr nonnull %40, ptr nonnull %39, ptr nonnull %38, ptr nonnull %37)
-  store i16 2, ptr @"OBJ%", !tbaa !2
+b14:
+  call cc 1000 addrspace(1) void @SETPAL(ptr %52, ptr %51, ptr %50, ptr %49, ptr %48, ptr %47, ptr %46, ptr %45)
+  store i16 1, ptr @"OBJ%", !tbaa !2
   call cc 1000 addrspace(1) void @CREATEOBJECT(ptr @"OBJ%")
-  store i16 256, ptr @"NDTSO%", !tbaa !2
-  store i16 256, ptr @"NDTS%", !tbaa !2
-  call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string108, ptr nonnull %53)
-  %119 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string106)
-  %120 = icmp eq i16 %119, 0
-  %121 = sext i1 %120 to i16
-  %122 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string107)
-  %123 = icmp eq i16 %122, 0
-  %124 = sext i1 %123 to i16
-  %125 = or i16 %124, %121
-  %126 = icmp eq i16 %125, 0
-  br i1 %126, label %b18, label %b17
+  store i16 64, ptr @"NDTSO%", !tbaa !2
+  store i16 64, ptr @"NDTS%", !tbaa !2
+  call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string105, ptr nonnull %53)
+  %84 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string103)
+  %85 = icmp eq i16 %84, 0
+  %86 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string104)
+  %87 = icmp eq i16 %86, 0
+  %88 = or i1 %85, %87
+  br i1 %88, label %b14, label %77
 
-b18:
-  %127 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string109)
-  %128 = icmp eq i16 %127, 0
-  %129 = sext i1 %128 to i16
-  %130 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string110)
-  %131 = icmp eq i16 %130, 0
-  %132 = sext i1 %131 to i16
-  %133 = or i16 %132, %129
-  %134 = icmp eq i16 %133, 0
-  br i1 %134, label %b21, label %135
+89:
+  %90 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string109)
+  %91 = icmp eq i16 %90, 0
+  %92 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string110)
+  %93 = icmp eq i16 %92, 0
+  %94 = or i1 %91, %93
+  br i1 %94, label %95, label %101
 
-135:
+95:
   store i16 0, ptr %36, !tbaa !2
   store i16 255, ptr %35, !tbaa !2
   store i16 0, ptr %34, !tbaa !2
@@ -1693,35 +1370,29 @@ b18:
   store i16 47, ptr %29, !tbaa !2
   br label %b20
 
-b20:
-  call cc 1000 addrspace(1) void @SETPAL(ptr nonnull %36, ptr nonnull %35, ptr nonnull %34, ptr nonnull %33, ptr nonnull %32, ptr nonnull %31, ptr nonnull %30, ptr nonnull %29)
-  store i16 3, ptr @"OBJ%", !tbaa !2
+b17:
+  call cc 1000 addrspace(1) void @SETPAL(ptr %44, ptr %43, ptr %42, ptr %41, ptr %40, ptr %39, ptr %38, ptr %37)
+  store i16 2, ptr @"OBJ%", !tbaa !2
   call cc 1000 addrspace(1) void @CREATEOBJECT(ptr @"OBJ%")
-  store i16 512, ptr @"NDTSO%", !tbaa !2
-  store i16 512, ptr @"NDTS%", !tbaa !2
-  call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string111, ptr nonnull %53)
-  %136 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string109)
-  %137 = icmp eq i16 %136, 0
-  %138 = sext i1 %137 to i16
-  %139 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string110)
-  %140 = icmp eq i16 %139, 0
-  %141 = sext i1 %140 to i16
-  %142 = or i16 %141, %138
-  %143 = icmp eq i16 %142, 0
-  br i1 %143, label %b21, label %b20
+  store i16 256, ptr @"NDTSO%", !tbaa !2
+  store i16 256, ptr @"NDTS%", !tbaa !2
+  call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string108, ptr nonnull %53)
+  %96 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string106)
+  %97 = icmp eq i16 %96, 0
+  %98 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string107)
+  %99 = icmp eq i16 %98, 0
+  %100 = or i1 %97, %99
+  br i1 %100, label %b17, label %89
 
-b21:
-  %144 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string112)
-  %145 = icmp eq i16 %144, 0
-  %146 = sext i1 %145 to i16
-  %147 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string113)
-  %148 = icmp eq i16 %147, 0
-  %149 = sext i1 %148 to i16
-  %150 = or i16 %149, %146
-  %151 = icmp eq i16 %150, 0
-  br i1 %151, label %b24, label %152
+101:
+  %102 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string112)
+  %103 = icmp eq i16 %102, 0
+  %104 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string113)
+  %105 = icmp eq i16 %104, 0
+  %106 = or i1 %103, %105
+  br i1 %106, label %107, label %113
 
-152:
+107:
   store i16 0, ptr %28, !tbaa !2
   store i16 255, ptr %27, !tbaa !2
   store i16 0, ptr %26, !tbaa !2
@@ -1732,35 +1403,29 @@ b21:
   store i16 63, ptr %21, !tbaa !2
   br label %b23
 
-b23:
-  call cc 1000 addrspace(1) void @SETPAL(ptr nonnull %28, ptr nonnull %27, ptr nonnull %26, ptr nonnull %25, ptr nonnull %24, ptr nonnull %23, ptr nonnull %22, ptr nonnull %21)
-  store i16 4, ptr @"OBJ%", !tbaa !2
+b20:
+  call cc 1000 addrspace(1) void @SETPAL(ptr %36, ptr %35, ptr %34, ptr %33, ptr %32, ptr %31, ptr %30, ptr %29)
+  store i16 3, ptr @"OBJ%", !tbaa !2
   call cc 1000 addrspace(1) void @CREATEOBJECT(ptr @"OBJ%")
-  store i16 64, ptr @"NDTSO%", !tbaa !2
-  store i16 0, ptr @"NDTS%", !tbaa !2
-  call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string114, ptr nonnull %53)
-  %153 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string112)
-  %154 = icmp eq i16 %153, 0
-  %155 = sext i1 %154 to i16
-  %156 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string113)
-  %157 = icmp eq i16 %156, 0
-  %158 = sext i1 %157 to i16
-  %159 = or i16 %158, %155
-  %160 = icmp eq i16 %159, 0
-  br i1 %160, label %b24, label %b23
+  store i16 512, ptr @"NDTSO%", !tbaa !2
+  store i16 512, ptr @"NDTS%", !tbaa !2
+  call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string111, ptr nonnull %53)
+  %108 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string109)
+  %109 = icmp eq i16 %108, 0
+  %110 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string110)
+  %111 = icmp eq i16 %110, 0
+  %112 = or i1 %109, %111
+  br i1 %112, label %b20, label %101
 
-b24:
-  %161 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string115)
-  %162 = icmp eq i16 %161, 0
-  %163 = sext i1 %162 to i16
-  %164 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string116)
-  %165 = icmp eq i16 %164, 0
-  %166 = sext i1 %165 to i16
-  %167 = or i16 %166, %163
-  %168 = icmp eq i16 %167, 0
-  br i1 %168, label %b27, label %169
+113:
+  %114 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string115)
+  %115 = icmp eq i16 %114, 0
+  %116 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string116)
+  %117 = icmp eq i16 %116, 0
+  %118 = or i1 %115, %117
+  br i1 %118, label %119, label %125
 
-169:
+119:
   store i16 0, ptr %20, !tbaa !2
   store i16 255, ptr %19, !tbaa !2
   store i16 0, ptr %18, !tbaa !2
@@ -1771,36 +1436,29 @@ b24:
   store i16 63, ptr %13, !tbaa !2
   br label %b26
 
-b26:
-  call cc 1000 addrspace(1) void @SETPAL(ptr nonnull %20, ptr nonnull %19, ptr nonnull %18, ptr nonnull %17, ptr nonnull %16, ptr nonnull %15, ptr nonnull %14, ptr nonnull %13)
-  store i16 5, ptr @"OBJ%", !tbaa !2
-  call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string117, ptr nonnull %12)
-  call cc 1000 addrspace(1) void @LOADOBJECT(ptr nonnull %12)
-  call cc 1000 addrspace(1) void @llrm.qb.B$STDL(ptr nonnull %12)
-  store i16 0, ptr @"NDTSO%", !tbaa !2
-  call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string118, ptr nonnull %53)
-  %170 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string115)
-  %171 = icmp eq i16 %170, 0
-  %172 = sext i1 %171 to i16
-  %173 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string116)
-  %174 = icmp eq i16 %173, 0
-  %175 = sext i1 %174 to i16
-  %176 = or i16 %175, %172
-  %177 = icmp eq i16 %176, 0
-  br i1 %177, label %b27, label %b26
+b23:
+  call cc 1000 addrspace(1) void @SETPAL(ptr %28, ptr %27, ptr %26, ptr %25, ptr %24, ptr %23, ptr %22, ptr %21)
+  store i16 4, ptr @"OBJ%", !tbaa !2
+  call cc 1000 addrspace(1) void @CREATEOBJECT(ptr @"OBJ%")
+  store i16 64, ptr @"NDTSO%", !tbaa !2
+  store i16 0, ptr @"NDTS%", !tbaa !2
+  call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string114, ptr nonnull %53)
+  %120 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string112)
+  %121 = icmp eq i16 %120, 0
+  %122 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string113)
+  %123 = icmp eq i16 %122, 0
+  %124 = or i1 %121, %123
+  br i1 %124, label %b23, label %113
 
-b27:
-  %178 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string119)
-  %179 = icmp eq i16 %178, 0
-  %180 = sext i1 %179 to i16
-  %181 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string120)
-  %182 = icmp eq i16 %181, 0
-  %183 = sext i1 %182 to i16
-  %184 = or i16 %183, %180
-  %185 = icmp eq i16 %184, 0
-  br i1 %185, label %b30, label %186
+125:
+  %126 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string119)
+  %127 = icmp eq i16 %126, 0
+  %128 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string120)
+  %129 = icmp eq i16 %128, 0
+  %130 = or i1 %127, %129
+  br i1 %130, label %131, label %137
 
-186:
+131:
   store i16 0, ptr %11, !tbaa !2
   store i16 255, ptr %10, !tbaa !2
   store i16 0, ptr %9, !tbaa !2
@@ -1811,993 +1469,842 @@ b27:
   store i16 47, ptr %4, !tbaa !2
   br label %b29
 
+b26:
+  call cc 1000 addrspace(1) void @SETPAL(ptr %20, ptr %19, ptr %18, ptr %17, ptr %16, ptr %15, ptr %14, ptr %13)
+  store i16 5, ptr @"OBJ%", !tbaa !2
+  call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string117, ptr nonnull %12)
+  call cc 1000 addrspace(1) void @LOADOBJECT(ptr %12)
+  call cc 1000 addrspace(1) void @llrm.qb.B$STDL(ptr nonnull %12)
+  store i16 0, ptr @"NDTSO%", !tbaa !2
+  call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string118, ptr nonnull %53)
+  %132 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string115)
+  %133 = icmp eq i16 %132, 0
+  %134 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string116)
+  %135 = icmp eq i16 %134, 0
+  %136 = or i1 %133, %135
+  br i1 %136, label %b26, label %125
+
+137:
+  %138 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string123)
+  %139 = icmp eq i16 %138, 0
+  %140 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string124)
+  %141 = icmp eq i16 %140, 0
+  %142 = or i1 %139, %141
+  br i1 %142, label %143, label %149
+
+143:
+  br label %157
+
 b29:
-  call cc 1000 addrspace(1) void @SETPAL(ptr nonnull %11, ptr nonnull %10, ptr nonnull %9, ptr nonnull %8, ptr nonnull %7, ptr nonnull %6, ptr nonnull %5, ptr nonnull %4)
+  call cc 1000 addrspace(1) void @SETPAL(ptr %11, ptr %10, ptr %9, ptr %8, ptr %7, ptr %6, ptr %5, ptr %4)
   store i16 6, ptr @"OBJ%", !tbaa !2
   call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string121, ptr nonnull %3)
-  call cc 1000 addrspace(1) void @LOADOBJECT(ptr nonnull %3)
+  call cc 1000 addrspace(1) void @LOADOBJECT(ptr %3)
   call cc 1000 addrspace(1) void @llrm.qb.B$STDL(ptr nonnull %3)
   store i16 0, ptr @"NDTSO%", !tbaa !2
   call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string122, ptr nonnull %53)
-  %187 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string119)
-  %188 = icmp eq i16 %187, 0
-  %189 = sext i1 %188 to i16
-  %190 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string120)
-  %191 = icmp eq i16 %190, 0
-  %192 = sext i1 %191 to i16
-  %193 = or i16 %192, %189
-  %194 = icmp eq i16 %193, 0
-  br i1 %194, label %b30, label %b29
+  %144 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string119)
+  %145 = icmp eq i16 %144, 0
+  %146 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string120)
+  %147 = icmp eq i16 %146, 0
+  %148 = or i1 %145, %147
+  br i1 %148, label %b29, label %137
 
-b30:
-  %195 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string123)
-  %196 = icmp eq i16 %195, 0
-  %197 = sext i1 %196 to i16
-  %198 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string124)
-  %199 = icmp eq i16 %198, 0
-  %200 = sext i1 %199 to i16
-  %201 = or i16 %200, %197
-  %202 = icmp eq i16 %201, 0
-  br i1 %202, label %b33, label %203
+149:
+  %150 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string126)
+  %151 = icmp eq i16 %150, 0
+  %152 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string127)
+  %153 = icmp eq i16 %152, 0
+  %154 = or i1 %151, %153
+  br i1 %154, label %155, label %181
 
-203:
-  br label %204
-
-204:
-  %205 = phi i16 [ 0, %203 ], [ %217, %216 ], [ 0, %b36 ]
-  %206 = mul nuw nsw i16 %205, 20
-  %207 = add nuw nsw i16 %206, -24576
-  store i16 %207, ptr @b$seg, !tbaa !2
-  br label %208
-
-208:
-  %209 = phi i16 [ %215, %208 ], [ -320, %204 ]
-  %210 = load i16, ptr @b$seg, !tbaa !2
-  %211 = inttoptr i16 %210 to ptr addrspace(2)
-  %212 = addrspacecast ptr addrspace(2) %211 to ptr addrspace(1)
-  %213 = getelementptr i8, ptr addrspace(1) %212, i16 %209
-  %214 = getelementptr i8, ptr addrspace(1) %213, i16 320
-  store volatile i8 0, ptr addrspace(1) %214
-  %215 = add nsw i16 %209, 1
-  %exitcond2 = icmp eq i16 %215, 0
-  br i1 %exitcond2, label %216, label %208
-
-216:
-  %217 = add nuw nsw i16 %205, 1
-  %exitcond12 = icmp eq i16 %217, 200
-  br i1 %exitcond12, label %218, label %204
-
-218:
-  store i16 -24576, ptr @b$seg, !tbaa !2
-  %219 = load i16, ptr @"NDTS%", !tbaa !2
-  %220 = load i16, ptr @"NDTSO%", !tbaa !2
-  %221 = sub i16 %219, %220
-  %222 = icmp sgt i16 %221, 0
-  br i1 %222, label %b34, label %b36
-
-b33:
-  %223 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string126)
-  %224 = icmp eq i16 %223, 0
-  %225 = sext i1 %224 to i16
-  %226 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string127)
-  %227 = icmp eq i16 %226, 0
-  %228 = sext i1 %227 to i16
-  %229 = or i16 %228, %225
-  %230 = icmp eq i16 %229, 0
-  br i1 %230, label %b39, label %231
-
-231:
-  %232 = load i16, ptr @"NDTSO%", !tbaa !2
+155:
+  %156 = load i16, ptr @"NDTSO%", !tbaa !2
   br label %b38
 
+157:
+  %158 = phi i16 [ 0, %143 ], [ %170, %169 ], [ 0, %b36 ]
+  %159 = mul nuw nsw i16 %158, 20
+  %160 = add nuw nsw i16 %159, -24576
+  store i16 %160, ptr @b$seg, !tbaa !2
+  br label %161
+
+161:
+  %162 = phi i16 [ %math, %161 ], [ -320, %157 ]
+  %163 = load i16, ptr @b$seg, !tbaa !2
+  %164 = inttoptr i16 %163 to ptr addrspace(2)
+  %165 = addrspacecast ptr addrspace(2) %164 to ptr addrspace(1)
+  %166 = getelementptr i8, ptr addrspace(1) %165, i16 %162
+  %167 = getelementptr i8, ptr addrspace(1) %166, i16 320
+  store volatile i8 0, ptr addrspace(1) %167
+  %168 = call { i16, i1 } @llvm.uadd.with.overflow.i16(i16 %162, i16 1)
+  %math = extractvalue { i16, i1 } %168, 0
+  %ov = extractvalue { i16, i1 } %168, 1
+  br i1 %ov, label %169, label %161
+
+169:
+  %170 = add nuw nsw i16 %158, 1
+  %exitcond11 = icmp eq i16 %170, 200
+  br i1 %exitcond11, label %171, label %157
+
+171:
+  store i16 -24576, ptr @b$seg, !tbaa !2
+  %172 = load i16, ptr @"NDTS%", !tbaa !2
+  %173 = load i16, ptr @"NDTSO%", !tbaa !2
+  %174 = sub i16 %172, %173
+  %175 = icmp sgt i16 %174, 0
+  br i1 %175, label %b34, label %b36
+
 b34:
-  store i16 %221, ptr @"NDTS%", !tbaa !2
+  store i16 %174, ptr @"NDTS%", !tbaa !2
   br label %b36
 
 b36:
   call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string125, ptr nonnull %53)
-  %233 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string123)
-  %234 = icmp eq i16 %233, 0
-  %235 = sext i1 %234 to i16
-  %236 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string124)
-  %237 = icmp eq i16 %236, 0
-  %238 = sext i1 %237 to i16
-  %239 = or i16 %238, %235
-  %240 = icmp eq i16 %239, 0
-  br i1 %240, label %b33, label %204
+  %176 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string123)
+  %177 = icmp eq i16 %176, 0
+  %178 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string124)
+  %179 = icmp eq i16 %178, 0
+  %180 = or i1 %177, %179
+  br i1 %180, label %157, label %149
 
-b38:
-  %241 = load i16, ptr @"NDTS%", !tbaa !2
-  %242 = add i16 %241, %232
-  %243 = icmp slt i16 %242, 4096
-  br i1 %243, label %b40, label %b42
+181:
+  %182 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string129)
+  %183 = icmp eq i16 %182, 0
+  %184 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string130)
+  %185 = icmp eq i16 %184, 0
+  %186 = or i1 %183, %185
+  br i1 %186, label %187, label %196
 
-b39:
-  %244 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string129)
-  %245 = icmp eq i16 %244, 0
-  %246 = sext i1 %245 to i16
-  %247 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string130)
-  %248 = icmp eq i16 %247, 0
-  %249 = sext i1 %248 to i16
-  %250 = or i16 %249, %246
-  %251 = icmp eq i16 %250, 0
-  br i1 %251, label %b45, label %252
-
-252:
+187:
+  store float 0.000000e+00, ptr @"XC!", align 4, !tbaa !2
+  store float 0.000000e+00, ptr @"YC!", align 4, !tbaa !2
+  store float 0.000000e+00, ptr @"ZC!", align 4, !tbaa !2
   br label %b44
 
+b38:
+  %188 = load i16, ptr @"NDTS%", !tbaa !2
+  %189 = add i16 %156, %188
+  %190 = icmp slt i16 %189, 4096
+  br i1 %190, label %b40, label %b42
+
 b40:
-  store i16 %242, ptr @"NDTS%", !tbaa !2
+  store i16 %189, ptr @"NDTS%", !tbaa !2
   br label %b42
 
 b42:
   call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string128, ptr nonnull %53)
-  %253 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string126)
-  %254 = icmp eq i16 %253, 0
-  %255 = sext i1 %254 to i16
-  %256 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string127)
-  %257 = icmp eq i16 %256, 0
-  %258 = sext i1 %257 to i16
-  %259 = or i16 %258, %255
-  %260 = icmp eq i16 %259, 0
-  br i1 %260, label %b39, label %b38
+  %191 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string126)
+  %192 = icmp eq i16 %191, 0
+  %193 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string127)
+  %194 = icmp eq i16 %193, 0
+  %195 = or i1 %192, %194
+  br i1 %195, label %b38, label %181
 
-b44:
-  %261 = load i16, ptr @"OBJ%", !tbaa !2
-  %262 = shl i16 %261, 1
-  %263 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"ZPO%", i16 2), !tbaa !2
-  %264 = inttoptr i16 %263 to ptr addrspace(2)
-  %265 = addrspacecast ptr addrspace(2) %264 to ptr addrspace(1)
-  %266 = getelementptr i8, ptr addrspace(1) %265, i16 %262
-  %267 = load i16, ptr addrspace(1) %266, !tbaa !14
-  %268 = sub i16 0, %267
-  %269 = sitofp i16 %268 to float
-  %270 = fmul float %269, 1.500000e+00
-  %271 = fpround float %270 to float
-  store float %271, ptr @"XP!", !tbaa !2
-  call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string132, ptr nonnull %53)
-  %272 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string129)
-  %273 = icmp eq i16 %272, 0
-  %274 = sext i1 %273 to i16
-  %275 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string130)
-  %276 = icmp eq i16 %275, 0
-  %277 = sext i1 %276 to i16
-  %278 = or i16 %277, %274
-  %279 = icmp eq i16 %278, 0
-  br i1 %279, label %280, label %b44
+196:
+  %197 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string133)
+  %198 = icmp eq i16 %197, 0
+  %199 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string134)
+  %200 = icmp eq i16 %199, 0
+  %201 = or i1 %198, %200
+  br i1 %201, label %202, label %220
 
-280:
-  %281 = sitofp i16 %267 to float
-  %282 = fpround float %281 to float
-  br label %b45
-
-b45:
-  %283 = phi float [ %72, %b39 ], [ %282, %280 ]
-  %284 = phi float [ %73, %b39 ], [ 0.000000e+00, %280 ]
-  %285 = phi float [ %77, %b39 ], [ 0.000000e+00, %280 ]
-  %286 = phi float [ %78, %b39 ], [ 0.000000e+00, %280 ]
-  %287 = phi float [ %79, %b39 ], [ 0.000000e+00, %280 ]
-  %288 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string133)
-  %289 = icmp eq i16 %288, 0
-  %290 = sext i1 %289 to i16
-  %291 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string134)
-  %292 = icmp eq i16 %291, 0
-  %293 = sext i1 %292 to i16
-  %294 = or i16 %293, %290
-  %295 = icmp eq i16 %294, 0
-  br i1 %295, label %b48, label %296
-
-296:
+202:
+  store float 0.000000e+00, ptr @"XC!", align 4, !tbaa !2
+  store float 0.000000e+00, ptr @"YC!", align 4, !tbaa !2
+  store float 0.000000e+00, ptr @"ZC!", align 4, !tbaa !2
   br label %b47
 
-b47:
-  %297 = load i16, ptr @"OBJ%", !tbaa !2
-  %298 = shl i16 %297, 1
-  %299 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"ZPO%", i16 2), !tbaa !2
-  %300 = inttoptr i16 %299 to ptr addrspace(2)
-  %301 = addrspacecast ptr addrspace(2) %300 to ptr addrspace(1)
-  %302 = getelementptr i8, ptr addrspace(1) %301, i16 %298
-  %303 = load i16, ptr addrspace(1) %302, !tbaa !14
-  %304 = sitofp i16 %303 to float
-  %305 = fmul float %304, 1.500000e+00
-  %306 = fpround float %305 to float
-  store float %306, ptr @"XP!", !tbaa !2
-  call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string135, ptr nonnull %53)
-  %307 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string133)
-  %308 = icmp eq i16 %307, 0
-  %309 = sext i1 %308 to i16
-  %310 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string134)
-  %311 = icmp eq i16 %310, 0
-  %312 = sext i1 %311 to i16
-  %313 = or i16 %312, %309
-  %314 = icmp eq i16 %313, 0
-  br i1 %314, label %315, label %b47
+b44:
+  %203 = load i16, ptr @"OBJ%", !tbaa !2
+  %204 = shl i16 %203, 1
+  %205 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"ZPO%", i16 2), !tbaa !2
+  %206 = inttoptr i16 %205 to ptr addrspace(2), !llrm.descriptor !86
+  %207 = addrspacecast ptr addrspace(2) %206 to ptr addrspace(1)
+  %208 = getelementptr i8, ptr addrspace(1) %207, i16 %204
+  %209 = load i16, ptr addrspace(1) %208, !tbaa !18
+  %210 = sub i16 0, %209
+  %211 = sitofp i16 %210 to float
+  %212 = fmul float %211, 1.500000e+00
+  %213 = fpround float %212 to float
+  store float %213, ptr @"XP!", align 4, !tbaa !2
+  store float 0.000000e+00, ptr @"YP!", align 4, !tbaa !2
+  %214 = sitofp i16 %209 to float
+  store float %214, ptr @"ZP!", align 4, !tbaa !2
+  call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string132, ptr nonnull %53)
+  %215 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string129)
+  %216 = icmp eq i16 %215, 0
+  %217 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string130)
+  %218 = icmp eq i16 %217, 0
+  %219 = or i1 %216, %218
+  br i1 %219, label %b44, label %196
 
-315:
-  %316 = fpround float %304 to float
-  br label %b48
+220:
+  %221 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string136)
+  %222 = icmp eq i16 %221, 0
+  %223 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string137)
+  %224 = icmp eq i16 %223, 0
+  %225 = or i1 %222, %224
+  br i1 %225, label %226, label %242
 
-b48:
-  %317 = phi float [ %283, %b45 ], [ %316, %315 ]
-  %318 = phi float [ %284, %b45 ], [ 0.000000e+00, %315 ]
-  %319 = phi float [ %285, %b45 ], [ 0.000000e+00, %315 ]
-  %320 = phi float [ %286, %b45 ], [ 0.000000e+00, %315 ]
-  %321 = phi float [ %287, %b45 ], [ 0.000000e+00, %315 ]
-  %322 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string136)
-  %323 = icmp eq i16 %322, 0
-  %324 = sext i1 %323 to i16
-  %325 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string137)
-  %326 = icmp eq i16 %325, 0
-  %327 = sext i1 %326 to i16
-  %328 = or i16 %327, %324
-  %329 = icmp eq i16 %328, 0
-  br i1 %329, label %b51, label %330
-
-330:
+226:
+  store float 0.000000e+00, ptr @"XC!", align 4, !tbaa !2
+  store float 0.000000e+00, ptr @"YC!", align 4, !tbaa !2
+  store float 0.000000e+00, ptr @"ZC!", align 4, !tbaa !2
   br label %b50
 
-b50:
-  store float 0.000000e+00, ptr @"XP!", !tbaa !2
-  %331 = load i16, ptr @"OBJ%", !tbaa !2
-  %332 = shl i16 %331, 1
-  %333 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"ZPO%", i16 2), !tbaa !2
-  %334 = inttoptr i16 %333 to ptr addrspace(2)
-  %335 = addrspacecast ptr addrspace(2) %334 to ptr addrspace(1)
-  %336 = getelementptr i8, ptr addrspace(1) %335, i16 %332
-  %337 = load i16, ptr addrspace(1) %336, !tbaa !14
-  call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string138, ptr nonnull %53)
-  %338 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string136)
-  %339 = icmp eq i16 %338, 0
-  %340 = sext i1 %339 to i16
-  %341 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string137)
-  %342 = icmp eq i16 %341, 0
-  %343 = sext i1 %342 to i16
-  %344 = or i16 %343, %340
-  %345 = icmp eq i16 %344, 0
-  br i1 %345, label %346, label %b50
+b47:
+  %227 = load i16, ptr @"OBJ%", !tbaa !2
+  %228 = shl i16 %227, 1
+  %229 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"ZPO%", i16 2), !tbaa !2
+  %230 = inttoptr i16 %229 to ptr addrspace(2), !llrm.descriptor !86
+  %231 = addrspacecast ptr addrspace(2) %230 to ptr addrspace(1)
+  %232 = getelementptr i8, ptr addrspace(1) %231, i16 %228
+  %233 = load i16, ptr addrspace(1) %232, !tbaa !18
+  %234 = sitofp i16 %233 to float
+  %235 = fmul float %234, 1.500000e+00
+  %236 = fpround float %235 to float
+  store float %236, ptr @"XP!", align 4, !tbaa !2
+  store float 0.000000e+00, ptr @"YP!", align 4, !tbaa !2
+  store float %234, ptr @"ZP!", align 4, !tbaa !2
+  call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string135, ptr nonnull %53)
+  %237 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string133)
+  %238 = icmp eq i16 %237, 0
+  %239 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string134)
+  %240 = icmp eq i16 %239, 0
+  %241 = or i1 %238, %240
+  br i1 %241, label %b47, label %220
 
-346:
-  %347 = sitofp i16 %337 to float
-  %348 = fmul float %347, 1.500000e+00
-  %349 = fpround float %348 to float
-  %350 = fpround float %347 to float
-  br label %b51
+242:
+  %243 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string139)
+  %244 = icmp eq i16 %243, 0
+  %245 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string140)
+  %246 = icmp eq i16 %245, 0
+  %247 = or i1 %244, %246
+  br i1 %247, label %248, label %264
 
-b51:
-  %351 = phi float [ %317, %b48 ], [ %350, %346 ]
-  %352 = phi float [ %318, %b48 ], [ %349, %346 ]
-  %353 = phi float [ %319, %b48 ], [ 0.000000e+00, %346 ]
-  %354 = phi float [ %320, %b48 ], [ 0.000000e+00, %346 ]
-  %355 = phi float [ %321, %b48 ], [ 0.000000e+00, %346 ]
-  %356 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string139)
-  %357 = icmp eq i16 %356, 0
-  %358 = sext i1 %357 to i16
-  %359 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string140)
-  %360 = icmp eq i16 %359, 0
-  %361 = sext i1 %360 to i16
-  %362 = or i16 %361, %358
-  %363 = icmp eq i16 %362, 0
-  br i1 %363, label %b54, label %364
-
-364:
+248:
+  store float 0.000000e+00, ptr @"XC!", align 4, !tbaa !2
+  store float 0.000000e+00, ptr @"YC!", align 4, !tbaa !2
+  store float 0.000000e+00, ptr @"ZC!", align 4, !tbaa !2
   br label %b53
 
-b53:
-  store float 0.000000e+00, ptr @"XP!", !tbaa !2
-  %365 = load i16, ptr @"OBJ%", !tbaa !2
-  %366 = shl i16 %365, 1
-  %367 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"ZPO%", i16 2), !tbaa !2
-  %368 = inttoptr i16 %367 to ptr addrspace(2)
-  %369 = addrspacecast ptr addrspace(2) %368 to ptr addrspace(1)
-  %370 = getelementptr i8, ptr addrspace(1) %369, i16 %366
-  %371 = load i16, ptr addrspace(1) %370, !tbaa !14
-  call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string141, ptr nonnull %53)
-  %372 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string139)
-  %373 = icmp eq i16 %372, 0
-  %374 = sext i1 %373 to i16
-  %375 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string140)
-  %376 = icmp eq i16 %375, 0
-  %377 = sext i1 %376 to i16
-  %378 = or i16 %377, %374
-  %379 = icmp eq i16 %378, 0
-  br i1 %379, label %380, label %b53
+b50:
+  store float 0.000000e+00, ptr @"XP!", align 4, !tbaa !2
+  %249 = load i16, ptr @"OBJ%", !tbaa !2
+  %250 = shl i16 %249, 1
+  %251 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"ZPO%", i16 2), !tbaa !2
+  %252 = inttoptr i16 %251 to ptr addrspace(2), !llrm.descriptor !86
+  %253 = addrspacecast ptr addrspace(2) %252 to ptr addrspace(1)
+  %254 = getelementptr i8, ptr addrspace(1) %253, i16 %250
+  %255 = load i16, ptr addrspace(1) %254, !tbaa !18
+  %256 = sitofp i16 %255 to float
+  %257 = fmul float %256, 1.500000e+00
+  %258 = fpround float %257 to float
+  store float %258, ptr @"YP!", align 4, !tbaa !2
+  store float %256, ptr @"ZP!", align 4, !tbaa !2
+  call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string138, ptr nonnull %53)
+  %259 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string136)
+  %260 = icmp eq i16 %259, 0
+  %261 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string137)
+  %262 = icmp eq i16 %261, 0
+  %263 = or i1 %260, %262
+  br i1 %263, label %b50, label %242
 
-380:
-  %381 = sub i16 0, %371
-  %382 = sitofp i16 %381 to float
-  %383 = fmul float %382, 1.500000e+00
-  %384 = fpround float %383 to float
-  %385 = sitofp i16 %371 to float
-  %386 = fpround float %385 to float
-  br label %b54
+264:
+  %265 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string142)
+  %266 = icmp eq i16 %265, 0
+  %267 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string143)
+  %268 = icmp eq i16 %267, 0
+  %269 = or i1 %266, %268
+  br i1 %269, label %271, label %270
 
-b54:
-  %387 = phi float [ %351, %b51 ], [ %386, %380 ]
-  %388 = phi float [ %352, %b51 ], [ %384, %380 ]
-  %389 = phi float [ %353, %b51 ], [ 0.000000e+00, %380 ]
-  %390 = phi float [ %354, %b51 ], [ 0.000000e+00, %380 ]
-  %391 = phi float [ %355, %b51 ], [ 0.000000e+00, %380 ]
-  %392 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string142)
-  %393 = icmp eq i16 %392, 0
-  %394 = sext i1 %393 to i16
-  %395 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string143)
-  %396 = icmp eq i16 %395, 0
-  %397 = sext i1 %396 to i16
-  %398 = or i16 %397, %394
-  %399 = icmp eq i16 %398, 0
-  br i1 %399, label %b57, label %400
+270:
+  %promoted.pre = load float, ptr @"YC!", align 4
+  br label %289
 
-400:
+271:
+  store float 0.000000e+00, ptr @"XC!", align 4, !tbaa !2
+  store float 0.000000e+00, ptr @"YC!", align 4, !tbaa !2
+  store float 0.000000e+00, ptr @"ZC!", align 4, !tbaa !2
   br label %b56
 
-b56:
-  store float 0.000000e+00, ptr @"XP!", !tbaa !2
-  %401 = load i16, ptr @"OBJ%", !tbaa !2
-  %402 = shl i16 %401, 1
-  %403 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"ZPO%", i16 2), !tbaa !2
-  %404 = inttoptr i16 %403 to ptr addrspace(2)
-  %405 = addrspacecast ptr addrspace(2) %404 to ptr addrspace(1)
-  %406 = getelementptr i8, ptr addrspace(1) %405, i16 %402
-  %407 = load i16, ptr addrspace(1) %406, !tbaa !14
-  call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string144, ptr nonnull %53)
-  %408 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string142)
-  %409 = icmp eq i16 %408, 0
-  %410 = sext i1 %409 to i16
-  %411 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string143)
-  %412 = icmp eq i16 %411, 0
-  %413 = sext i1 %412 to i16
-  %414 = or i16 %413, %410
-  %415 = icmp eq i16 %414, 0
-  br i1 %415, label %416, label %b56
+b53:
+  store float 0.000000e+00, ptr @"XP!", align 4, !tbaa !2
+  %272 = load i16, ptr @"OBJ%", !tbaa !2
+  %273 = shl i16 %272, 1
+  %274 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"ZPO%", i16 2), !tbaa !2
+  %275 = inttoptr i16 %274 to ptr addrspace(2), !llrm.descriptor !86
+  %276 = addrspacecast ptr addrspace(2) %275 to ptr addrspace(1)
+  %277 = getelementptr i8, ptr addrspace(1) %276, i16 %273
+  %278 = load i16, ptr addrspace(1) %277, !tbaa !18
+  %279 = sub i16 0, %278
+  %280 = sitofp i16 %279 to float
+  %281 = fmul float %280, 1.500000e+00
+  %282 = fpround float %281 to float
+  store float %282, ptr @"YP!", align 4, !tbaa !2
+  %283 = sitofp i16 %278 to float
+  store float %283, ptr @"ZP!", align 4, !tbaa !2
+  call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string141, ptr nonnull %53)
+  %284 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string139)
+  %285 = icmp eq i16 %284, 0
+  %286 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string140)
+  %287 = icmp eq i16 %286, 0
+  %288 = or i1 %285, %287
+  br i1 %288, label %b53, label %264
 
-416:
-  %417 = sub i16 0, %407
-  %418 = sdiv i16 %417, 2
-  %419 = sitofp i16 %418 to float
-  %420 = fpround float %419 to float
-  br label %b57
+289:
+  %promoted12 = phi float [ %promoted.pre, %270 ], [ 0.000000e+00, %b56 ]
+  %290 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string145)
+  %291 = icmp eq i16 %290, 0
+  %292 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string146)
+  %293 = icmp eq i16 %292, 0
+  %294 = or i1 %291, %293
+  br i1 %294, label %295, label %311
 
-b57:
-  %421 = phi float [ %387, %b54 ], [ %420, %416 ]
-  %422 = phi float [ %388, %b54 ], [ 0.000000e+00, %416 ]
-  %423 = phi float [ %389, %b54 ], [ 0.000000e+00, %416 ]
-  %424 = phi float [ %390, %b54 ], [ 0.000000e+00, %416 ]
-  %425 = phi float [ %391, %b54 ], [ 0.000000e+00, %416 ]
-  %426 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string145)
-  %427 = icmp eq i16 %426, 0
-  %428 = sext i1 %427 to i16
-  %429 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string146)
-  %430 = icmp eq i16 %429, 0
-  %431 = sext i1 %430 to i16
-  %432 = or i16 %431, %428
-  %433 = icmp eq i16 %432, 0
-  br i1 %433, label %b60, label %434
-
-434:
+295:
   br label %b59
 
-b59:
-  %435 = phi float [ %437, %b59 ], [ %424, %434 ]
-  %436 = fadd float %435, 0x3FB99999A0000000
-  %437 = fpround float %436 to float
-  call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string148, ptr nonnull %53)
-  %438 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string145)
-  %439 = icmp eq i16 %438, 0
-  %440 = sext i1 %439 to i16
-  %441 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string146)
-  %442 = icmp eq i16 %441, 0
-  %443 = sext i1 %442 to i16
-  %444 = or i16 %443, %440
-  %445 = icmp eq i16 %444, 0
-  br i1 %445, label %b60, label %b59
+b56:
+  store float 0.000000e+00, ptr @"XP!", align 4, !tbaa !2
+  store float 0.000000e+00, ptr @"YP!", align 4, !tbaa !2
+  %296 = load i16, ptr @"OBJ%", !tbaa !2
+  %297 = shl i16 %296, 1
+  %298 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"ZPO%", i16 2), !tbaa !2
+  %299 = inttoptr i16 %298 to ptr addrspace(2), !llrm.descriptor !86
+  %300 = addrspacecast ptr addrspace(2) %299 to ptr addrspace(1)
+  %301 = getelementptr i8, ptr addrspace(1) %300, i16 %297
+  %302 = load i16, ptr addrspace(1) %301, !tbaa !18
+  %303 = sub i16 0, %302
+  %304 = sdiv i16 %303, 2
+  %305 = sitofp i16 %304 to float
+  store float %305, ptr @"ZP!", align 4, !tbaa !2
+  call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string144, ptr nonnull %53)
+  %306 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string142)
+  %307 = icmp eq i16 %306, 0
+  %308 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string143)
+  %309 = icmp eq i16 %308, 0
+  %310 = or i1 %307, %309
+  br i1 %310, label %b56, label %289
 
-b60:
-  %446 = phi float [ %424, %b57 ], [ %437, %b59 ]
-  %447 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string149)
-  %448 = icmp eq i16 %447, 0
-  %449 = sext i1 %448 to i16
-  %450 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string150)
-  %451 = icmp eq i16 %450, 0
-  %452 = sext i1 %451 to i16
-  %453 = or i16 %452, %449
-  %454 = icmp eq i16 %453, 0
-  br i1 %454, label %b63, label %455
+311:
+  %promoted13 = phi float [ %promoted12, %289 ], [ %320, %b59 ]
+  %312 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string149)
+  %313 = icmp eq i16 %312, 0
+  %314 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string150)
+  %315 = icmp eq i16 %314, 0
+  %316 = or i1 %313, %315
+  br i1 %316, label %317, label %326
 
-455:
+317:
   br label %b62
 
-b62:
-  %456 = phi float [ %458, %b62 ], [ %446, %455 ]
-  %457 = fsub float %456, 0x3FB99999A0000000
-  %458 = fpround float %457 to float
-  call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string151, ptr nonnull %53)
-  %459 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string149)
-  %460 = icmp eq i16 %459, 0
-  %461 = sext i1 %460 to i16
-  %462 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string150)
-  %463 = icmp eq i16 %462, 0
-  %464 = sext i1 %463 to i16
-  %465 = or i16 %464, %461
-  %466 = icmp eq i16 %465, 0
-  br i1 %466, label %b63, label %b62
+b59:
+  %318 = phi float [ %320, %b59 ], [ %promoted12, %295 ]
+  %319 = fadd float %318, 0x3FB99999A0000000
+  %320 = fpround float %319 to float
+  store float %320, ptr @"YC!", align 4, !tbaa !2
+  call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string148, ptr nonnull %53)
+  %321 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string145)
+  %322 = icmp eq i16 %321, 0
+  %323 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string146)
+  %324 = icmp eq i16 %323, 0
+  %325 = or i1 %322, %324
+  br i1 %325, label %b59, label %311
 
-b63:
-  %467 = phi float [ %446, %b60 ], [ %458, %b62 ]
-  %468 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string152)
-  %469 = icmp eq i16 %468, 0
-  %470 = sext i1 %469 to i16
-  %471 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string153)
-  %472 = icmp eq i16 %471, 0
-  %473 = sext i1 %472 to i16
-  %474 = or i16 %473, %470
-  %475 = icmp eq i16 %474, 0
-  br i1 %475, label %b66, label %476
+326:
+  %promoted2 = load float, ptr @"XC!", align 4
+  %327 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string152)
+  %328 = icmp eq i16 %327, 0
+  %329 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string153)
+  %330 = icmp eq i16 %329, 0
+  %331 = or i1 %328, %330
+  br i1 %331, label %332, label %341
 
-476:
+332:
   br label %b65
 
-b65:
-  %477 = phi float [ %479, %b65 ], [ %425, %476 ]
-  %478 = fsub float %477, 0x3FB99999A0000000
-  %479 = fpround float %478 to float
-  call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string154, ptr nonnull %53)
-  %480 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string152)
-  %481 = icmp eq i16 %480, 0
-  %482 = sext i1 %481 to i16
-  %483 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string153)
-  %484 = icmp eq i16 %483, 0
-  %485 = sext i1 %484 to i16
-  %486 = or i16 %485, %482
-  %487 = icmp eq i16 %486, 0
-  br i1 %487, label %b66, label %b65
+b62:
+  %333 = phi float [ %335, %b62 ], [ %promoted13, %317 ]
+  %334 = fadd float %333, 0xBFB99999A0000000
+  %335 = fpround float %334 to float
+  store float %335, ptr @"YC!", align 4, !tbaa !2
+  call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string151, ptr nonnull %53)
+  %336 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string149)
+  %337 = icmp eq i16 %336, 0
+  %338 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string150)
+  %339 = icmp eq i16 %338, 0
+  %340 = or i1 %337, %339
+  br i1 %340, label %b62, label %326
 
-b66:
-  %488 = phi float [ %425, %b63 ], [ %479, %b65 ]
-  %489 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string155)
-  %490 = icmp eq i16 %489, 0
-  %491 = sext i1 %490 to i16
-  %492 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string156)
-  %493 = icmp eq i16 %492, 0
-  %494 = sext i1 %493 to i16
-  %495 = or i16 %494, %491
-  %496 = icmp eq i16 %495, 0
-  br i1 %496, label %b69, label %497
+341:
+  %promoted31 = phi float [ %promoted2, %326 ], [ %350, %b65 ]
+  %342 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string155)
+  %343 = icmp eq i16 %342, 0
+  %344 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string156)
+  %345 = icmp eq i16 %344, 0
+  %346 = or i1 %343, %345
+  br i1 %346, label %347, label %356
 
-497:
+347:
   br label %b68
 
-b68:
-  %498 = phi float [ %500, %b68 ], [ %488, %497 ]
-  %499 = fadd float %498, 0x3FB99999A0000000
-  %500 = fpround float %499 to float
-  call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string157, ptr nonnull %53)
-  %501 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string155)
-  %502 = icmp eq i16 %501, 0
-  %503 = sext i1 %502 to i16
-  %504 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string156)
-  %505 = icmp eq i16 %504, 0
-  %506 = sext i1 %505 to i16
-  %507 = or i16 %506, %503
-  %508 = icmp eq i16 %507, 0
-  br i1 %508, label %b69, label %b68
+b65:
+  %348 = phi float [ %350, %b65 ], [ %promoted2, %332 ]
+  %349 = fadd float %348, 0xBFB99999A0000000
+  %350 = fpround float %349 to float
+  store float %350, ptr @"XC!", align 4, !tbaa !2
+  call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string154, ptr nonnull %53)
+  %351 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string152)
+  %352 = icmp eq i16 %351, 0
+  %353 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string153)
+  %354 = icmp eq i16 %353, 0
+  %355 = or i1 %352, %354
+  br i1 %355, label %b65, label %341
 
-b69:
-  %509 = phi float [ %488, %b66 ], [ %500, %b68 ]
-  %510 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string158)
-  %511 = icmp eq i16 %510, 0
-  br i1 %511, label %512, label %b72
+356:
+  %promoted4 = load float, ptr @"ZC!", align 4
+  %357 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string158)
+  %358 = icmp eq i16 %357, 0
+  br i1 %358, label %359, label %368
 
-512:
+359:
   br label %b71
 
-b71:
-  %513 = phi float [ %515, %b71 ], [ %423, %512 ]
-  %514 = fadd float %513, 2.500000e-01
-  %515 = fpround float %514 to float
-  call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string160, ptr nonnull %53)
-  %516 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string158)
-  %517 = icmp eq i16 %516, 0
-  br i1 %517, label %b71, label %b72
+b68:
+  %360 = phi float [ %362, %b68 ], [ %promoted31, %347 ]
+  %361 = fadd float %360, 0x3FB99999A0000000
+  %362 = fpround float %361 to float
+  store float %362, ptr @"XC!", align 4, !tbaa !2
+  call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string157, ptr nonnull %53)
+  %363 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string155)
+  %364 = icmp eq i16 %363, 0
+  %365 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string156)
+  %366 = icmp eq i16 %365, 0
+  %367 = or i1 %364, %366
+  br i1 %367, label %b68, label %356
 
-b72:
-  %518 = phi float [ %423, %b69 ], [ %515, %b71 ]
-  %519 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string161)
-  %520 = icmp eq i16 %519, 0
-  %521 = sext i1 %520 to i16
-  %522 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string162)
-  %523 = icmp eq i16 %522, 0
-  %524 = sext i1 %523 to i16
-  %525 = or i16 %524, %521
-  %526 = icmp eq i16 %525, 0
-  br i1 %526, label %b75, label %527
+368:
+  %promoted51 = phi float [ %promoted4, %356 ], [ %377, %b71 ]
+  %369 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string161)
+  %370 = icmp eq i16 %369, 0
+  %371 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string162)
+  %372 = icmp eq i16 %371, 0
+  %373 = or i1 %370, %372
+  br i1 %373, label %374, label %380
 
-527:
+374:
   br label %b74
 
-b74:
-  %528 = phi float [ %530, %b74 ], [ %518, %527 ]
-  %529 = fsub float %528, 2.500000e-01
-  %530 = fpround float %529 to float
-  call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string163, ptr nonnull %53)
-  %531 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string161)
-  %532 = icmp eq i16 %531, 0
-  %533 = sext i1 %532 to i16
-  %534 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string162)
-  %535 = icmp eq i16 %534, 0
-  %536 = sext i1 %535 to i16
-  %537 = or i16 %536, %533
-  %538 = icmp eq i16 %537, 0
-  br i1 %538, label %b75, label %b74
+b71:
+  %375 = phi float [ %377, %b71 ], [ %promoted4, %359 ]
+  %376 = fadd float %375, 2.500000e-01
+  %377 = fpround float %376 to float
+  store float %377, ptr @"ZC!", align 4, !tbaa !2
+  call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string160, ptr nonnull %53)
+  %378 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string158)
+  %379 = icmp eq i16 %378, 0
+  br i1 %379, label %b71, label %368
 
-b75:
-  %539 = phi float [ %518, %b72 ], [ %530, %b74 ]
-  %540 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string164)
-  %541 = icmp eq i16 %540, 0
-  %542 = sext i1 %541 to i16
-  %543 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string165)
-  %544 = icmp eq i16 %543, 0
-  %545 = sext i1 %544 to i16
-  %546 = or i16 %545, %542
-  %547 = icmp eq i16 %546, 0
-  br i1 %547, label %b78, label %548
+380:
+  %381 = load float, ptr %2, align 2
+  %382 = load float, ptr %1, align 2
+  %383 = load float, ptr %0, align 2
+  %384 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string164)
+  %385 = icmp eq i16 %384, 0
+  %386 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string165)
+  %387 = icmp eq i16 %386, 0
+  %388 = or i1 %385, %387
+  br i1 %388, label %389, label %b79
 
-548:
-  store float 0.000000e+00, ptr %2, !tbaa !2
-  store float 0.000000e+00, ptr %1, !tbaa !2
-  store float 0.000000e+00, ptr %0, !tbaa !2
+389:
+  store float 0.000000e+00, ptr @"RXC!", align 4, !tbaa !2
+  store float 0.000000e+00, ptr @"RYC!", align 4, !tbaa !2
+  store float 0.000000e+00, ptr @"RZC!", align 4, !tbaa !2
   br label %b77
+
+b74:
+  %390 = phi float [ %392, %b74 ], [ %promoted51, %374 ]
+  %391 = fadd float %390, -2.500000e-01
+  %392 = fpround float %391 to float
+  store float %392, ptr @"ZC!", align 4, !tbaa !2
+  call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string163, ptr nonnull %53)
+  %393 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string161)
+  %394 = icmp eq i16 %393, 0
+  %395 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string162)
+  %396 = icmp eq i16 %395, 0
+  %397 = or i1 %394, %396
+  br i1 %397, label %b74, label %380
 
 b77:
   call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string166, ptr nonnull %53)
-  %549 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string164)
-  %550 = icmp eq i16 %549, 0
-  %551 = sext i1 %550 to i16
-  %552 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string165)
-  %553 = icmp eq i16 %552, 0
-  %554 = sext i1 %553 to i16
-  %555 = or i16 %554, %551
-  %556 = icmp eq i16 %555, 0
-  br i1 %556, label %b78, label %b77
+  %398 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string164)
+  %399 = icmp eq i16 %398, 0
+  %400 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string165)
+  %401 = icmp eq i16 %400, 0
+  %402 = or i1 %399, %401
+  br i1 %402, label %b77, label %b79
 
-b78:
-  %557 = phi float [ %74, %b75 ], [ 0.000000e+00, %b77 ]
-  %558 = phi float [ %75, %b75 ], [ 0.000000e+00, %b77 ]
-  %559 = phi float [ %76, %b75 ], [ 0.000000e+00, %b77 ]
-  %560 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string167)
-  %561 = icmp eq i16 %560, 0
-  %562 = sext i1 %561 to i16
-  %563 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string168)
-  %564 = icmp eq i16 %563, 0
-  %565 = sext i1 %564 to i16
-  %566 = or i16 %565, %562
-  %567 = icmp eq i16 %566, 0
-  br i1 %567, label %b81, label %b80
+b79:
+  %403 = phi float [ %383, %380 ], [ 0.000000e+00, %b77 ]
+  %404 = phi float [ %382, %380 ], [ 0.000000e+00, %b77 ]
+  %405 = phi float [ %381, %380 ], [ 0.000000e+00, %b77 ]
+  store float %405, ptr %2, align 2
+  store float %404, ptr %1, align 2
+  store float %403, ptr %0, align 2
+  %406 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string167)
+  %407 = icmp eq i16 %406, 0
+  %408 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string168)
+  %409 = icmp eq i16 %408, 0
+  %410 = or i1 %407, %409
+  br i1 %410, label %b80, label %411, !prof !83
+
+411:
+  %promoted6 = load float, ptr @"RYC!", align 4
+  %412 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string169)
+  %413 = icmp eq i16 %412, 0
+  br i1 %413, label %414, label %415
+
+414:
+  br label %b84
 
 b80:
   call cc 1000 addrspace(1) void @llrm.qb.B$CEND()
   unreachable
 
-b81:
-  %568 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string169)
-  %569 = icmp eq i16 %568, 0
-  br i1 %569, label %570, label %b85
+415:
+  %promoted71 = phi float [ %promoted6, %411 ], [ %421, %b84 ]
+  %416 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string172)
+  %417 = icmp eq i16 %416, 0
+  br i1 %417, label %418, label %424
 
-570:
-  br label %b84
-
-b84:
-  %571 = phi float [ %573, %b84 ], [ %558, %570 ]
-  %572 = fsub float %571, 0x3F747AE140000000
-  %573 = fpround float %572 to float
-  call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string171, ptr nonnull %53)
-  %574 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string169)
-  %575 = icmp eq i16 %574, 0
-  br i1 %575, label %b84, label %b85
-
-b85:
-  %576 = phi float [ %558, %b81 ], [ %573, %b84 ]
-  %577 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string172)
-  %578 = icmp eq i16 %577, 0
-  br i1 %578, label %579, label %b88
-
-579:
+418:
   br label %b87
 
-b87:
-  %580 = phi float [ %582, %b87 ], [ %576, %579 ]
-  %581 = fadd float %580, 0x3F747AE140000000
-  %582 = fpround float %581 to float
-  call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string173, ptr nonnull %53)
-  %583 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string172)
-  %584 = icmp eq i16 %583, 0
-  br i1 %584, label %b87, label %b88
+b84:
+  %419 = phi float [ %421, %b84 ], [ %promoted6, %414 ]
+  %420 = fadd float %419, 0xBF747AE140000000
+  %421 = fpround float %420 to float
+  store float %421, ptr @"RYC!", align 4, !tbaa !2
+  call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string171, ptr nonnull %53)
+  %422 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string169)
+  %423 = icmp eq i16 %422, 0
+  br i1 %423, label %b84, label %415
 
-b88:
-  %585 = phi float [ %576, %b85 ], [ %582, %b87 ]
-  %586 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string174)
-  %587 = icmp eq i16 %586, 0
-  br i1 %587, label %588, label %b91
+424:
+  %promoted8 = load float, ptr @"RXC!", align 4
+  %425 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string174)
+  %426 = icmp eq i16 %425, 0
+  br i1 %426, label %427, label %433
 
-588:
+427:
   br label %b90
 
-b90:
-  %589 = phi float [ %591, %b90 ], [ %559, %588 ]
-  %590 = fsub float %589, 0x3F747AE140000000
-  %591 = fpround float %590 to float
-  call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string175, ptr nonnull %53)
-  %592 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string174)
-  %593 = icmp eq i16 %592, 0
-  br i1 %593, label %b90, label %b91
+b87:
+  %428 = phi float [ %430, %b87 ], [ %promoted71, %418 ]
+  %429 = fadd float %428, 0x3F747AE140000000
+  %430 = fpround float %429 to float
+  store float %430, ptr @"RYC!", align 4, !tbaa !2
+  call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string173, ptr nonnull %53)
+  %431 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string172)
+  %432 = icmp eq i16 %431, 0
+  br i1 %432, label %b87, label %424
 
-b91:
-  %594 = phi float [ %559, %b88 ], [ %591, %b90 ]
-  %595 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string176)
-  %596 = icmp eq i16 %595, 0
-  br i1 %596, label %597, label %b94
+433:
+  %promoted91 = phi float [ %promoted8, %424 ], [ %439, %b90 ]
+  %434 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string176)
+  %435 = icmp eq i16 %434, 0
+  br i1 %435, label %436, label %442
 
-597:
+436:
   br label %b93
 
-b93:
-  %598 = phi float [ %600, %b93 ], [ %594, %597 ]
-  %599 = fadd float %598, 0x3F747AE140000000
-  %600 = fpround float %599 to float
-  call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string177, ptr nonnull %53)
-  %601 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string176)
-  %602 = icmp eq i16 %601, 0
-  br i1 %602, label %b93, label %b94
+b90:
+  %437 = phi float [ %439, %b90 ], [ %promoted8, %427 ]
+  %438 = fadd float %437, 0xBF747AE140000000
+  %439 = fpround float %438 to float
+  store float %439, ptr @"RXC!", align 4, !tbaa !2
+  call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string175, ptr nonnull %53)
+  %440 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string174)
+  %441 = icmp eq i16 %440, 0
+  br i1 %441, label %b90, label %433
 
-b94:
-  %603 = phi float [ %594, %b91 ], [ %600, %b93 ]
-  %604 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string178)
-  %605 = icmp eq i16 %604, 0
-  br i1 %605, label %606, label %b97
+442:
+  %promoted10 = load float, ptr @"RZC!", align 4
+  %443 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string178)
+  %444 = icmp eq i16 %443, 0
+  br i1 %444, label %445, label %451
 
-606:
+445:
   br label %b96
 
-b96:
-  %607 = phi float [ %609, %b96 ], [ %557, %606 ]
-  %608 = fsub float %607, 0x3F747AE140000000
-  %609 = fpround float %608 to float
-  call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string179, ptr nonnull %53)
-  %610 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string178)
-  %611 = icmp eq i16 %610, 0
-  br i1 %611, label %b96, label %b97
+b93:
+  %446 = phi float [ %448, %b93 ], [ %promoted91, %436 ]
+  %447 = fadd float %446, 0x3F747AE140000000
+  %448 = fpround float %447 to float
+  store float %448, ptr @"RXC!", align 4, !tbaa !2
+  call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string177, ptr nonnull %53)
+  %449 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string176)
+  %450 = icmp eq i16 %449, 0
+  br i1 %450, label %b93, label %442
 
-b97:
-  %612 = phi float [ %557, %b94 ], [ %609, %b96 ]
-  %613 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string180)
-  %614 = icmp eq i16 %613, 0
-  br i1 %614, label %615, label %b100
+451:
+  %promoted111 = phi float [ %promoted10, %442 ], [ %457, %b96 ]
+  %452 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string180)
+  %453 = icmp eq i16 %452, 0
+  br i1 %453, label %454, label %460
 
-615:
+454:
   br label %b99
 
+b96:
+  %455 = phi float [ %457, %b96 ], [ %promoted10, %445 ]
+  %456 = fadd float %455, 0xBF747AE140000000
+  %457 = fpround float %456 to float
+  store float %457, ptr @"RZC!", align 4, !tbaa !2
+  call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string179, ptr nonnull %53)
+  %458 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string178)
+  %459 = icmp eq i16 %458, 0
+  br i1 %459, label %b96, label %451
+
+460:
+  %461 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string182)
+  %462 = icmp eq i16 %461, 0
+  %463 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string183)
+  %464 = icmp eq i16 %463, 0
+  %465 = or i1 %462, %464
+  br i1 %465, label %466, label %472
+
+466:
+  br label %479
+
 b99:
-  %616 = phi float [ %618, %b99 ], [ %612, %615 ]
-  %617 = fadd float %616, 0x3F747AE140000000
-  %618 = fpround float %617 to float
+  %467 = phi float [ %469, %b99 ], [ %promoted111, %454 ]
+  %468 = fadd float %467, 0x3F747AE140000000
+  %469 = fpround float %468 to float
+  store float %469, ptr @"RZC!", align 4, !tbaa !2
   call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string181, ptr nonnull %53)
-  %619 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string180)
-  %620 = icmp eq i16 %619, 0
-  br i1 %620, label %b99, label %b100
+  %470 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string180)
+  %471 = icmp eq i16 %470, 0
+  br i1 %471, label %b99, label %460
 
-b100:
-  %621 = phi float [ %612, %b97 ], [ %618, %b99 ]
-  %622 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string182)
-  %623 = icmp eq i16 %622, 0
-  %624 = sext i1 %623 to i16
-  %625 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string183)
-  %626 = icmp eq i16 %625, 0
-  %627 = sext i1 %626 to i16
-  %628 = or i16 %627, %624
-  %629 = icmp eq i16 %628, 0
-  br i1 %629, label %b103, label %630
+472:
+  %473 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string185)
+  %474 = icmp eq i16 %473, 0
+  %475 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string186)
+  %476 = icmp eq i16 %475, 0
+  %477 = or i1 %474, %476
+  br i1 %477, label %478, label %499
 
-630:
-  br label %631
-
-631:
-  %632 = phi i16 [ 0, %630 ], [ %644, %643 ], [ 0, %645 ]
-  %633 = mul nuw nsw i16 %632, 20
-  %634 = add nuw nsw i16 %633, -24576
-  store i16 %634, ptr @b$seg, !tbaa !2
-  br label %635
-
-635:
-  %636 = phi i16 [ %642, %635 ], [ -320, %631 ]
-  %637 = load i16, ptr @b$seg, !tbaa !2
-  %638 = inttoptr i16 %637 to ptr addrspace(2)
-  %639 = addrspacecast ptr addrspace(2) %638 to ptr addrspace(1)
-  %640 = getelementptr i8, ptr addrspace(1) %639, i16 %636
-  %641 = getelementptr i8, ptr addrspace(1) %640, i16 320
-  store volatile i8 1, ptr addrspace(1) %641
-  %642 = add nsw i16 %636, 1
-  %exitcond1 = icmp eq i16 %642, 0
-  br i1 %exitcond1, label %643, label %635
-
-643:
-  %644 = add nuw nsw i16 %632, 1
-  %exitcond11 = icmp eq i16 %644, 200
-  br i1 %exitcond11, label %645, label %631
-
-645:
-  store i16 -24576, ptr @b$seg, !tbaa !2
-  store i16 0, ptr @"FTYPE%", !tbaa !2
-  call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string184, ptr nonnull %53)
-  %646 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string182)
-  %647 = icmp eq i16 %646, 0
-  %648 = sext i1 %647 to i16
-  %649 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string183)
-  %650 = icmp eq i16 %649, 0
-  %651 = sext i1 %650 to i16
-  %652 = or i16 %651, %648
-  %653 = icmp eq i16 %652, 0
-  br i1 %653, label %b103, label %631
-
-b103:
-  %654 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string185)
-  %655 = icmp eq i16 %654, 0
-  %656 = sext i1 %655 to i16
-  %657 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string186)
-  %658 = icmp eq i16 %657, 0
-  %659 = sext i1 %658 to i16
-  %660 = or i16 %659, %656
-  %661 = icmp eq i16 %660, 0
-  br i1 %661, label %b106, label %662
-
-662:
+478:
   store i16 1, ptr @"FTYPE%", !tbaa !2
   br label %b105
 
-b105:
-  call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string187, ptr nonnull %53)
-  %663 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string185)
-  %664 = icmp eq i16 %663, 0
-  %665 = sext i1 %664 to i16
-  %666 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string186)
-  %667 = icmp eq i16 %666, 0
-  %668 = sext i1 %667 to i16
-  %669 = or i16 %668, %665
-  %670 = icmp eq i16 %669, 0
-  br i1 %670, label %b106, label %b105
+479:
+  %480 = phi i16 [ 0, %466 ], [ %492, %491 ], [ 0, %493 ]
+  %481 = mul nuw nsw i16 %480, 20
+  %482 = add nuw nsw i16 %481, -24576
+  store i16 %482, ptr @b$seg, !tbaa !2
+  br label %483
 
-b106:
-  %671 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string188)
-  %672 = icmp eq i16 %671, 0
-  %673 = sext i1 %672 to i16
-  %674 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string189)
-  %675 = icmp eq i16 %674, 0
-  %676 = sext i1 %675 to i16
-  %677 = or i16 %676, %673
-  %678 = icmp eq i16 %677, 0
-  br i1 %678, label %b109, label %679
+483:
+  %484 = phi i16 [ %math1, %483 ], [ -320, %479 ]
+  %485 = load i16, ptr @b$seg, !tbaa !2
+  %486 = inttoptr i16 %485 to ptr addrspace(2)
+  %487 = addrspacecast ptr addrspace(2) %486 to ptr addrspace(1)
+  %488 = getelementptr i8, ptr addrspace(1) %487, i16 %484
+  %489 = getelementptr i8, ptr addrspace(1) %488, i16 320
+  store volatile i8 1, ptr addrspace(1) %489
+  %490 = call { i16, i1 } @llvm.uadd.with.overflow.i16(i16 %484, i16 1)
+  %math1 = extractvalue { i16, i1 } %490, 0
+  %ov1 = extractvalue { i16, i1 } %490, 1
+  br i1 %ov1, label %491, label %483
 
-679:
+491:
+  %492 = add nuw nsw i16 %480, 1
+  %exitcond1 = icmp eq i16 %492, 200
+  br i1 %exitcond1, label %493, label %479
+
+493:
+  store i16 -24576, ptr @b$seg, !tbaa !2
+  store i16 0, ptr @"FTYPE%", !tbaa !2
+  call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string184, ptr nonnull %53)
+  %494 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string182)
+  %495 = icmp eq i16 %494, 0
+  %496 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string183)
+  %497 = icmp eq i16 %496, 0
+  %498 = or i1 %495, %497
+  br i1 %498, label %479, label %472
+
+499:
+  %500 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string188)
+  %501 = icmp eq i16 %500, 0
+  %502 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string189)
+  %503 = icmp eq i16 %502, 0
+  %504 = or i1 %501, %503
+  br i1 %504, label %505, label %b109
+
+505:
   store i16 2, ptr @"FTYPE%", !tbaa !2
   br label %b108
 
+b105:
+  call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string187, ptr nonnull %53)
+  %506 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string185)
+  %507 = icmp eq i16 %506, 0
+  %508 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string186)
+  %509 = icmp eq i16 %508, 0
+  %510 = or i1 %507, %509
+  br i1 %510, label %b105, label %499
+
 b108:
   call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string190, ptr nonnull %53)
-  %680 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string188)
-  %681 = icmp eq i16 %680, 0
-  %682 = sext i1 %681 to i16
-  %683 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string189)
-  %684 = icmp eq i16 %683, 0
-  %685 = sext i1 %684 to i16
-  %686 = or i16 %685, %682
-  %687 = icmp eq i16 %686, 0
-  br i1 %687, label %b109, label %b108
+  %511 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string188)
+  %512 = icmp eq i16 %511, 0
+  %513 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %53, ptr @$string189)
+  %514 = icmp eq i16 %513, 0
+  %515 = or i1 %512, %514
+  br i1 %515, label %b108, label %b109
 
 b109:
-  %688 = load float, ptr @"XP!", !tbaa !2
-  %689 = fadd float %509, %688
-  %690 = fpround float %689 to float
-  store float %690, ptr @"XP!", !tbaa !2
-  %691 = fadd float %422, %467
-  %692 = fpround float %691 to float
-  %693 = fadd float %421, %539
-  %694 = fpround float %693 to float
-  %695 = load float, ptr %2, !tbaa !2
-  %696 = fadd float %603, %695
-  %697 = fpround float %696 to float
-  store float %697, ptr %2, !tbaa !2
-  %698 = load float, ptr %1, !tbaa !2
-  %699 = fadd float %585, %698
-  %700 = fpround float %699 to float
-  store float %700, ptr %1, !tbaa !2
-  %701 = load float, ptr %0, !tbaa !2
-  %702 = fadd float %621, %701
-  %703 = fpround float %702 to float
-  store float %703, ptr %0, !tbaa !2
-  %704 = load i16, ptr @"OBJ%", !tbaa !2
-  %705 = icmp eq i16 %704, 4
-  br i1 %705, label %706, label %748
+  %516 = load float, ptr @"XP!", align 4, !tbaa !2
+  %517 = load float, ptr @"XC!", align 4, !tbaa !2
+  %518 = fadd float %516, %517
+  %519 = fpround float %518 to float
+  store float %519, ptr @"XP!", align 4, !tbaa !2
+  %520 = load float, ptr @"YP!", align 4, !tbaa !2
+  %521 = load float, ptr @"YC!", align 4, !tbaa !2
+  %522 = fadd float %520, %521
+  %523 = fpround float %522 to float
+  store float %523, ptr @"YP!", align 4, !tbaa !2
+  %524 = load float, ptr @"ZP!", align 4, !tbaa !2
+  %525 = load float, ptr @"ZC!", align 4, !tbaa !2
+  %526 = fadd float %524, %525
+  %527 = fpround float %526 to float
+  store float %527, ptr @"ZP!", align 4, !tbaa !2
+  %528 = load float, ptr %2, !tbaa !2
+  %529 = load float, ptr @"RXC!", align 4, !tbaa !2
+  %530 = fadd float %528, %529
+  %531 = fpround float %530 to float
+  store float %531, ptr %2, !tbaa !2
+  %532 = load float, ptr %1, !tbaa !2
+  %533 = load float, ptr @"RYC!", align 4, !tbaa !2
+  %534 = fadd float %532, %533
+  %535 = fpround float %534 to float
+  store float %535, ptr %1, !tbaa !2
+  %536 = load float, ptr %0, !tbaa !2
+  %537 = load float, ptr @"RZC!", align 4, !tbaa !2
+  %538 = fadd float %536, %537
+  %539 = fpround float %538 to float
+  store float %539, ptr %0, !tbaa !2
+  %540 = load i16, ptr @"OBJ%", !tbaa !2
+  %541 = icmp eq i16 %540, 4
+  br i1 %541, label %b110, label %b112
 
-706:
-  %707 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"XO%", i16 2), !tbaa !2
-  %708 = inttoptr i16 %707 to ptr addrspace(2)
-  %709 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"ZO%", i16 2), !tbaa !2
-  %710 = inttoptr i16 %709 to ptr addrspace(2)
-  %711 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"YO%", i16 2), !tbaa !2
-  %712 = inttoptr i16 %711 to ptr addrspace(2)
-  br label %713
-
-713:
-  %714 = phi i16 [ 0, %706 ], [ %743, %742 ]
-  %715 = phi i16 [ 0, %706 ], [ %739, %742 ]
-  %716 = add nsw i16 %714, -256
-  %717 = getelementptr [2 x i8], ptr @"FSIN1%", i16 %714
-  %718 = add i16 %715, 63
-  br label %719
-
-719:
-  %720 = phi i16 [ %715, %713 ], [ %739, %719 ]
-  %721 = phi i16 [ 0, %713 ], [ %740, %719 ]
-  %722 = addrspacecast ptr addrspace(2) %712 to ptr addrspace(1)
-  %723 = addrspacecast ptr addrspace(2) %710 to ptr addrspace(1)
-  %724 = addrspacecast ptr addrspace(2) %708 to ptr addrspace(1)
-  %725 = shl i16 %720, 1
-  %726 = getelementptr i8, ptr addrspace(1) %724, i16 %725
-  %727 = add nsw i16 %721, -256
-  store i16 %727, ptr addrspace(1) %726, !tbaa !16
-  %728 = getelementptr i8, ptr addrspace(1) %723, i16 %725
-  store i16 %716, ptr addrspace(1) %728, !tbaa !18
-  %729 = getelementptr i8, ptr addrspace(1) %722, i16 %725
-  %730 = load i16, ptr @"K%"
-  %731 = getelementptr [2 x i8], ptr @"FSIN1%", i16 %721
-  %732 = getelementptr [2 x i8], ptr %731, i16 %730
-  %733 = getelementptr i8, ptr %732, i16 96
-  %734 = load i16, ptr %733, !tbaa !2
-  %735 = getelementptr [2 x i8], ptr %717, i16 %730
-  %736 = getelementptr i8, ptr %735, i16 96
-  %737 = load i16, ptr %736, !tbaa !2
-  %738 = add i16 %737, %734
-  store i16 %738, ptr addrspace(1) %729, !tbaa !20
-  %739 = add i16 %720, 1
-  %740 = add nuw nsw i16 %721, 8
-  %741 = icmp eq i16 %720, %718
-  br i1 %741, label %742, label %719
-
-742:
-  %743 = add nuw nsw i16 %714, 8
-  %744 = icmp samesign ult i16 %714, 504
-  br i1 %744, label %713, label %745
-
-745:
-  %746 = add i16 %730, 1
-  %747 = icmp eq i16 %746, 314
-  %spec.store.select = select i1 %747, i16 0, i16 %746
+b110:
+  call cc 1000 addrspace(1) void @ANIMATEWAVELET(ptr @"K%")
+  %542 = load i16, ptr @"K%", !tbaa !2
+  %543 = add i16 %542, 1
+  %544 = icmp eq i16 %543, 314
+  %spec.store.select = select i1 %544, i16 0, i16 %543
   store i16 %spec.store.select, ptr @"K%"
-  br label %748
+  br label %b112
 
-748:
-  call cc 1000 addrspace(1) void @ROTATE3D(ptr nonnull %2, ptr nonnull %1, ptr nonnull %0)
-  %749 = load i16, ptr @"NDTS%", !tbaa !2
-  %750 = add i16 %749, -1
-  %751 = icmp slt i16 %750, 0
-  br i1 %751, label %780, label %752
-
-752:
-  %753 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"X!", i16 2), !tbaa !2
-  %754 = inttoptr i16 %753 to ptr addrspace(2)
-  %755 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"Y!", i16 2), !tbaa !2
-  %756 = inttoptr i16 %755 to ptr addrspace(2)
-  %757 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"Z!", i16 2), !tbaa !2
-  %758 = inttoptr i16 %757 to ptr addrspace(2)
-  br label %759
-
-759:
-  %760 = phi i16 [ %779, %759 ], [ 0, %752 ]
-  %761 = phi i16 [ %778, %759 ], [ %749, %752 ]
-  %762 = addrspacecast ptr addrspace(2) %758 to ptr addrspace(1)
-  %763 = addrspacecast ptr addrspace(2) %756 to ptr addrspace(1)
-  %764 = addrspacecast ptr addrspace(2) %754 to ptr addrspace(1)
-  %765 = getelementptr i8, ptr addrspace(1) %764, i16 %760
-  %766 = load float, ptr addrspace(1) %765, !tbaa !54
-  %767 = load float, ptr @"XP!"
-  %768 = fadd float %766, %767
-  %769 = fpround float %768 to float
-  store float %769, ptr addrspace(1) %765, !tbaa !54
-  %770 = getelementptr i8, ptr addrspace(1) %763, i16 %760
-  %771 = load float, ptr addrspace(1) %770, !tbaa !58
-  %772 = fadd float %771, %692
-  %773 = fpround float %772 to float
-  store float %773, ptr addrspace(1) %770, !tbaa !58
-  %774 = getelementptr i8, ptr addrspace(1) %762, i16 %760
-  %775 = load float, ptr addrspace(1) %774, !tbaa !56
-  %776 = fadd float %775, %694
-  %777 = fpround float %776 to float
-  store float %777, ptr addrspace(1) %774, !tbaa !56
-  %778 = add i16 %761, -1
-  %779 = add i16 %760, 4
-  %exitcond = icmp eq i16 %778, 0
-  br i1 %exitcond, label %780, label %759
-
-780:
+b112:
+  call cc 1000 addrspace(1) void @ROTATE3D(ptr %2, ptr %1, ptr %0)
+  call cc 1000 addrspace(1) void @MOV3DPOS(ptr @"XP!", ptr @"YP!", ptr @"ZP!")
   call cc 1000 addrspace(1) void @TRANSLATE3D()
   call cc 1000 addrspace(1) void @OUTPUT3D()
-  %781 = load i16, ptr @"FILEI%", !tbaa !2
-  %782 = icmp eq i16 %781, 444
-  br i1 %782, label %b2, label %b118
+  %545 = load i16, ptr @"FILEI%", !tbaa !2
+  %546 = icmp eq i16 %545, 444
+  br i1 %546, label %b2, label %b118
 
 b118:
-  %783 = load i16, ptr @"XIT%", !tbaa !2
-  %784 = icmp eq i16 %783, 1
-  br i1 %784, label %b2, label %785
+  %547 = load i16, ptr @"XIT%", !tbaa !2
+  switch i16 %547, label %551 [
+    i16 0, label %b120
+    i16 1, label %b2
+  ]
 
-785:
-  %786 = icmp eq i16 %783, 0
-  br i1 %786, label %787, label %b4
-
-787:
-  %788 = call i8 @llrm.ia16.in.i8(i16 96) memory(inaccessiblemem: readwrite)
-  %789 = icmp eq i8 %788, 1
-  br i1 %789, label %b122.thread, label %b4
+b120:
+  %548 = call i8 @llrm.ia16.in.i8(i16 96) memory(inaccessiblemem: readwrite)
+  %549 = icmp eq i8 %548, 1
+  br i1 %549, label %b122.thread, label %b122
 
 b122.thread:
   store i16 1, ptr @"XIT%", !tbaa !2
   br label %b2
+
+b122:
+  %550 = icmp eq i16 %547, 1
+  br i1 %550, label %b2, label %551
+
+551:
+  %552 = call cc 1000 addrspace(1) ptr @llrm.qb.B$INKY()
+  call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr %552, ptr nonnull %54)
+  %553 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %54, ptr @$string101)
+  %554 = icmp eq i16 %553, 0
+  br i1 %554, label %b6, label %b8, !prof !114
 }
 
-define cc 1000 void @ANIMATEWAVELET(ptr dereferenceable(2) nocapture readonly %0) addrspace(1) "llrm-fp-eval"="x87-extended" memory(readwrite, inaccessiblemem: none) nounwind nofree nosync norecurse willreturn {
+define cc 1000 void @ANIMATEWAVELET(ptr dereferenceable(2) nonnull noundef nocapture nofree readonly "llrm.reads"="0:2" "llrm.writes"="" %0) addrspace(1) "llrm-fp-eval"="x87-extended" memory(readwrite, inaccessiblemem: none) nounwind nofree nosync norecurse {
 b1:
   %1 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"XO%", i16 2), !tbaa !2
-  %2 = inttoptr i16 %1 to ptr addrspace(2)
+  %2 = inttoptr i16 %1 to ptr addrspace(2), !llrm.descriptor !87
   %3 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"ZO%", i16 2), !tbaa !2
-  %4 = inttoptr i16 %3 to ptr addrspace(2)
+  %4 = inttoptr i16 %3 to ptr addrspace(2), !llrm.descriptor !87
   %5 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"YO%", i16 2), !tbaa !2
-  %6 = inttoptr i16 %5 to ptr addrspace(2)
-  br label %b5
+  %6 = inttoptr i16 %5 to ptr addrspace(2), !llrm.descriptor !87
+  br label %7
 
-b5:
-  %7 = phi i16 [ 0, %b1 ], [ %34, %b11 ]
-  %8 = phi i16 [ 0, %b1 ], [ %31, %b11 ]
-  %9 = add nsw i16 %7, -256
-  %10 = getelementptr [2 x i8], ptr @"FSIN1%", i16 %7
-  %11 = add i16 %8, 63
+7:
+  %8 = phi i16 [ 0, %b1 ], [ %36, %b11 ]
+  %9 = phi i16 [ 0, %b1 ], [ %33, %b11 ]
+  %10 = add nsw i16 %8, -256
+  %11 = getelementptr [2 x i8], ptr @"FSIN1%", i16 %8
   br label %b10
 
 b6:
   ret void
 
 b10:
-  %12 = phi i16 [ %8, %b5 ], [ %31, %b10 ]
-  %13 = phi i16 [ 0, %b5 ], [ %32, %b10 ]
-  %14 = addrspacecast ptr addrspace(2) %6 to ptr addrspace(1)
-  %15 = addrspacecast ptr addrspace(2) %4 to ptr addrspace(1)
-  %16 = addrspacecast ptr addrspace(2) %2 to ptr addrspace(1)
-  %17 = shl i16 %12, 1
-  %18 = getelementptr i8, ptr addrspace(1) %16, i16 %17
-  %19 = add nsw i16 %13, -256
-  store i16 %19, ptr addrspace(1) %18, !tbaa !16
-  %20 = getelementptr i8, ptr addrspace(1) %15, i16 %17
-  store i16 %9, ptr addrspace(1) %20, !tbaa !18
-  %21 = getelementptr i8, ptr addrspace(1) %14, i16 %17
-  %22 = load i16, ptr %0
-  %23 = getelementptr [2 x i8], ptr @"FSIN1%", i16 %13
-  %24 = getelementptr [2 x i8], ptr %23, i16 %22
-  %25 = getelementptr i8, ptr %24, i16 96
-  %26 = load i16, ptr %25, !tbaa !2
-  %27 = getelementptr [2 x i8], ptr %10, i16 %22
-  %28 = getelementptr i8, ptr %27, i16 96
-  %29 = load i16, ptr %28, !tbaa !2
-  %30 = add i16 %29, %26
-  store i16 %30, ptr addrspace(1) %21, !tbaa !20
-  %31 = add i16 %12, 1
-  %32 = add nuw nsw i16 %13, 8
-  %33 = icmp eq i16 %12, %11
-  br i1 %33, label %b11, label %b10
+  %12 = phi i16 [ %35, %b10 ], [ -256, %7 ]
+  %13 = phi i16 [ %34, %b10 ], [ -1024, %7 ]
+  %14 = phi i16 [ %9, %7 ], [ %33, %b10 ]
+  %15 = addrspacecast ptr addrspace(2) %6 to ptr addrspace(1)
+  %16 = addrspacecast ptr addrspace(2) %4 to ptr addrspace(1)
+  %17 = addrspacecast ptr addrspace(2) %2 to ptr addrspace(1)
+  %18 = shl i16 %14, 1
+  %19 = getelementptr i8, ptr addrspace(1) %17, i16 %18
+  store i16 %12, ptr addrspace(1) %19, !tbaa !20
+  %20 = getelementptr i8, ptr addrspace(1) %16, i16 %18
+  store i16 %10, ptr addrspace(1) %20, !tbaa !22
+  %21 = shl i16 %14, 1
+  %22 = getelementptr i8, ptr addrspace(1) %15, i16 %21
+  %23 = load i16, ptr %0
+  %24 = shl i16 %23, 1
+  %25 = add i16 %13, %24
+  %26 = getelementptr i8, ptr @"FSIN1%", i16 %25
+  %27 = getelementptr i8, ptr %26, i16 1120
+  %28 = load i16, ptr %27, !tbaa !4
+  %29 = getelementptr [2 x i8], ptr %11, i16 %23
+  %30 = getelementptr i8, ptr %29, i16 96
+  %31 = load i16, ptr %30, !tbaa !4
+  %32 = add i16 %31, %28
+  store i16 %32, ptr addrspace(1) %22, !tbaa !24
+  %33 = add i16 %14, 1
+  %34 = add nsw i16 %13, 16
+  %35 = add nsw i16 %12, 8
+  %exitcond = icmp eq i16 %34, 0
+  br i1 %exitcond, label %b11, label %b10
 
 b11:
-  %34 = add nuw nsw i16 %7, 8
-  %35 = icmp samesign ult i16 %7, 504
-  br i1 %35, label %b5, label %b6
+  %36 = add nuw nsw i16 %8, 8
+  %exitcond1 = icmp eq i16 %36, 512
+  br i1 %exitcond1, label %b6, label %7
 }
 
-define cc 1000 void @CLEARSCREEN(ptr dereferenceable(2) nocapture readonly %0) addrspace(1) "llrm-fp-eval"="x87-extended" nounwind nofree nosync norecurse willreturn {
+define cc 1000 void @CLEARSCREEN(ptr dereferenceable(2) nonnull noundef nocapture nofree readonly "llrm.reads"="0:2" "llrm.writes"="" %0) addrspace(1) "llrm-fp-eval"="x87-extended" nounwind nofree nosync norecurse {
 b1:
   br label %b5
 
@@ -2813,7 +2320,7 @@ b6:
   ret void
 
 b10:
-  %4 = phi i16 [ %12, %b10 ], [ -320, %b5 ]
+  %4 = phi i16 [ %math, %b10 ], [ -320, %b5 ]
   %5 = load i16, ptr %0
   %6 = trunc i16 %5 to i8
   %7 = load i16, ptr @b$seg, !tbaa !2
@@ -2822,9 +2329,10 @@ b10:
   %10 = getelementptr i8, ptr addrspace(1) %9, i16 %4
   %11 = getelementptr i8, ptr addrspace(1) %10, i16 320
   store volatile i8 %6, ptr addrspace(1) %11
-  %12 = add nsw i16 %4, 1
-  %exitcond = icmp eq i16 %12, 0
-  br i1 %exitcond, label %b11, label %b10
+  %12 = call { i16, i1 } @llvm.uadd.with.overflow.i16(i16 %4, i16 1)
+  %math = extractvalue { i16, i1 } %12, 0
+  %ov = extractvalue { i16, i1 } %12, 1
+  br i1 %ov, label %b11, label %b10
 
 b11:
   %13 = add nuw nsw i16 %1, 1
@@ -2832,7 +2340,7 @@ b11:
   br i1 %exitcond1, label %b6, label %b5
 }
 
-define cc 1000 void @COPPER() addrspace(1) "llrm-fp-eval"="x87-extended" norecurse {
+define cc 1000 void @COPPER() addrspace(1) "llrm-fp-eval"="x87-extended" norecurse llrm-end-biased {
 b1:
   %0 = alloca [292 x i8]
   %1 = getelementptr inbounds nuw i8, ptr %0, i16 18
@@ -2891,177 +2399,12 @@ b1:
   call cc 1000 addrspace(1) void @llrm.qb.B$DDIM(i16 0, i16 3, i16 2, i16 257, ptr nonnull %10)
   call cc 1000 addrspace(1) void @llrm.qb.B$DDIM(i16 -200, i16 500, i16 2, i16 257, ptr nonnull %11)
   %17 = load i16, ptr %12, !tbaa !2
-  %18 = inttoptr i16 %17 to ptr addrspace(2)
+  %18 = inttoptr i16 %17 to ptr addrspace(2), !llrm.descriptor !88
   br label %b8
 
 b3:
   call cc 1000 addrspace(1) void @llrm.qb.B$SCLS(i16 -1)
-  call void @llrm.ia16.out.i8(i16 968, i8 0) memory(inaccessiblemem: readwrite)
-  call void @llrm.ia16.out.i8(i16 969, i8 28) memory(inaccessiblemem: readwrite)
-  call void @llrm.ia16.out.i8(i16 969, i8 0) memory(inaccessiblemem: readwrite)
-  call void @llrm.ia16.out.i8(i16 969, i8 0) memory(inaccessiblemem: readwrite)
-  call void @llrm.ia16.out.i8(i16 968, i8 1) memory(inaccessiblemem: readwrite)
-  call void @llrm.ia16.out.i8(i16 969, i8 33) memory(inaccessiblemem: readwrite)
-  call void @llrm.ia16.out.i8(i16 969, i8 0) memory(inaccessiblemem: readwrite)
-  call void @llrm.ia16.out.i8(i16 969, i8 0) memory(inaccessiblemem: readwrite)
-  call void @llrm.ia16.out.i8(i16 968, i8 2) memory(inaccessiblemem: readwrite)
-  call void @llrm.ia16.out.i8(i16 969, i8 38) memory(inaccessiblemem: readwrite)
-  call void @llrm.ia16.out.i8(i16 969, i8 0) memory(inaccessiblemem: readwrite)
-  call void @llrm.ia16.out.i8(i16 969, i8 0) memory(inaccessiblemem: readwrite)
-  call void @llrm.ia16.out.i8(i16 968, i8 3) memory(inaccessiblemem: readwrite)
-  call void @llrm.ia16.out.i8(i16 969, i8 43) memory(inaccessiblemem: readwrite)
-  call void @llrm.ia16.out.i8(i16 969, i8 0) memory(inaccessiblemem: readwrite)
-  call void @llrm.ia16.out.i8(i16 969, i8 0) memory(inaccessiblemem: readwrite)
-  call void @llrm.ia16.out.i8(i16 968, i8 4) memory(inaccessiblemem: readwrite)
-  call void @llrm.ia16.out.i8(i16 969, i8 48) memory(inaccessiblemem: readwrite)
-  call void @llrm.ia16.out.i8(i16 969, i8 0) memory(inaccessiblemem: readwrite)
-  call void @llrm.ia16.out.i8(i16 969, i8 0) memory(inaccessiblemem: readwrite)
-  call void @llrm.ia16.out.i8(i16 968, i8 5) memory(inaccessiblemem: readwrite)
-  call void @llrm.ia16.out.i8(i16 969, i8 53) memory(inaccessiblemem: readwrite)
-  call void @llrm.ia16.out.i8(i16 969, i8 0) memory(inaccessiblemem: readwrite)
-  call void @llrm.ia16.out.i8(i16 969, i8 0) memory(inaccessiblemem: readwrite)
-  call void @llrm.ia16.out.i8(i16 968, i8 6) memory(inaccessiblemem: readwrite)
-  call void @llrm.ia16.out.i8(i16 969, i8 58) memory(inaccessiblemem: readwrite)
-  call void @llrm.ia16.out.i8(i16 969, i8 0) memory(inaccessiblemem: readwrite)
-  call void @llrm.ia16.out.i8(i16 969, i8 0) memory(inaccessiblemem: readwrite)
-  call void @llrm.ia16.out.i8(i16 968, i8 7) memory(inaccessiblemem: readwrite)
-  call void @llrm.ia16.out.i8(i16 969, i8 63) memory(inaccessiblemem: readwrite)
-  call void @llrm.ia16.out.i8(i16 969, i8 0) memory(inaccessiblemem: readwrite)
-  call void @llrm.ia16.out.i8(i16 969, i8 0) memory(inaccessiblemem: readwrite)
-  call void @llrm.ia16.out.i8(i16 968, i8 8) memory(inaccessiblemem: readwrite)
-  call void @llrm.ia16.out.i8(i16 969, i8 0) memory(inaccessiblemem: readwrite)
-  call void @llrm.ia16.out.i8(i16 969, i8 28) memory(inaccessiblemem: readwrite)
-  call void @llrm.ia16.out.i8(i16 969, i8 0) memory(inaccessiblemem: readwrite)
-  call void @llrm.ia16.out.i8(i16 968, i8 9) memory(inaccessiblemem: readwrite)
-  call void @llrm.ia16.out.i8(i16 969, i8 0) memory(inaccessiblemem: readwrite)
-  call void @llrm.ia16.out.i8(i16 969, i8 33) memory(inaccessiblemem: readwrite)
-  call void @llrm.ia16.out.i8(i16 969, i8 0) memory(inaccessiblemem: readwrite)
-  call void @llrm.ia16.out.i8(i16 968, i8 10) memory(inaccessiblemem: readwrite)
-  call void @llrm.ia16.out.i8(i16 969, i8 0) memory(inaccessiblemem: readwrite)
-  call void @llrm.ia16.out.i8(i16 969, i8 38) memory(inaccessiblemem: readwrite)
-  call void @llrm.ia16.out.i8(i16 969, i8 0) memory(inaccessiblemem: readwrite)
-  call void @llrm.ia16.out.i8(i16 968, i8 11) memory(inaccessiblemem: readwrite)
-  call void @llrm.ia16.out.i8(i16 969, i8 0) memory(inaccessiblemem: readwrite)
-  call void @llrm.ia16.out.i8(i16 969, i8 43) memory(inaccessiblemem: readwrite)
-  call void @llrm.ia16.out.i8(i16 969, i8 0) memory(inaccessiblemem: readwrite)
-  call void @llrm.ia16.out.i8(i16 968, i8 12) memory(inaccessiblemem: readwrite)
-  call void @llrm.ia16.out.i8(i16 969, i8 0) memory(inaccessiblemem: readwrite)
-  call void @llrm.ia16.out.i8(i16 969, i8 48) memory(inaccessiblemem: readwrite)
-  call void @llrm.ia16.out.i8(i16 969, i8 0) memory(inaccessiblemem: readwrite)
-  call void @llrm.ia16.out.i8(i16 968, i8 13) memory(inaccessiblemem: readwrite)
-  call void @llrm.ia16.out.i8(i16 969, i8 0) memory(inaccessiblemem: readwrite)
-  call void @llrm.ia16.out.i8(i16 969, i8 53) memory(inaccessiblemem: readwrite)
-  call void @llrm.ia16.out.i8(i16 969, i8 0) memory(inaccessiblemem: readwrite)
-  call void @llrm.ia16.out.i8(i16 968, i8 14) memory(inaccessiblemem: readwrite)
-  call void @llrm.ia16.out.i8(i16 969, i8 0) memory(inaccessiblemem: readwrite)
-  call void @llrm.ia16.out.i8(i16 969, i8 58) memory(inaccessiblemem: readwrite)
-  call void @llrm.ia16.out.i8(i16 969, i8 0) memory(inaccessiblemem: readwrite)
-  call void @llrm.ia16.out.i8(i16 968, i8 15) memory(inaccessiblemem: readwrite)
-  call void @llrm.ia16.out.i8(i16 969, i8 0) memory(inaccessiblemem: readwrite)
-  call void @llrm.ia16.out.i8(i16 969, i8 63) memory(inaccessiblemem: readwrite)
-  call void @llrm.ia16.out.i8(i16 969, i8 0) memory(inaccessiblemem: readwrite)
-  call void @llrm.ia16.out.i8(i16 968, i8 16) memory(inaccessiblemem: readwrite)
-  call void @llrm.ia16.out.i8(i16 969, i8 0) memory(inaccessiblemem: readwrite)
-  call void @llrm.ia16.out.i8(i16 969, i8 0) memory(inaccessiblemem: readwrite)
-  call void @llrm.ia16.out.i8(i16 969, i8 28) memory(inaccessiblemem: readwrite)
-  call void @llrm.ia16.out.i8(i16 968, i8 17) memory(inaccessiblemem: readwrite)
-  call void @llrm.ia16.out.i8(i16 969, i8 0) memory(inaccessiblemem: readwrite)
-  call void @llrm.ia16.out.i8(i16 969, i8 0) memory(inaccessiblemem: readwrite)
-  call void @llrm.ia16.out.i8(i16 969, i8 33) memory(inaccessiblemem: readwrite)
-  call void @llrm.ia16.out.i8(i16 968, i8 18) memory(inaccessiblemem: readwrite)
-  call void @llrm.ia16.out.i8(i16 969, i8 0) memory(inaccessiblemem: readwrite)
-  call void @llrm.ia16.out.i8(i16 969, i8 0) memory(inaccessiblemem: readwrite)
-  call void @llrm.ia16.out.i8(i16 969, i8 38) memory(inaccessiblemem: readwrite)
-  call void @llrm.ia16.out.i8(i16 968, i8 19) memory(inaccessiblemem: readwrite)
-  call void @llrm.ia16.out.i8(i16 969, i8 0) memory(inaccessiblemem: readwrite)
-  call void @llrm.ia16.out.i8(i16 969, i8 0) memory(inaccessiblemem: readwrite)
-  call void @llrm.ia16.out.i8(i16 969, i8 43) memory(inaccessiblemem: readwrite)
-  call void @llrm.ia16.out.i8(i16 968, i8 20) memory(inaccessiblemem: readwrite)
-  call void @llrm.ia16.out.i8(i16 969, i8 0) memory(inaccessiblemem: readwrite)
-  call void @llrm.ia16.out.i8(i16 969, i8 0) memory(inaccessiblemem: readwrite)
-  call void @llrm.ia16.out.i8(i16 969, i8 48) memory(inaccessiblemem: readwrite)
-  call void @llrm.ia16.out.i8(i16 968, i8 21) memory(inaccessiblemem: readwrite)
-  call void @llrm.ia16.out.i8(i16 969, i8 0) memory(inaccessiblemem: readwrite)
-  call void @llrm.ia16.out.i8(i16 969, i8 0) memory(inaccessiblemem: readwrite)
-  call void @llrm.ia16.out.i8(i16 969, i8 53) memory(inaccessiblemem: readwrite)
-  call void @llrm.ia16.out.i8(i16 968, i8 22) memory(inaccessiblemem: readwrite)
-  call void @llrm.ia16.out.i8(i16 969, i8 0) memory(inaccessiblemem: readwrite)
-  call void @llrm.ia16.out.i8(i16 969, i8 0) memory(inaccessiblemem: readwrite)
-  call void @llrm.ia16.out.i8(i16 969, i8 58) memory(inaccessiblemem: readwrite)
-  call void @llrm.ia16.out.i8(i16 968, i8 23) memory(inaccessiblemem: readwrite)
-  call void @llrm.ia16.out.i8(i16 969, i8 0) memory(inaccessiblemem: readwrite)
-  call void @llrm.ia16.out.i8(i16 969, i8 0) memory(inaccessiblemem: readwrite)
-  call void @llrm.ia16.out.i8(i16 969, i8 63) memory(inaccessiblemem: readwrite)
-  call void @llrm.ia16.out.i8(i16 980, i8 19) memory(inaccessiblemem: readwrite)
-  call void @llrm.ia16.out.i8(i16 981, i8 0) memory(inaccessiblemem: readwrite)
-  %19 = getelementptr i8, ptr %0, i16 240
-  %20 = load i16, ptr %19, !tbaa !2
-  %21 = inttoptr i16 %20 to ptr addrspace(2)
-  %22 = addrspacecast ptr addrspace(2) %21 to ptr addrspace(1)
-  %23 = getelementptr i8, ptr %0, i16 258
-  %24 = load i16, ptr %23, !tbaa !2
-  %25 = inttoptr i16 %24 to ptr addrspace(2)
-  %26 = addrspacecast ptr addrspace(2) %25 to ptr addrspace(1)
-  %27 = getelementptr i8, ptr %0, i16 276
-  %28 = load i16, ptr %27, !tbaa !2
-  %29 = inttoptr i16 %28 to ptr addrspace(2)
-  %30 = addrspacecast ptr addrspace(2) %29 to ptr addrspace(1)
-  store i16 0, ptr addrspace(1) %22, !tbaa !40
-  store i16 8, ptr addrspace(1) %26, !tbaa !42
-  store i16 16, ptr addrspace(1) %30, !tbaa !44
-  %31 = getelementptr i8, ptr addrspace(1) %22, i16 2
-  store i16 1, ptr addrspace(1) %31, !tbaa !40
-  %32 = getelementptr i8, ptr addrspace(1) %26, i16 2
-  store i16 9, ptr addrspace(1) %32, !tbaa !42
-  %33 = getelementptr i8, ptr addrspace(1) %30, i16 2
-  store i16 17, ptr addrspace(1) %33, !tbaa !44
-  %34 = getelementptr i8, ptr addrspace(1) %22, i16 4
-  store i16 2, ptr addrspace(1) %34, !tbaa !40
-  %35 = getelementptr i8, ptr addrspace(1) %26, i16 4
-  store i16 10, ptr addrspace(1) %35, !tbaa !42
-  %36 = getelementptr i8, ptr addrspace(1) %30, i16 4
-  store i16 18, ptr addrspace(1) %36, !tbaa !44
-  %37 = getelementptr i8, ptr addrspace(1) %22, i16 6
-  store i16 3, ptr addrspace(1) %37, !tbaa !40
-  %38 = getelementptr i8, ptr addrspace(1) %26, i16 6
-  store i16 11, ptr addrspace(1) %38, !tbaa !42
-  %39 = getelementptr i8, ptr addrspace(1) %30, i16 6
-  store i16 19, ptr addrspace(1) %39, !tbaa !44
-  %40 = getelementptr i8, ptr addrspace(1) %22, i16 8
-  store i16 4, ptr addrspace(1) %40, !tbaa !40
-  %41 = getelementptr i8, ptr addrspace(1) %26, i16 8
-  store i16 12, ptr addrspace(1) %41, !tbaa !42
-  %42 = getelementptr i8, ptr addrspace(1) %30, i16 8
-  store i16 20, ptr addrspace(1) %42, !tbaa !44
-  %43 = getelementptr i8, ptr addrspace(1) %22, i16 10
-  store i16 5, ptr addrspace(1) %43, !tbaa !40
-  %44 = getelementptr i8, ptr addrspace(1) %26, i16 10
-  store i16 13, ptr addrspace(1) %44, !tbaa !42
-  %45 = getelementptr i8, ptr addrspace(1) %30, i16 10
-  store i16 21, ptr addrspace(1) %45, !tbaa !44
-  %46 = getelementptr i8, ptr addrspace(1) %22, i16 12
-  store i16 6, ptr addrspace(1) %46, !tbaa !40
-  %47 = getelementptr i8, ptr addrspace(1) %26, i16 12
-  store i16 14, ptr addrspace(1) %47, !tbaa !42
-  %48 = getelementptr i8, ptr addrspace(1) %30, i16 12
-  store i16 22, ptr addrspace(1) %48, !tbaa !44
-  %49 = getelementptr i8, ptr addrspace(1) %22, i16 14
-  store i16 7, ptr addrspace(1) %49, !tbaa !40
-  %50 = getelementptr i8, ptr addrspace(1) %26, i16 14
-  store i16 15, ptr addrspace(1) %50, !tbaa !42
-  %51 = getelementptr i8, ptr addrspace(1) %30, i16 14
-  store i16 23, ptr addrspace(1) %51, !tbaa !44
-  %52 = load i16, ptr %19, !tbaa !2
-  %53 = inttoptr i16 %52 to ptr addrspace(2)
-  %54 = addrspacecast ptr addrspace(2) %53 to ptr addrspace(1)
-  store i16 1, ptr addrspace(1) %54, !tbaa !40
-  %55 = call cc 1000 addrspace(1) ptr @llrm.qb.B$INKY()
-  %56 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr %55, ptr @$string214)
-  %57 = icmp eq i16 %56, 0
-  br i1 %57, label %58, label %b4
-
-58:
-  br label %b245
+  br label %b227
 
 b4:
   call void @llrm.ia16.out.i8(i16 980, i8 40) memory(inaccessiblemem: readwrite)
@@ -3089,54 +2432,57 @@ b4:
   ret void
 
 b8:
-  %59 = phi i16 [ %66, %b8 ], [ -66, %b1 ]
-  %60 = phi i16 [ 0, %b1 ], [ %65, %b8 ]
-  %61 = addrspacecast ptr addrspace(2) %18 to ptr addrspace(1)
-  %62 = call i16 @llvm.smin.i16(i16 %60, i16 63)
-  %63 = getelementptr i8, ptr addrspace(1) %61, i16 %59
-  %64 = getelementptr i8, ptr addrspace(1) %63, i16 802
-  store i16 %62, ptr addrspace(1) %64, !tbaa !22
-  %65 = add nsw i16 %62, 2
-  %66 = add nsw i16 %59, 2
-  %exitcond38 = icmp eq i16 %66, 0
-  br i1 %exitcond38, label %b9, label %b8
+  %19 = phi i16 [ %26, %b8 ], [ -66, %b1 ]
+  %20 = phi i16 [ 0, %b1 ], [ %25, %b8 ]
+  %21 = addrspacecast ptr addrspace(2) %18 to ptr addrspace(1)
+  %22 = call i16 @llvm.smin.i16(i16 %20, i16 63)
+  %23 = getelementptr i8, ptr addrspace(1) %21, i16 %19
+  %24 = getelementptr i8, ptr addrspace(1) %23, i16 802
+  store i16 %22, ptr addrspace(1) %24, !tbaa !26
+  %25 = add nsw i16 %22, 2
+  %26 = add nsw i16 %19, 2
+  %exitcond = icmp eq i16 %26, 0
+  br i1 %exitcond, label %27, label %b8
 
-b9:
-  %67 = getelementptr i8, ptr %0, i16 204
-  %68 = load i16, ptr %67, !tbaa !2
-  %69 = inttoptr i16 %68 to ptr addrspace(2)
+27:
   br label %b16
 
-b16:
-  %70 = phi i16 [ %77, %b16 ], [ -64, %b9 ]
-  %71 = phi i16 [ %65, %b9 ], [ %74, %b16 ]
-  %72 = addrspacecast ptr addrspace(2) %69 to ptr addrspace(1)
-  %73 = add nsw i16 %71, -2
-  %74 = call i16 @llvm.smax.i16(i16 %73, i16 0)
-  %75 = getelementptr i8, ptr addrspace(1) %72, i16 %70
-  %76 = getelementptr i8, ptr addrspace(1) %75, i16 866
-  store i16 %74, ptr addrspace(1) %76, !tbaa !22
-  %77 = add nsw i16 %70, 2
-  %exitcond37 = icmp eq i16 %77, 0
-  br i1 %exitcond37, label %b17, label %b16
+28:
+  %29 = call cc 1000 addrspace(1) ptr @llrm.qb.B$INKY()
+  %30 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr %29, ptr @$string210)
+  %31 = icmp eq i16 %30, 0
+  br i1 %31, label %32, label %b23
 
-b17:
-  %78 = call cc 1000 addrspace(1) ptr @llrm.qb.B$INKY()
-  %79 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr %78, ptr @$string210)
-  %80 = icmp eq i16 %79, 0
-  br i1 %80, label %81, label %b23
-
-81:
+32:
   br label %b22
 
+b16:
+  %33 = phi i16 [ -64, %27 ], [ %40, %b16 ]
+  %34 = phi i16 [ %37, %b16 ], [ 65, %27 ]
+  %35 = addrspacecast ptr addrspace(2) %18 to ptr addrspace(1)
+  %36 = add nsw i16 %34, -2
+  %37 = call i16 @llvm.smax.i16(i16 %36, i16 0)
+  %38 = getelementptr i8, ptr addrspace(1) %35, i16 %33
+  %39 = getelementptr i8, ptr addrspace(1) %38, i16 866
+  store i16 %37, ptr addrspace(1) %39, !tbaa !26
+  %40 = add nsw i16 %33, 2
+  %exitcond1 = icmp eq i16 %40, 0
+  br i1 %exitcond1, label %28, label %b16
+
+41:
+  %42 = call cc 1000 addrspace(1) ptr @llrm.qb.B$INKY()
+  %43 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr %42, ptr @$string210)
+  %44 = icmp eq i16 %43, 0
+  br i1 %44, label %b22, label %b23
+
 b22:
-  %82 = phi i16 [ %83, %b34 ], [ 0, %81 ]
-  %83 = add i16 %82, 1
-  %84 = sitofp i16 %83 to float
-  %85 = fdiv float %84, 2.500000e+01
-  %86 = call float @llvm.fabs.f32(float %85)
-  %87 = fcmp ogt float %86, 0x41E0000000000000
-  br i1 %87, label %b24, label %b25
+  %45 = phi i16 [ %46, %41 ], [ 0, %32 ]
+  %46 = add i16 %45, 1
+  %47 = sitofp i16 %46 to float
+  %48 = fdiv float %47, 2.500000e+01
+  %49 = call float @llvm.fabs.f32(float %48)
+  %50 = fcmp ogt float %49, 0x41E0000000000000
+  br i1 %50, label %b24, label %b25, !prof !83
 
 b23:
   call cc 1000 addrspace(1) void @llrm.qb.B$CSCN(i16 1, i16 13, i16 2)
@@ -3149,770 +2495,518 @@ b24:
   unreachable
 
 b25:
-  %88 = getelementptr i8, ptr %0, i16 186
-  %89 = load i16, ptr %88, !tbaa !2
-  %90 = inttoptr i16 %89 to ptr addrspace(2)
-  %91 = addrspacecast ptr addrspace(2) %90 to ptr addrspace(1)
-  %92 = getelementptr i8, ptr addrspace(1) %91, i16 2
-  %93 = call float @llvm.sin.f32(float %85)
-  %94 = fmul float %93, 1.200000e+02
-  %95 = call i16 @llvm.lrint.i16.f32(float %94)
-  store i16 %95, ptr addrspace(1) %92, !tbaa !24
-  %96 = fdiv float %84, 4.500000e+01
-  %97 = call float @llvm.fabs.f32(float %96)
-  %98 = fcmp ogt float %97, 0x41E0000000000000
-  br i1 %98, label %b26, label %b27
+  %51 = getelementptr inbounds i8, ptr %0, i16 186
+  %52 = load i16, ptr %51, !tbaa !2
+  %53 = inttoptr i16 %52 to ptr addrspace(2), !llrm.descriptor !88
+  %54 = addrspacecast ptr addrspace(2) %53 to ptr addrspace(1)
+  %55 = getelementptr i8, ptr addrspace(1) %54, i16 2
+  %56 = call float @llvm.sin.f32(float %48)
+  %57 = fmul float %56, 1.200000e+02
+  %58 = call i16 @llvm.lrint.i16.f32(float %57)
+  store i16 %58, ptr addrspace(1) %55, !tbaa !28
+  %59 = fdiv float %47, 4.500000e+01
+  %60 = call float @llvm.fabs.f32(float %59)
+  %61 = fcmp ogt float %60, 0x41E0000000000000
+  br i1 %61, label %b26, label %b27, !prof !83
 
 b26:
   call cc 1000 addrspace(1) void @llrm.qb.B$SERR(i16 5) cold
   unreachable
 
 b27:
-  %99 = inttoptr i16 %89 to ptr addrspace(2)
-  %100 = addrspacecast ptr addrspace(2) %99 to ptr addrspace(1)
-  %101 = getelementptr i8, ptr addrspace(1) %100, i16 4
-  %102 = call float @llvm.sin.f32(float %96)
-  %103 = fmul float %102, 1.100000e+02
-  %104 = call i16 @llvm.lrint.i16.f32(float %103)
-  store i16 %104, ptr addrspace(1) %101, !tbaa !24
-  %105 = fdiv float %84, 3.500000e+01
-  %106 = call float @llvm.fabs.f32(float %105)
-  %107 = fcmp ogt float %106, 0x41E0000000000000
-  br i1 %107, label %b28, label %b29
+  %62 = addrspacecast ptr addrspace(2) %53 to ptr addrspace(1)
+  %63 = getelementptr i8, ptr addrspace(1) %62, i16 4
+  %64 = call float @llvm.sin.f32(float %59)
+  %65 = fmul float %64, 1.100000e+02
+  %66 = call i16 @llvm.lrint.i16.f32(float %65)
+  store i16 %66, ptr addrspace(1) %63, !tbaa !28
+  %67 = fdiv float %47, 3.500000e+01
+  %68 = call float @llvm.fabs.f32(float %67)
+  %69 = fcmp ogt float %68, 0x41E0000000000000
+  br i1 %69, label %b28, label %b29, !prof !83
 
 b28:
   call cc 1000 addrspace(1) void @llrm.qb.B$SERR(i16 5) cold
   unreachable
 
 b29:
-  %108 = inttoptr i16 %89 to ptr addrspace(2)
-  %109 = addrspacecast ptr addrspace(2) %108 to ptr addrspace(1)
-  %110 = getelementptr i8, ptr addrspace(1) %109, i16 6
-  %111 = call float @llvm.sin.f32(float %105)
-  %112 = fmul float %111, 1.000000e+02
-  %113 = call i16 @llvm.lrint.i16.f32(float %112)
-  store i16 %113, ptr addrspace(1) %110, !tbaa !24
-  %114 = getelementptr i8, ptr %0, i16 204
-  %115 = load i16, ptr %114, !tbaa !2
-  %116 = inttoptr i16 %115 to ptr addrspace(2)
-  %117 = addrspacecast ptr addrspace(2) %116 to ptr addrspace(1)
-  %118 = getelementptr i8, ptr addrspace(1) %117, i16 400
-  %119 = shl i16 %113, 1
-  %120 = getelementptr i8, ptr addrspace(1) %118, i16 %119
-  %121 = shl i16 %104, 1
-  %122 = getelementptr i8, ptr addrspace(1) %118, i16 %121
-  %123 = shl i16 %95, 1
-  %124 = getelementptr i8, ptr addrspace(1) %118, i16 %123
+  %70 = addrspacecast ptr addrspace(2) %53 to ptr addrspace(1)
+  %71 = getelementptr i8, ptr addrspace(1) %70, i16 6
+  %72 = call float @llvm.sin.f32(float %67)
+  %73 = fmul float %72, 1.000000e+02
+  %74 = call i16 @llvm.lrint.i16.f32(float %73)
+  store i16 %74, ptr addrspace(1) %71, !tbaa !28
+  %75 = getelementptr inbounds i8, ptr %0, i16 204
+  %76 = load i16, ptr %75, !tbaa !2
+  %77 = inttoptr i16 %76 to ptr addrspace(2), !llrm.descriptor !88
+  %78 = addrspacecast ptr addrspace(2) %77 to ptr addrspace(1)
+  %79 = getelementptr i8, ptr addrspace(1) %78, i16 1162
+  %80 = shl i16 %74, 1
+  %81 = getelementptr i8, ptr addrspace(1) %79, i16 %80
+  %82 = shl i16 %66, 1
+  %83 = getelementptr i8, ptr addrspace(1) %79, i16 %82
+  %84 = shl i16 %58, 1
+  %85 = getelementptr i8, ptr addrspace(1) %79, i16 %84
   br label %b33
 
 b33:
-  %125 = phi i16 [ %138, %b33 ], [ -762, %b29 ]
+  %86 = phi i16 [ %96, %b33 ], [ -762, %b29 ]
   call void @llrm.ia16.out.i8(i16 968, i8 0) memory(inaccessiblemem: readwrite)
-  %126 = getelementptr i8, ptr addrspace(1) %124, i16 %125
-  %127 = getelementptr i8, ptr addrspace(1) %126, i16 762
-  %128 = load i16, ptr addrspace(1) %127, !tbaa !22
-  %129 = trunc i16 %128 to i8
-  call void @llrm.ia16.out.i8(i16 969, i8 %129) memory(inaccessiblemem: readwrite)
-  %130 = getelementptr i8, ptr addrspace(1) %122, i16 %125
-  %131 = getelementptr i8, ptr addrspace(1) %130, i16 762
-  %132 = load i16, ptr addrspace(1) %131, !tbaa !22
-  %133 = trunc i16 %132 to i8
-  call void @llrm.ia16.out.i8(i16 969, i8 %133) memory(inaccessiblemem: readwrite)
-  %134 = getelementptr i8, ptr addrspace(1) %120, i16 %125
-  %135 = getelementptr i8, ptr addrspace(1) %134, i16 762
-  %136 = load i16, ptr addrspace(1) %135, !tbaa !22
-  %137 = trunc i16 %136 to i8
-  call void @llrm.ia16.out.i8(i16 969, i8 %137) memory(inaccessiblemem: readwrite)
-  %138 = add nsw i16 %125, 2
-  %exitcond36 = icmp eq i16 %138, 0
-  br i1 %exitcond36, label %b34, label %b33
-
-b34:
-  %139 = call cc 1000 addrspace(1) ptr @llrm.qb.B$INKY()
-  %140 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr %139, ptr @$string210)
-  %141 = icmp eq i16 %140, 0
-  br i1 %141, label %b22, label %b23
+  %87 = getelementptr i8, ptr addrspace(1) %85, i16 %86
+  %88 = load i16, ptr addrspace(1) %87, !tbaa !26
+  %89 = trunc i16 %88 to i8
+  call void @llrm.ia16.out.i8(i16 969, i8 %89) memory(inaccessiblemem: readwrite)
+  %90 = getelementptr i8, ptr addrspace(1) %83, i16 %86
+  %91 = load i16, ptr addrspace(1) %90, !tbaa !26
+  %92 = trunc i16 %91 to i8
+  call void @llrm.ia16.out.i8(i16 969, i8 %92) memory(inaccessiblemem: readwrite)
+  %93 = getelementptr i8, ptr addrspace(1) %81, i16 %86
+  %94 = load i16, ptr addrspace(1) %93, !tbaa !26
+  %95 = trunc i16 %94 to i8
+  call void @llrm.ia16.out.i8(i16 969, i8 %95) memory(inaccessiblemem: readwrite)
+  %96 = add nsw i16 %86, 2
+  %exitcond2 = icmp eq i16 %96, 0
+  br i1 %exitcond2, label %41, label %b33
 
 b38:
-  %142 = phi i8 [ %145, %b38 ], [ 1, %b23 ]
-  %143 = phi i16 [ %144, %b38 ], [ 0, %b23 ]
-  call void @llrm.ia16.out.i8(i16 968, i8 %142) memory(inaccessiblemem: readwrite)
-  %tmp10 = trunc i16 %143 to i8
-  call void @llrm.ia16.out.i8(i16 969, i8 %tmp10) memory(inaccessiblemem: readwrite)
+  %97 = phi i8 [ %100, %b38 ], [ 1, %b23 ]
+  %98 = phi i16 [ %99, %b38 ], [ 0, %b23 ]
+  call void @llrm.ia16.out.i8(i16 968, i8 %97) memory(inaccessiblemem: readwrite)
+  %tmp13 = trunc i16 %98 to i8
+  call void @llrm.ia16.out.i8(i16 969, i8 %tmp13) memory(inaccessiblemem: readwrite)
   call void @llrm.ia16.out.i8(i16 969, i8 0) memory(inaccessiblemem: readwrite)
   call void @llrm.ia16.out.i8(i16 969, i8 0) memory(inaccessiblemem: readwrite)
-  %144 = add nuw nsw i16 %143, 4
-  %145 = add nuw nsw i8 %142, 1
-  %exitcond35 = icmp eq i16 %144, 64
-  br i1 %exitcond35, label %146, label %b38
+  %99 = add nuw nsw i16 %98, 4
+  %100 = add nuw nsw i8 %97, 1
+  %exitcond3 = icmp eq i16 %99, 64
+  br i1 %exitcond3, label %101, label %b38
 
-146:
+101:
   br label %b43
 
 b43:
-  %147 = phi i8 [ 17, %146 ], [ %150, %b43 ]
-  %148 = phi i16 [ 0, %146 ], [ %149, %b43 ]
-  call void @llrm.ia16.out.i8(i16 968, i8 %147) memory(inaccessiblemem: readwrite)
+  %102 = phi i8 [ 17, %101 ], [ %105, %b43 ]
+  %103 = phi i16 [ 0, %101 ], [ %104, %b43 ]
+  call void @llrm.ia16.out.i8(i16 968, i8 %102) memory(inaccessiblemem: readwrite)
   call void @llrm.ia16.out.i8(i16 969, i8 0) memory(inaccessiblemem: readwrite)
-  %tmp9 = trunc i16 %148 to i8
-  call void @llrm.ia16.out.i8(i16 969, i8 %tmp9) memory(inaccessiblemem: readwrite)
+  %tmp12 = trunc i16 %103 to i8
+  call void @llrm.ia16.out.i8(i16 969, i8 %tmp12) memory(inaccessiblemem: readwrite)
   call void @llrm.ia16.out.i8(i16 969, i8 0) memory(inaccessiblemem: readwrite)
-  %149 = add nuw nsw i16 %148, 4
-  %150 = add nuw nsw i8 %147, 1
-  %exitcond34 = icmp eq i16 %149, 64
-  br i1 %exitcond34, label %151, label %b43
+  %104 = add nuw nsw i16 %103, 4
+  %105 = add nuw nsw i8 %102, 1
+  %exitcond4 = icmp eq i16 %104, 64
+  br i1 %exitcond4, label %106, label %b43
 
-151:
+106:
   br label %b48
 
 b48:
-  %152 = phi i8 [ 33, %151 ], [ %155, %b48 ]
-  %153 = phi i16 [ 0, %151 ], [ %154, %b48 ]
-  call void @llrm.ia16.out.i8(i16 968, i8 %152) memory(inaccessiblemem: readwrite)
+  %107 = phi i8 [ 33, %106 ], [ %110, %b48 ]
+  %108 = phi i16 [ 0, %106 ], [ %109, %b48 ]
+  call void @llrm.ia16.out.i8(i16 968, i8 %107) memory(inaccessiblemem: readwrite)
   call void @llrm.ia16.out.i8(i16 969, i8 0) memory(inaccessiblemem: readwrite)
   call void @llrm.ia16.out.i8(i16 969, i8 0) memory(inaccessiblemem: readwrite)
-  %tmp8 = trunc i16 %153 to i8
-  call void @llrm.ia16.out.i8(i16 969, i8 %tmp8) memory(inaccessiblemem: readwrite)
-  %154 = add nuw nsw i16 %153, 4
-  %155 = add nuw nsw i8 %152, 1
-  %exitcond33 = icmp eq i16 %154, 64
-  br i1 %exitcond33, label %156, label %b48
+  %tmp11 = trunc i16 %108 to i8
+  call void @llrm.ia16.out.i8(i16 969, i8 %tmp11) memory(inaccessiblemem: readwrite)
+  %109 = add nuw nsw i16 %108, 4
+  %110 = add nuw nsw i8 %107, 1
+  %exitcond5 = icmp eq i16 %109, 64
+  br i1 %exitcond5, label %111, label %b48
 
-156:
+111:
   br label %b53
 
 b53:
-  %157 = phi i8 [ 49, %156 ], [ %160, %b53 ]
-  %158 = phi i16 [ 0, %156 ], [ %159, %b53 ]
-  call void @llrm.ia16.out.i8(i16 968, i8 %157) memory(inaccessiblemem: readwrite)
-  %tmp7 = trunc i16 %158 to i8
-  call void @llrm.ia16.out.i8(i16 969, i8 %tmp7) memory(inaccessiblemem: readwrite)
-  %tmp6 = trunc i16 %158 to i8
-  call void @llrm.ia16.out.i8(i16 969, i8 %tmp6) memory(inaccessiblemem: readwrite)
+  %112 = phi i8 [ 49, %111 ], [ %115, %b53 ]
+  %113 = phi i16 [ 0, %111 ], [ %114, %b53 ]
+  call void @llrm.ia16.out.i8(i16 968, i8 %112) memory(inaccessiblemem: readwrite)
+  %tmp10 = trunc i16 %113 to i8
+  call void @llrm.ia16.out.i8(i16 969, i8 %tmp10) memory(inaccessiblemem: readwrite)
+  %tmp9 = trunc i16 %113 to i8
+  call void @llrm.ia16.out.i8(i16 969, i8 %tmp9) memory(inaccessiblemem: readwrite)
   call void @llrm.ia16.out.i8(i16 969, i8 0) memory(inaccessiblemem: readwrite)
-  %159 = add nuw nsw i16 %158, 4
-  %160 = add nuw nsw i8 %157, 1
-  %exitcond32 = icmp eq i16 %159, 64
-  br i1 %exitcond32, label %161, label %b53
+  %114 = add nuw nsw i16 %113, 4
+  %115 = add nuw nsw i8 %112, 1
+  %exitcond6 = icmp eq i16 %114, 64
+  br i1 %exitcond6, label %116, label %b53
 
-161:
+116:
   br label %b58
 
 b58:
-  %162 = phi i8 [ 65, %161 ], [ %165, %b58 ]
-  %163 = phi i16 [ 0, %161 ], [ %164, %b58 ]
-  call void @llrm.ia16.out.i8(i16 968, i8 %162) memory(inaccessiblemem: readwrite)
-  %tmp5 = trunc i16 %163 to i8
-  call void @llrm.ia16.out.i8(i16 969, i8 %tmp5) memory(inaccessiblemem: readwrite)
+  %117 = phi i8 [ 65, %116 ], [ %120, %b58 ]
+  %118 = phi i16 [ 0, %116 ], [ %119, %b58 ]
+  call void @llrm.ia16.out.i8(i16 968, i8 %117) memory(inaccessiblemem: readwrite)
+  %tmp8 = trunc i16 %118 to i8
+  call void @llrm.ia16.out.i8(i16 969, i8 %tmp8) memory(inaccessiblemem: readwrite)
   call void @llrm.ia16.out.i8(i16 969, i8 0) memory(inaccessiblemem: readwrite)
-  %tmp4 = trunc i16 %163 to i8
-  call void @llrm.ia16.out.i8(i16 969, i8 %tmp4) memory(inaccessiblemem: readwrite)
-  %164 = add nuw nsw i16 %163, 4
-  %165 = add nuw nsw i8 %162, 1
-  %exitcond31 = icmp eq i16 %164, 64
-  br i1 %exitcond31, label %166, label %b58
+  %tmp7 = trunc i16 %118 to i8
+  call void @llrm.ia16.out.i8(i16 969, i8 %tmp7) memory(inaccessiblemem: readwrite)
+  %119 = add nuw nsw i16 %118, 4
+  %120 = add nuw nsw i8 %117, 1
+  %exitcond7 = icmp eq i16 %119, 64
+  br i1 %exitcond7, label %121, label %b58
 
-166:
+121:
   br label %b63
 
 b63:
-  %167 = phi i8 [ 81, %166 ], [ %170, %b63 ]
-  %168 = phi i16 [ 0, %166 ], [ %169, %b63 ]
-  call void @llrm.ia16.out.i8(i16 968, i8 %167) memory(inaccessiblemem: readwrite)
+  %122 = phi i8 [ 81, %121 ], [ %125, %b63 ]
+  %123 = phi i16 [ 0, %121 ], [ %124, %b63 ]
+  call void @llrm.ia16.out.i8(i16 968, i8 %122) memory(inaccessiblemem: readwrite)
   call void @llrm.ia16.out.i8(i16 969, i8 0) memory(inaccessiblemem: readwrite)
-  %tmp3 = trunc i16 %168 to i8
-  call void @llrm.ia16.out.i8(i16 969, i8 %tmp3) memory(inaccessiblemem: readwrite)
-  %tmp2 = trunc i16 %168 to i8
-  call void @llrm.ia16.out.i8(i16 969, i8 %tmp2) memory(inaccessiblemem: readwrite)
-  %169 = add nuw nsw i16 %168, 4
-  %170 = add nuw nsw i8 %167, 1
-  %exitcond30 = icmp eq i16 %169, 64
-  br i1 %exitcond30, label %171, label %b63
+  %tmp6 = trunc i16 %123 to i8
+  call void @llrm.ia16.out.i8(i16 969, i8 %tmp6) memory(inaccessiblemem: readwrite)
+  %tmp5 = trunc i16 %123 to i8
+  call void @llrm.ia16.out.i8(i16 969, i8 %tmp5) memory(inaccessiblemem: readwrite)
+  %124 = add nuw nsw i16 %123, 4
+  %125 = add nuw nsw i8 %122, 1
+  %exitcond8 = icmp eq i16 %124, 64
+  br i1 %exitcond8, label %126, label %b63
 
-171:
+126:
   br label %b68
 
 b68:
-  %172 = phi i8 [ 97, %171 ], [ %177, %b68 ]
-  %173 = phi i8 [ 0, %171 ], [ %176, %b68 ]
-  %174 = phi i16 [ 0, %171 ], [ %175, %b68 ]
-  call void @llrm.ia16.out.i8(i16 968, i8 %172) memory(inaccessiblemem: readwrite)
-  call void @llrm.ia16.out.i8(i16 969, i8 %173) memory(inaccessiblemem: readwrite)
-  %tmp1 = trunc i16 %174 to i8
-  call void @llrm.ia16.out.i8(i16 969, i8 %tmp1) memory(inaccessiblemem: readwrite)
+  %127 = phi i8 [ 97, %126 ], [ %132, %b68 ]
+  %128 = phi i8 [ 0, %126 ], [ %131, %b68 ]
+  %129 = phi i16 [ 0, %126 ], [ %130, %b68 ]
+  call void @llrm.ia16.out.i8(i16 968, i8 %127) memory(inaccessiblemem: readwrite)
+  call void @llrm.ia16.out.i8(i16 969, i8 %128) memory(inaccessiblemem: readwrite)
+  %tmp4 = trunc i16 %129 to i8
+  call void @llrm.ia16.out.i8(i16 969, i8 %tmp4) memory(inaccessiblemem: readwrite)
   call void @llrm.ia16.out.i8(i16 969, i8 0) memory(inaccessiblemem: readwrite)
-  %175 = add nuw nsw i16 %174, 2
-  %176 = add nuw nsw i8 %173, 4
-  %177 = add nuw nsw i8 %172, 1
-  %exitcond29 = icmp eq i16 %175, 32
-  br i1 %exitcond29, label %178, label %b68
+  %130 = add nuw nsw i16 %129, 2
+  %131 = add nuw nsw i8 %128, 4
+  %132 = add nuw nsw i8 %127, 1
+  %exitcond9 = icmp eq i16 %130, 32
+  br i1 %exitcond9, label %133, label %b68
 
-178:
+133:
   br label %b73
 
-b73:
-  %179 = phi i8 [ 113, %178 ], [ %184, %b73 ]
-  %180 = phi i8 [ 0, %178 ], [ %183, %b73 ]
-  %181 = phi i16 [ 0, %178 ], [ %182, %b73 ]
-  call void @llrm.ia16.out.i8(i16 968, i8 %179) memory(inaccessiblemem: readwrite)
-  call void @llrm.ia16.out.i8(i16 969, i8 0) memory(inaccessiblemem: readwrite)
-  %tmp = trunc i16 %181 to i8
-  call void @llrm.ia16.out.i8(i16 969, i8 %tmp) memory(inaccessiblemem: readwrite)
-  call void @llrm.ia16.out.i8(i16 969, i8 %180) memory(inaccessiblemem: readwrite)
-  %182 = add nuw nsw i16 %181, 2
-  %183 = add nuw nsw i8 %180, 4
-  %184 = add nuw i8 %179, 1
-  %exitcond28 = icmp eq i16 %182, 32
-  br i1 %exitcond28, label %b74, label %b73
+134:
+  %135 = getelementptr inbounds i8, ptr %0, i16 2
+  %136 = load i16, ptr %135, !tbaa !2
+  %137 = inttoptr i16 %136 to ptr addrspace(2), !llrm.descriptor !88
+  br label %b78
 
-b74:
-  %185 = getelementptr i8, ptr %0, i16 2
-  %186 = load i16, ptr %185, !tbaa !2
-  %187 = inttoptr i16 %186 to ptr addrspace(2)
-  %188 = addrspacecast ptr addrspace(2) %187 to ptr addrspace(1)
-  store i16 1, ptr addrspace(1) %188, !tbaa !26
-  %189 = getelementptr i8, ptr addrspace(1) %188, i16 2
-  store i16 2, ptr addrspace(1) %189, !tbaa !26
-  %190 = getelementptr i8, ptr addrspace(1) %188, i16 4
-  store i16 3, ptr addrspace(1) %190, !tbaa !26
-  %191 = getelementptr i8, ptr addrspace(1) %188, i16 6
-  store i16 4, ptr addrspace(1) %191, !tbaa !26
-  %192 = getelementptr i8, ptr addrspace(1) %188, i16 8
-  store i16 5, ptr addrspace(1) %192, !tbaa !26
-  %193 = getelementptr i8, ptr addrspace(1) %188, i16 10
-  store i16 6, ptr addrspace(1) %193, !tbaa !26
-  %194 = getelementptr i8, ptr addrspace(1) %188, i16 12
-  store i16 7, ptr addrspace(1) %194, !tbaa !26
-  %195 = getelementptr i8, ptr addrspace(1) %188, i16 14
-  store i16 8, ptr addrspace(1) %195, !tbaa !26
-  %196 = getelementptr i8, ptr addrspace(1) %188, i16 16
-  store i16 9, ptr addrspace(1) %196, !tbaa !26
-  %197 = getelementptr i8, ptr addrspace(1) %188, i16 18
-  store i16 10, ptr addrspace(1) %197, !tbaa !26
-  %198 = getelementptr i8, ptr addrspace(1) %188, i16 20
-  store i16 11, ptr addrspace(1) %198, !tbaa !26
-  %199 = getelementptr i8, ptr addrspace(1) %188, i16 22
-  store i16 12, ptr addrspace(1) %199, !tbaa !26
-  %200 = getelementptr i8, ptr addrspace(1) %188, i16 24
-  store i16 13, ptr addrspace(1) %200, !tbaa !26
-  %201 = getelementptr i8, ptr addrspace(1) %188, i16 26
-  store i16 14, ptr addrspace(1) %201, !tbaa !26
-  %202 = getelementptr i8, ptr addrspace(1) %188, i16 28
-  store i16 15, ptr addrspace(1) %202, !tbaa !26
-  %203 = getelementptr i8, ptr addrspace(1) %188, i16 30
-  store i16 16, ptr addrspace(1) %203, !tbaa !26
-  %204 = load i16, ptr %185, !tbaa !2
-  %205 = inttoptr i16 %204 to ptr addrspace(2)
-  %206 = addrspacecast ptr addrspace(2) %205 to ptr addrspace(1)
-  %207 = getelementptr i8, ptr addrspace(1) %206, i16 32
-  store i16 16, ptr addrspace(1) %207, !tbaa !26
-  %208 = getelementptr i8, ptr addrspace(1) %206, i16 34
-  store i16 15, ptr addrspace(1) %208, !tbaa !26
-  %209 = getelementptr i8, ptr addrspace(1) %206, i16 36
-  store i16 14, ptr addrspace(1) %209, !tbaa !26
-  %210 = getelementptr i8, ptr addrspace(1) %206, i16 38
-  store i16 13, ptr addrspace(1) %210, !tbaa !26
-  %211 = getelementptr i8, ptr addrspace(1) %206, i16 40
-  store i16 12, ptr addrspace(1) %211, !tbaa !26
-  %212 = getelementptr i8, ptr addrspace(1) %206, i16 42
-  store i16 11, ptr addrspace(1) %212, !tbaa !26
-  %213 = getelementptr i8, ptr addrspace(1) %206, i16 44
-  store i16 10, ptr addrspace(1) %213, !tbaa !26
-  %214 = getelementptr i8, ptr addrspace(1) %206, i16 46
-  store i16 9, ptr addrspace(1) %214, !tbaa !26
-  %215 = getelementptr i8, ptr addrspace(1) %206, i16 48
-  store i16 8, ptr addrspace(1) %215, !tbaa !26
-  %216 = getelementptr i8, ptr addrspace(1) %206, i16 50
-  store i16 7, ptr addrspace(1) %216, !tbaa !26
-  %217 = getelementptr i8, ptr addrspace(1) %206, i16 52
-  store i16 6, ptr addrspace(1) %217, !tbaa !26
-  %218 = getelementptr i8, ptr addrspace(1) %206, i16 54
-  store i16 5, ptr addrspace(1) %218, !tbaa !26
-  %219 = getelementptr i8, ptr addrspace(1) %206, i16 56
-  store i16 4, ptr addrspace(1) %219, !tbaa !26
-  %220 = getelementptr i8, ptr addrspace(1) %206, i16 58
-  store i16 3, ptr addrspace(1) %220, !tbaa !26
-  %221 = getelementptr i8, ptr addrspace(1) %206, i16 60
-  store i16 2, ptr addrspace(1) %221, !tbaa !26
-  %222 = getelementptr i8, ptr addrspace(1) %206, i16 62
-  store i16 1, ptr addrspace(1) %222, !tbaa !26
+b73:
+  %138 = phi i8 [ 113, %133 ], [ %143, %b73 ]
+  %139 = phi i8 [ 0, %133 ], [ %142, %b73 ]
+  %140 = phi i16 [ 0, %133 ], [ %141, %b73 ]
+  call void @llrm.ia16.out.i8(i16 968, i8 %138) memory(inaccessiblemem: readwrite)
+  call void @llrm.ia16.out.i8(i16 969, i8 0) memory(inaccessiblemem: readwrite)
+  %tmp3 = trunc i16 %140 to i8
+  call void @llrm.ia16.out.i8(i16 969, i8 %tmp3) memory(inaccessiblemem: readwrite)
+  call void @llrm.ia16.out.i8(i16 969, i8 %139) memory(inaccessiblemem: readwrite)
+  %141 = add nuw nsw i16 %140, 2
+  %142 = add nuw nsw i8 %139, 4
+  %143 = add nuw i8 %138, 1
+  %exitcond10 = icmp eq i16 %141, 32
+  br i1 %exitcond10, label %134, label %b73
+
+b78:
+  %144 = phi i16 [ %150, %b78 ], [ -32, %134 ]
+  %145 = phi i16 [ 1, %134 ], [ %149, %b78 ]
+  %146 = addrspacecast ptr addrspace(2) %137 to ptr addrspace(1)
+  %147 = getelementptr i8, ptr addrspace(1) %146, i16 %144
+  %148 = getelementptr i8, ptr addrspace(1) %147, i16 32
+  store i16 %145, ptr addrspace(1) %148, !tbaa !30
+  %149 = add nuw nsw i16 %145, 1
+  %150 = add nsw i16 %144, 2
+  %exitcond11 = icmp eq i16 %150, 0
+  br i1 %exitcond11, label %151, label %b78
+
+151:
+  %152 = addrspacecast ptr addrspace(2) %137 to ptr addrspace(1)
+  %153 = getelementptr i8, ptr addrspace(1) %152, i16 32
+  br label %b83
+
+b83:
+  %154 = phi ptr addrspace(1) [ %153, %151 ], [ %157, %b83 ]
+  %155 = phi i16 [ 16, %151 ], [ %156, %b83 ]
+  store i16 %155, ptr addrspace(1) %154, !tbaa !30
+  %156 = add nsw i16 %155, -1
+  %157 = getelementptr i8, ptr addrspace(1) %154, i16 2
+  %exitcond12 = icmp eq i16 %156, 0
+  br i1 %exitcond12, label %158, label %b83
+
+158:
   br label %b88
 
 b88:
-  %223 = phi i16 [ %255, %b88 ], [ -64, %b74 ]
-  %224 = getelementptr i8, ptr %0, i16 38
-  %225 = load i16, ptr %224, !tbaa !2
-  %226 = inttoptr i16 %225 to ptr addrspace(2)
-  %227 = addrspacecast ptr addrspace(2) %226 to ptr addrspace(1)
-  %228 = getelementptr i8, ptr addrspace(1) %227, i16 %223
-  %229 = getelementptr i8, ptr addrspace(1) %228, i16 64
-  %230 = call cc 1000 addrspace(1) ptr @llrm.qb.B$RND0()
-  %231 = load float, ptr %230
-  %232 = fmul float %231, 6.300000e+01
-  %233 = fadd float %232, 3.200000e+01
-  %234 = call float @llvm.rint.f32(float %233)
-  %235 = fcmp olt float %233, %234
-  %236 = sext i1 %235 to i16
-  %237 = sitofp i16 %236 to float
-  %238 = fadd float %234, %237
-  %239 = call i16 @llvm.lrint.i16.f32(float %238)
-  store i16 %239, ptr addrspace(1) %229, !tbaa !28
-  %240 = getelementptr i8, ptr %0, i16 56
-  %241 = load i16, ptr %240, !tbaa !2
-  %242 = inttoptr i16 %241 to ptr addrspace(2)
-  %243 = addrspacecast ptr addrspace(2) %242 to ptr addrspace(1)
-  %244 = getelementptr i8, ptr addrspace(1) %243, i16 %223
-  %245 = getelementptr i8, ptr addrspace(1) %244, i16 64
-  %246 = call cc 1000 addrspace(1) ptr @llrm.qb.B$RND0()
-  %247 = load float, ptr %246
-  %248 = fmul float %247, 1.270000e+02
-  %249 = call float @llvm.rint.f32(float %248)
-  %250 = fcmp olt float %248, %249
-  %251 = sext i1 %250 to i16
-  %252 = sitofp i16 %251 to float
-  %253 = fadd float %249, %252
-  %254 = call i16 @llvm.lrint.i16.f32(float %253)
-  store i16 %254, ptr addrspace(1) %245, !tbaa !30
-  %255 = add nsw i16 %223, 2
-  %exitcond25 = icmp eq i16 %255, 0
-  br i1 %exitcond25, label %b89, label %b88
+  %159 = phi i16 [ -64, %158 ], [ %189, %b88 ]
+  %160 = getelementptr inbounds i8, ptr %0, i16 38
+  %161 = load i16, ptr %160, !tbaa !2
+  %162 = inttoptr i16 %161 to ptr addrspace(2), !llrm.descriptor !88
+  %163 = addrspacecast ptr addrspace(2) %162 to ptr addrspace(1)
+  %164 = getelementptr i8, ptr addrspace(1) %163, i16 %159
+  %165 = getelementptr i8, ptr addrspace(1) %164, i16 64
+  %166 = call cc 1000 addrspace(1) ptr @llrm.qb.B$RND0()
+  %167 = load float, ptr %166
+  %168 = fmul float %167, 6.300000e+01
+  %169 = fadd float %168, 3.200000e+01
+  %170 = call float @llvm.rint.f32(float %169)
+  %171 = fcmp olt float %169, %170
+  %172 = sitofp i1 %171 to float
+  %173 = fadd float %170, %172
+  %174 = call i16 @llvm.lrint.i16.f32(float %173)
+  store i16 %174, ptr addrspace(1) %165, !tbaa !32
+  %175 = getelementptr inbounds i8, ptr %0, i16 56
+  %176 = load i16, ptr %175, !tbaa !2
+  %177 = inttoptr i16 %176 to ptr addrspace(2), !llrm.descriptor !88
+  %178 = addrspacecast ptr addrspace(2) %177 to ptr addrspace(1)
+  %179 = getelementptr i8, ptr addrspace(1) %178, i16 %159
+  %180 = getelementptr i8, ptr addrspace(1) %179, i16 64
+  %181 = call cc 1000 addrspace(1) ptr @llrm.qb.B$RND0()
+  %182 = load float, ptr %181
+  %183 = fmul float %182, 1.270000e+02
+  %184 = call float @llvm.rint.f32(float %183)
+  %185 = fcmp olt float %183, %184
+  %186 = sitofp i1 %185 to float
+  %187 = fadd float %184, %186
+  %188 = call i16 @llvm.lrint.i16.f32(float %187)
+  store i16 %188, ptr addrspace(1) %180, !tbaa !34
+  %189 = add nsw i16 %159, 2
+  %exitcond13 = icmp eq i16 %189, 0
+  br i1 %exitcond13, label %b89, label %b88
 
 b89:
   store i16 -24576, ptr @b$seg, !tbaa !2
-  %256 = call cc 1000 addrspace(1) ptr @llrm.qb.B$INKY()
-  %257 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr %256, ptr @$string211)
-  %258 = icmp eq i16 %257, 0
-  br i1 %258, label %259, label %b92
+  %190 = call cc 1000 addrspace(1) ptr @llrm.qb.B$INKY()
+  %191 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr %190, ptr @$string211)
+  %192 = icmp eq i16 %191, 0
+  br i1 %192, label %193, label %b92
 
-259:
+193:
   br label %b91
 
 b91:
-  %260 = phi i16 [ %261, %b125 ], [ 0, %259 ]
-  %261 = add i16 %260, 1
-  %262 = getelementptr i8, ptr %0, i16 38
-  %263 = load i16, ptr %262, !tbaa !2
-  %264 = sitofp i16 %261 to float
-  %265 = getelementptr i8, ptr %0, i16 74
-  %266 = load i16, ptr %265, !tbaa !2
-  %267 = getelementptr i8, ptr %0, i16 56
-  %268 = load i16, ptr %267, !tbaa !2
+  %194 = phi i16 [ %195, %318 ], [ 0, %193 ]
+  %195 = add i16 %194, 1
+  %196 = getelementptr inbounds i8, ptr %0, i16 38
+  %197 = load i16, ptr %196, !tbaa !2
+  %198 = inttoptr i16 %197 to ptr addrspace(2), !llrm.descriptor !88
+  %199 = sitofp i16 %195 to float
+  %200 = getelementptr inbounds i8, ptr %0, i16 74
+  %201 = load i16, ptr %200, !tbaa !2
+  %202 = inttoptr i16 %201 to ptr addrspace(2), !llrm.descriptor !88
+  %203 = getelementptr inbounds i8, ptr %0, i16 56
+  %204 = load i16, ptr %203, !tbaa !2
+  %205 = inttoptr i16 %204 to ptr addrspace(2), !llrm.descriptor !88
   br label %b96
 
 b92:
-  %269 = phi i16 [ 0, %b89 ], [ %261, %b125 ]
+  %206 = phi i16 [ 0, %b89 ], [ %195, %318 ]
   call void @llrm.ia16.out.i8(i16 968, i8 0) memory(inaccessiblemem: readwrite)
-  %270 = getelementptr i8, ptr %0, i16 92
-  %271 = load i16, ptr %270, !tbaa !2
-  %272 = inttoptr i16 %271 to ptr addrspace(2)
-  %273 = addrspacecast ptr addrspace(2) %272 to ptr addrspace(1)
-  br label %b134
+  %207 = getelementptr inbounds i8, ptr %0, i16 92
+  %208 = load i16, ptr %207, !tbaa !2
+  %209 = inttoptr i16 %208 to ptr addrspace(2), !llrm.descriptor !88
+  %210 = addrspacecast ptr addrspace(2) %209 to ptr addrspace(1)
+  br label %334
+
+211:
+  %212 = getelementptr inbounds i8, ptr %0, i16 20
+  %213 = load i16, ptr %212, !tbaa !2
+  %214 = inttoptr i16 %213 to ptr addrspace(2), !llrm.descriptor !88
+  %215 = addrspacecast ptr addrspace(2) %214 to ptr addrspace(1)
+  %216 = getelementptr inbounds i8, ptr %0, i16 2
+  %217 = load i16, ptr %216, !tbaa !2
+  %218 = inttoptr i16 %217 to ptr addrspace(2), !llrm.descriptor !88
+  %219 = getelementptr i8, ptr addrspace(1) %215, i16 66
+  br label %251
 
 b96:
-  %274 = phi i16 [ %310, %b99 ], [ -16, %b91 ]
-  %275 = inttoptr i16 %263 to ptr addrspace(2)
-  %276 = addrspacecast ptr addrspace(2) %275 to ptr addrspace(1)
-  %277 = getelementptr i8, ptr addrspace(1) %276, i16 %274
-  %278 = getelementptr i8, ptr addrspace(1) %277, i16 16
-  %279 = load i16, ptr addrspace(1) %278, !tbaa !28
-  %280 = sitofp i16 %279 to float
-  %281 = fdiv float %264, %280
-  %282 = call float @llvm.fabs.f32(float %281)
-  %283 = fcmp ogt float %282, 0x41E0000000000000
-  br i1 %283, label %b98, label %b99
-
-b97:
-  %284 = getelementptr i8, ptr %0, i16 74
-  %285 = load i16, ptr %284, !tbaa !2
-  %286 = inttoptr i16 %285 to ptr addrspace(2)
-  %287 = getelementptr i8, ptr %0, i16 20
-  %288 = load i16, ptr %287, !tbaa !2
-  %289 = getelementptr i8, ptr %0, i16 2
-  %290 = load i16, ptr %289, !tbaa !2
-  br label %b108
+  %220 = phi i16 [ %246, %b99 ], [ -16, %b91 ]
+  %221 = addrspacecast ptr addrspace(2) %198 to ptr addrspace(1)
+  %222 = getelementptr i8, ptr addrspace(1) %221, i16 %220
+  %223 = getelementptr i8, ptr addrspace(1) %222, i16 16
+  %224 = load i16, ptr addrspace(1) %223, !tbaa !32
+  %225 = sitofp i16 %224 to float
+  %226 = fdiv float %199, %225
+  %227 = call float @llvm.fabs.f32(float %226)
+  %228 = fcmp ogt float %227, 0x41E0000000000000
+  br i1 %228, label %b98, label %b99, !prof !83
 
 b98:
   call cc 1000 addrspace(1) void @llrm.qb.B$SERR(i16 5) cold
   unreachable
 
 b99:
-  %291 = inttoptr i16 %268 to ptr addrspace(2)
-  %292 = inttoptr i16 %266 to ptr addrspace(2)
-  %293 = addrspacecast ptr addrspace(2) %291 to ptr addrspace(1)
-  %294 = addrspacecast ptr addrspace(2) %292 to ptr addrspace(1)
-  %295 = getelementptr i8, ptr addrspace(1) %294, i16 %274
-  %296 = getelementptr i8, ptr addrspace(1) %295, i16 18
-  %297 = call float @llvm.sin.f32(float %281)
-  %298 = getelementptr i8, ptr addrspace(1) %293, i16 %274
-  %299 = getelementptr i8, ptr addrspace(1) %298, i16 16
-  %300 = load i16, ptr addrspace(1) %299, !tbaa !30
-  %301 = sitofp i16 %300 to float
-  %302 = fmul float %297, %301
-  %303 = fadd float %302, %301
-  %304 = shl i16 %300, 1
-  %305 = sub i16 280, %304
-  %306 = ashr exact i16 %305, 1
-  %307 = sitofp i16 %306 to float
-  %308 = fadd float %303, %307
-  %309 = call i16 @llvm.lrint.i16.f32(float %308)
-  store i16 %309, ptr addrspace(1) %296, !tbaa !32
-  %310 = add nsw i16 %274, 2
-  %exitcond24 = icmp eq i16 %310, 0
-  br i1 %exitcond24, label %b97, label %b96
+  %229 = addrspacecast ptr addrspace(2) %205 to ptr addrspace(1)
+  %230 = addrspacecast ptr addrspace(2) %202 to ptr addrspace(1)
+  %231 = getelementptr i8, ptr addrspace(1) %230, i16 %220
+  %232 = getelementptr i8, ptr addrspace(1) %231, i16 18
+  %233 = call float @llvm.sin.f32(float %226)
+  %234 = getelementptr i8, ptr addrspace(1) %229, i16 %220
+  %235 = getelementptr i8, ptr addrspace(1) %234, i16 16
+  %236 = load i16, ptr addrspace(1) %235, !tbaa !34
+  %237 = sitofp i16 %236 to float
+  %238 = fmul float %233, %237
+  %239 = fadd float %238, %237
+  %240 = shl i16 %236, 1
+  %241 = sub i16 280, %240
+  %242 = ashr exact i16 %241, 1
+  %243 = sitofp i16 %242 to float
+  %244 = fadd float %239, %243
+  %245 = call i16 @llvm.lrint.i16.f32(float %244)
+  store i16 %245, ptr addrspace(1) %232, !tbaa !36
+  %246 = add nsw i16 %220, 2
+  %exitcond14 = icmp eq i16 %246, 0
+  br i1 %exitcond14, label %211, label %b96
 
-b108:
-  %311 = phi i16 [ %328, %b108 ], [ -32, %b97 ]
-  %312 = phi i16 [ %327, %b108 ], [ -64, %b97 ]
-  %313 = inttoptr i16 %290 to ptr addrspace(2)
-  %314 = inttoptr i16 %288 to ptr addrspace(2)
-  %315 = addrspacecast ptr addrspace(2) %286 to ptr addrspace(1)
-  %316 = addrspacecast ptr addrspace(2) %313 to ptr addrspace(1)
-  %317 = addrspacecast ptr addrspace(2) %314 to ptr addrspace(1)
-  %318 = getelementptr i8, ptr addrspace(1) %315, i16 2
-  %319 = load i16, ptr addrspace(1) %318, !tbaa !32
-  %320 = add i16 %311, %319
-  %321 = add i16 %320, 33
-  %322 = shl i16 %321, 1
-  %323 = getelementptr i8, ptr addrspace(1) %317, i16 %322
-  %324 = getelementptr i8, ptr addrspace(1) %316, i16 %312
-  %325 = getelementptr i8, ptr addrspace(1) %324, i16 64
-  %326 = load i16, ptr addrspace(1) %325, !tbaa !26
-  store i16 %326, ptr addrspace(1) %323, !tbaa !34
-  %327 = add nsw i16 %312, 2
-  %328 = add nsw i16 %311, 1
-  %exitcond22 = icmp eq i16 %327, 0
-  br i1 %exitcond22, label %b109, label %b108
-
-b109:
-  %329 = inttoptr i16 %285 to ptr addrspace(2)
-  br label %330
-
-330:
-  %331 = phi i16 [ %349, %330 ], [ -32, %b109 ]
-  %332 = phi i16 [ %348, %330 ], [ -64, %b109 ]
-  %333 = addrspacecast ptr addrspace(2) %329 to ptr addrspace(1)
-  %334 = inttoptr i16 %290 to ptr addrspace(2)
-  %335 = inttoptr i16 %288 to ptr addrspace(2)
-  %336 = addrspacecast ptr addrspace(2) %334 to ptr addrspace(1)
-  %337 = addrspacecast ptr addrspace(2) %335 to ptr addrspace(1)
-  %338 = getelementptr i8, ptr addrspace(1) %333, i16 4
-  %339 = load i16, ptr addrspace(1) %338, !tbaa !32
-  %340 = add i16 %331, %339
-  %341 = add i16 %340, 33
-  %342 = shl i16 %341, 1
-  %343 = getelementptr i8, ptr addrspace(1) %337, i16 %342
-  %344 = getelementptr i8, ptr addrspace(1) %336, i16 %332
-  %345 = getelementptr i8, ptr addrspace(1) %344, i16 64
-  %346 = load i16, ptr addrspace(1) %345, !tbaa !26
-  %347 = add i16 %346, 16
-  store i16 %347, ptr addrspace(1) %343, !tbaa !34
-  %348 = add nsw i16 %332, 2
-  %349 = add nsw i16 %331, 1
-  %350 = icmp eq i16 %348, 0
-  br i1 %350, label %351, label %330
-
-351:
-  %352 = inttoptr i16 %285 to ptr addrspace(2)
-  br label %353
-
-353:
-  %354 = phi i16 [ %372, %353 ], [ -32, %351 ]
-  %355 = phi i16 [ %371, %353 ], [ -64, %351 ]
-  %356 = addrspacecast ptr addrspace(2) %352 to ptr addrspace(1)
-  %357 = inttoptr i16 %290 to ptr addrspace(2)
-  %358 = inttoptr i16 %288 to ptr addrspace(2)
-  %359 = addrspacecast ptr addrspace(2) %357 to ptr addrspace(1)
-  %360 = addrspacecast ptr addrspace(2) %358 to ptr addrspace(1)
-  %361 = getelementptr i8, ptr addrspace(1) %356, i16 6
-  %362 = load i16, ptr addrspace(1) %361, !tbaa !32
-  %363 = add i16 %354, %362
-  %364 = add i16 %363, 33
-  %365 = shl i16 %364, 1
-  %366 = getelementptr i8, ptr addrspace(1) %360, i16 %365
-  %367 = getelementptr i8, ptr addrspace(1) %359, i16 %355
-  %368 = getelementptr i8, ptr addrspace(1) %367, i16 64
-  %369 = load i16, ptr addrspace(1) %368, !tbaa !26
-  %370 = add i16 %369, 32
-  store i16 %370, ptr addrspace(1) %366, !tbaa !34
-  %371 = add nsw i16 %355, 2
-  %372 = add nsw i16 %354, 1
-  %373 = icmp eq i16 %371, 0
-  br i1 %373, label %374, label %353
-
-374:
-  %375 = inttoptr i16 %285 to ptr addrspace(2)
-  br label %376
-
-376:
-  %377 = phi i16 [ %395, %376 ], [ -32, %374 ]
-  %378 = phi i16 [ %394, %376 ], [ -64, %374 ]
-  %379 = addrspacecast ptr addrspace(2) %375 to ptr addrspace(1)
-  %380 = inttoptr i16 %290 to ptr addrspace(2)
-  %381 = inttoptr i16 %288 to ptr addrspace(2)
-  %382 = addrspacecast ptr addrspace(2) %380 to ptr addrspace(1)
-  %383 = addrspacecast ptr addrspace(2) %381 to ptr addrspace(1)
-  %384 = getelementptr i8, ptr addrspace(1) %379, i16 8
-  %385 = load i16, ptr addrspace(1) %384, !tbaa !32
-  %386 = add i16 %377, %385
-  %387 = add i16 %386, 33
-  %388 = shl i16 %387, 1
-  %389 = getelementptr i8, ptr addrspace(1) %383, i16 %388
-  %390 = getelementptr i8, ptr addrspace(1) %382, i16 %378
-  %391 = getelementptr i8, ptr addrspace(1) %390, i16 64
-  %392 = load i16, ptr addrspace(1) %391, !tbaa !26
-  %393 = add i16 %392, 48
-  store i16 %393, ptr addrspace(1) %389, !tbaa !34
-  %394 = add nsw i16 %378, 2
-  %395 = add nsw i16 %377, 1
-  %396 = icmp eq i16 %394, 0
-  br i1 %396, label %397, label %376
-
-397:
-  %398 = inttoptr i16 %285 to ptr addrspace(2)
-  br label %399
-
-399:
-  %400 = phi i16 [ %418, %399 ], [ -32, %397 ]
-  %401 = phi i16 [ %417, %399 ], [ -64, %397 ]
-  %402 = addrspacecast ptr addrspace(2) %398 to ptr addrspace(1)
-  %403 = inttoptr i16 %290 to ptr addrspace(2)
-  %404 = inttoptr i16 %288 to ptr addrspace(2)
-  %405 = addrspacecast ptr addrspace(2) %403 to ptr addrspace(1)
-  %406 = addrspacecast ptr addrspace(2) %404 to ptr addrspace(1)
-  %407 = getelementptr i8, ptr addrspace(1) %402, i16 10
-  %408 = load i16, ptr addrspace(1) %407, !tbaa !32
-  %409 = add i16 %400, %408
-  %410 = add i16 %409, 33
-  %411 = shl i16 %410, 1
-  %412 = getelementptr i8, ptr addrspace(1) %406, i16 %411
-  %413 = getelementptr i8, ptr addrspace(1) %405, i16 %401
-  %414 = getelementptr i8, ptr addrspace(1) %413, i16 64
-  %415 = load i16, ptr addrspace(1) %414, !tbaa !26
-  %416 = add i16 %415, 64
-  store i16 %416, ptr addrspace(1) %412, !tbaa !34
-  %417 = add nsw i16 %401, 2
-  %418 = add nsw i16 %400, 1
-  %419 = icmp eq i16 %417, 0
-  br i1 %419, label %420, label %399
-
-420:
-  %421 = inttoptr i16 %285 to ptr addrspace(2)
-  br label %422
-
-422:
-  %423 = phi i16 [ %441, %422 ], [ -32, %420 ]
-  %424 = phi i16 [ %440, %422 ], [ -64, %420 ]
-  %425 = addrspacecast ptr addrspace(2) %421 to ptr addrspace(1)
-  %426 = inttoptr i16 %290 to ptr addrspace(2)
-  %427 = inttoptr i16 %288 to ptr addrspace(2)
-  %428 = addrspacecast ptr addrspace(2) %426 to ptr addrspace(1)
-  %429 = addrspacecast ptr addrspace(2) %427 to ptr addrspace(1)
-  %430 = getelementptr i8, ptr addrspace(1) %425, i16 12
-  %431 = load i16, ptr addrspace(1) %430, !tbaa !32
-  %432 = add i16 %423, %431
-  %433 = add i16 %432, 33
-  %434 = shl i16 %433, 1
-  %435 = getelementptr i8, ptr addrspace(1) %429, i16 %434
-  %436 = getelementptr i8, ptr addrspace(1) %428, i16 %424
-  %437 = getelementptr i8, ptr addrspace(1) %436, i16 64
-  %438 = load i16, ptr addrspace(1) %437, !tbaa !26
-  %439 = add i16 %438, 80
-  store i16 %439, ptr addrspace(1) %435, !tbaa !34
-  %440 = add nsw i16 %424, 2
-  %441 = add nsw i16 %423, 1
-  %442 = icmp eq i16 %440, 0
-  br i1 %442, label %443, label %422
-
-443:
-  %444 = inttoptr i16 %285 to ptr addrspace(2)
-  br label %445
-
-445:
-  %446 = phi i16 [ %464, %445 ], [ -32, %443 ]
-  %447 = phi i16 [ %463, %445 ], [ -64, %443 ]
-  %448 = addrspacecast ptr addrspace(2) %444 to ptr addrspace(1)
-  %449 = inttoptr i16 %290 to ptr addrspace(2)
-  %450 = inttoptr i16 %288 to ptr addrspace(2)
-  %451 = addrspacecast ptr addrspace(2) %449 to ptr addrspace(1)
-  %452 = addrspacecast ptr addrspace(2) %450 to ptr addrspace(1)
-  %453 = getelementptr i8, ptr addrspace(1) %448, i16 14
-  %454 = load i16, ptr addrspace(1) %453, !tbaa !32
-  %455 = add i16 %446, %454
-  %456 = add i16 %455, 33
-  %457 = shl i16 %456, 1
-  %458 = getelementptr i8, ptr addrspace(1) %452, i16 %457
-  %459 = getelementptr i8, ptr addrspace(1) %451, i16 %447
-  %460 = getelementptr i8, ptr addrspace(1) %459, i16 64
-  %461 = load i16, ptr addrspace(1) %460, !tbaa !26
-  %462 = add i16 %461, 96
-  store i16 %462, ptr addrspace(1) %458, !tbaa !34
-  %463 = add nsw i16 %447, 2
-  %464 = add nsw i16 %446, 1
-  %465 = icmp eq i16 %463, 0
-  br i1 %465, label %466, label %445
-
-466:
-  %467 = inttoptr i16 %285 to ptr addrspace(2)
-  br label %468
-
-468:
-  %469 = phi i16 [ %487, %468 ], [ -32, %466 ]
-  %470 = phi i16 [ %486, %468 ], [ -64, %466 ]
-  %471 = addrspacecast ptr addrspace(2) %467 to ptr addrspace(1)
-  %472 = inttoptr i16 %290 to ptr addrspace(2)
-  %473 = inttoptr i16 %288 to ptr addrspace(2)
-  %474 = addrspacecast ptr addrspace(2) %472 to ptr addrspace(1)
-  %475 = addrspacecast ptr addrspace(2) %473 to ptr addrspace(1)
-  %476 = getelementptr i8, ptr addrspace(1) %471, i16 16
-  %477 = load i16, ptr addrspace(1) %476, !tbaa !32
-  %478 = add i16 %469, %477
-  %479 = add i16 %478, 33
-  %480 = shl i16 %479, 1
-  %481 = getelementptr i8, ptr addrspace(1) %475, i16 %480
-  %482 = getelementptr i8, ptr addrspace(1) %474, i16 %470
-  %483 = getelementptr i8, ptr addrspace(1) %482, i16 64
-  %484 = load i16, ptr addrspace(1) %483, !tbaa !26
-  %485 = add i16 %484, 112
-  store i16 %485, ptr addrspace(1) %481, !tbaa !34
-  %486 = add nsw i16 %470, 2
-  %487 = add nsw i16 %469, 1
-  %488 = icmp eq i16 %486, 0
-  br i1 %488, label %489, label %468
-
-489:
-  %490 = getelementptr i8, ptr %0, i16 20
-  %491 = load i16, ptr %490, !tbaa !2
-  %492 = load i16, ptr @b$seg, !tbaa !2
-  %493 = inttoptr i16 %492 to ptr addrspace(2)
-  %494 = addrspacecast ptr addrspace(2) %493 to ptr addrspace(1)
+247:
+  %248 = load i16, ptr @b$seg, !tbaa !2
+  %249 = inttoptr i16 %248 to ptr addrspace(2)
+  %250 = addrspacecast ptr addrspace(2) %249 to ptr addrspace(1)
   br label %b113
 
+251:
+  %252 = phi i16 [ 1, %211 ], [ %269, %b109 ]
+  %253 = addrspacecast ptr addrspace(2) %202 to ptr addrspace(1)
+  %254 = shl nuw nsw i16 %252, 1
+  %255 = getelementptr i8, ptr addrspace(1) %253, i16 %254
+  %256 = shl nuw nsw i16 %252, 4
+  %257 = add nsw i16 %256, -16
+  %258 = load i16, ptr addrspace(1) %255, !tbaa !36
+  %259 = shl i16 %258, 1
+  %260 = getelementptr i8, ptr addrspace(1) %219, i16 %259
+  br label %b108
+
+b108:
+  %261 = phi i16 [ %268, %b108 ], [ -64, %251 ]
+  %262 = addrspacecast ptr addrspace(2) %218 to ptr addrspace(1)
+  %263 = getelementptr i8, ptr addrspace(1) %260, i16 %261
+  %264 = getelementptr i8, ptr addrspace(1) %262, i16 %261
+  %265 = getelementptr i8, ptr addrspace(1) %264, i16 64
+  %266 = load i16, ptr addrspace(1) %265, !tbaa !30
+  %267 = add i16 %257, %266
+  store i16 %267, ptr addrspace(1) %263, !tbaa !38
+  %268 = add nsw i16 %261, 2
+  %exitcond15 = icmp eq i16 %268, 0
+  br i1 %exitcond15, label %b109, label %b108
+
+b109:
+  %269 = add nuw nsw i16 %252, 1
+  %exitcond16 = icmp eq i16 %269, 9
+  br i1 %exitcond16, label %247, label %251
+
 b113:
-  %495 = phi ptr addrspace(1) [ %507, %b113 ], [ %494, %489 ]
-  %496 = phi i16 [ %506, %b113 ], [ -640, %489 ]
-  %497 = inttoptr i16 %491 to ptr addrspace(2)
-  %498 = addrspacecast ptr addrspace(2) %497 to ptr addrspace(1)
-  %499 = getelementptr i8, ptr addrspace(1) %498, i16 %496
-  %500 = getelementptr i8, ptr addrspace(1) %499, i16 640
-  %501 = load i16, ptr addrspace(1) %500, !tbaa !34
-  %502 = trunc i16 %501 to i8
-  store volatile i8 %502, ptr addrspace(1) %495, !tbaa !4
-  %503 = load i16, ptr addrspace(1) %500, !tbaa !34
-  %504 = trunc i16 %503 to i8
-  %505 = getelementptr i8, ptr addrspace(1) %495, i16 80
-  store volatile i8 %504, ptr addrspace(1) %505, !tbaa !4
-  %506 = add nsw i16 %496, 2
-  %507 = getelementptr i8, ptr addrspace(1) %495, i16 1
-  %exitcond21 = icmp eq i16 %506, 0
-  br i1 %exitcond21, label %b114, label %b113
+  %270 = phi ptr addrspace(1) [ %279, %b113 ], [ %250, %247 ]
+  %271 = phi i16 [ %278, %b113 ], [ -640, %247 ]
+  %272 = addrspacecast ptr addrspace(2) %214 to ptr addrspace(1)
+  %273 = getelementptr i8, ptr addrspace(1) %272, i16 %271
+  %274 = getelementptr i8, ptr addrspace(1) %273, i16 640
+  %275 = load i16, ptr addrspace(1) %274, !tbaa !38
+  %276 = trunc i16 %275 to i8
+  store volatile i8 %276, ptr addrspace(1) %270, !tbaa !8
+  %277 = getelementptr i8, ptr addrspace(1) %270, i16 80
+  store volatile i8 %276, ptr addrspace(1) %277, !tbaa !8
+  %278 = add nsw i16 %271, 2
+  %279 = getelementptr i8, ptr addrspace(1) %270, i16 1
+  %exitcond17 = icmp eq i16 %278, 0
+  br i1 %exitcond17, label %b114, label %b113
 
 b114:
-  %508 = fdiv float %264, 2.500000e+01
-  %509 = call float @llvm.fabs.f32(float %508)
-  %510 = fcmp ogt float %509, 0x41E0000000000000
-  br i1 %510, label %b115, label %b116
+  %280 = fdiv float %199, 2.500000e+01
+  %281 = call float @llvm.fabs.f32(float %280)
+  %282 = fcmp ogt float %281, 0x41E0000000000000
+  br i1 %282, label %b115, label %b116, !prof !83
 
 b115:
   call cc 1000 addrspace(1) void @llrm.qb.B$SERR(i16 5) cold
   unreachable
 
 b116:
-  %511 = getelementptr i8, ptr %0, i16 186
-  %512 = load i16, ptr %511, !tbaa !2
-  %513 = inttoptr i16 %512 to ptr addrspace(2)
-  %514 = addrspacecast ptr addrspace(2) %513 to ptr addrspace(1)
-  %515 = getelementptr i8, ptr addrspace(1) %514, i16 2
-  %516 = call float @llvm.sin.f32(float %508)
-  %517 = fmul float %516, 1.200000e+02
-  %518 = call i16 @llvm.lrint.i16.f32(float %517)
-  store i16 %518, ptr addrspace(1) %515, !tbaa !24
-  %519 = fdiv float %264, 4.500000e+01
-  %520 = call float @llvm.fabs.f32(float %519)
-  %521 = fcmp ogt float %520, 0x41E0000000000000
-  br i1 %521, label %b117, label %b118
+  %283 = getelementptr inbounds i8, ptr %0, i16 186
+  %284 = load i16, ptr %283, !tbaa !2
+  %285 = inttoptr i16 %284 to ptr addrspace(2), !llrm.descriptor !88
+  %286 = addrspacecast ptr addrspace(2) %285 to ptr addrspace(1)
+  %287 = getelementptr i8, ptr addrspace(1) %286, i16 2
+  %288 = call float @llvm.sin.f32(float %280)
+  %289 = fmul float %288, 1.200000e+02
+  %290 = call i16 @llvm.lrint.i16.f32(float %289)
+  store i16 %290, ptr addrspace(1) %287, !tbaa !28
+  %291 = fdiv float %199, 4.500000e+01
+  %292 = call float @llvm.fabs.f32(float %291)
+  %293 = fcmp ogt float %292, 0x41E0000000000000
+  br i1 %293, label %b117, label %b118, !prof !83
 
 b117:
   call cc 1000 addrspace(1) void @llrm.qb.B$SERR(i16 5) cold
   unreachable
 
 b118:
-  %522 = inttoptr i16 %512 to ptr addrspace(2)
-  %523 = addrspacecast ptr addrspace(2) %522 to ptr addrspace(1)
-  %524 = getelementptr i8, ptr addrspace(1) %523, i16 4
-  %525 = call float @llvm.sin.f32(float %519)
-  %526 = fmul float %525, 1.100000e+02
-  %527 = call i16 @llvm.lrint.i16.f32(float %526)
-  store i16 %527, ptr addrspace(1) %524, !tbaa !24
-  %528 = fdiv float %264, 3.500000e+01
-  %529 = call float @llvm.fabs.f32(float %528)
-  %530 = fcmp ogt float %529, 0x41E0000000000000
-  br i1 %530, label %b119, label %b120
+  %294 = addrspacecast ptr addrspace(2) %285 to ptr addrspace(1)
+  %295 = getelementptr i8, ptr addrspace(1) %294, i16 4
+  %296 = call float @llvm.sin.f32(float %291)
+  %297 = fmul float %296, 1.100000e+02
+  %298 = call i16 @llvm.lrint.i16.f32(float %297)
+  store i16 %298, ptr addrspace(1) %295, !tbaa !28
+  %299 = fdiv float %199, 3.500000e+01
+  %300 = call float @llvm.fabs.f32(float %299)
+  %301 = fcmp ogt float %300, 0x41E0000000000000
+  br i1 %301, label %b119, label %b120, !prof !83
 
 b119:
   call cc 1000 addrspace(1) void @llrm.qb.B$SERR(i16 5) cold
   unreachable
 
 b120:
-  %531 = inttoptr i16 %512 to ptr addrspace(2)
-  %532 = addrspacecast ptr addrspace(2) %531 to ptr addrspace(1)
-  %533 = getelementptr i8, ptr addrspace(1) %532, i16 6
-  %534 = call float @llvm.sin.f32(float %528)
-  %535 = fmul float %534, 1.000000e+02
-  %536 = call i16 @llvm.lrint.i16.f32(float %535)
-  store i16 %536, ptr addrspace(1) %533, !tbaa !24
-  %537 = getelementptr i8, ptr %0, i16 204
-  %538 = load i16, ptr %537, !tbaa !2
-  %539 = inttoptr i16 %538 to ptr addrspace(2)
-  %540 = addrspacecast ptr addrspace(2) %539 to ptr addrspace(1)
-  %541 = getelementptr i8, ptr addrspace(1) %540, i16 400
-  %542 = shl i16 %536, 1
-  %543 = getelementptr i8, ptr addrspace(1) %541, i16 %542
-  %544 = shl i16 %527, 1
-  %545 = getelementptr i8, ptr addrspace(1) %541, i16 %544
-  %546 = shl i16 %518, 1
-  %547 = getelementptr i8, ptr addrspace(1) %541, i16 %546
+  %302 = addrspacecast ptr addrspace(2) %285 to ptr addrspace(1)
+  %303 = getelementptr i8, ptr addrspace(1) %302, i16 6
+  %304 = call float @llvm.sin.f32(float %299)
+  %305 = fmul float %304, 1.000000e+02
+  %306 = call i16 @llvm.lrint.i16.f32(float %305)
+  store i16 %306, ptr addrspace(1) %303, !tbaa !28
+  %307 = getelementptr inbounds i8, ptr %0, i16 204
+  %308 = load i16, ptr %307, !tbaa !2
+  %309 = inttoptr i16 %308 to ptr addrspace(2), !llrm.descriptor !88
+  %310 = addrspacecast ptr addrspace(2) %309 to ptr addrspace(1)
+  %311 = getelementptr i8, ptr addrspace(1) %310, i16 1162
+  %312 = shl i16 %306, 1
+  %313 = getelementptr i8, ptr addrspace(1) %311, i16 %312
+  %314 = shl i16 %298, 1
+  %315 = getelementptr i8, ptr addrspace(1) %311, i16 %314
+  %316 = shl i16 %290, 1
+  %317 = getelementptr i8, ptr addrspace(1) %311, i16 %316
   br label %b124
 
+318:
+  %319 = addrspacecast ptr addrspace(2) %214 to ptr addrspace(1)
+  call void @llvm.memset.p1.i16(ptr addrspace(1) align 2 %319, i8 0, i16 640, i1 false)
+  %320 = call cc 1000 addrspace(1) ptr @llrm.qb.B$INKY()
+  %321 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr %320, ptr @$string211)
+  %322 = icmp eq i16 %321, 0
+  br i1 %322, label %b91, label %b92
+
 b124:
-  %548 = phi i16 [ %561, %b124 ], [ -762, %b120 ]
+  %323 = phi i16 [ %333, %b124 ], [ -762, %b120 ]
   call void @llrm.ia16.out.i8(i16 968, i8 0) memory(inaccessiblemem: readwrite)
-  %549 = getelementptr i8, ptr addrspace(1) %547, i16 %548
-  %550 = getelementptr i8, ptr addrspace(1) %549, i16 762
-  %551 = load i16, ptr addrspace(1) %550, !tbaa !22
-  %552 = trunc i16 %551 to i8
-  call void @llrm.ia16.out.i8(i16 969, i8 %552) memory(inaccessiblemem: readwrite)
-  %553 = getelementptr i8, ptr addrspace(1) %545, i16 %548
-  %554 = getelementptr i8, ptr addrspace(1) %553, i16 762
-  %555 = load i16, ptr addrspace(1) %554, !tbaa !22
-  %556 = trunc i16 %555 to i8
-  call void @llrm.ia16.out.i8(i16 969, i8 %556) memory(inaccessiblemem: readwrite)
-  %557 = getelementptr i8, ptr addrspace(1) %543, i16 %548
-  %558 = getelementptr i8, ptr addrspace(1) %557, i16 762
-  %559 = load i16, ptr addrspace(1) %558, !tbaa !22
-  %560 = trunc i16 %559 to i8
-  call void @llrm.ia16.out.i8(i16 969, i8 %560) memory(inaccessiblemem: readwrite)
-  %561 = add nsw i16 %548, 2
-  %exitcond20 = icmp eq i16 %561, 0
-  br i1 %exitcond20, label %b125, label %b124
+  %324 = getelementptr i8, ptr addrspace(1) %317, i16 %323
+  %325 = load i16, ptr addrspace(1) %324, !tbaa !26
+  %326 = trunc i16 %325 to i8
+  call void @llrm.ia16.out.i8(i16 969, i8 %326) memory(inaccessiblemem: readwrite)
+  %327 = getelementptr i8, ptr addrspace(1) %315, i16 %323
+  %328 = load i16, ptr addrspace(1) %327, !tbaa !26
+  %329 = trunc i16 %328 to i8
+  call void @llrm.ia16.out.i8(i16 969, i8 %329) memory(inaccessiblemem: readwrite)
+  %330 = getelementptr i8, ptr addrspace(1) %313, i16 %323
+  %331 = load i16, ptr addrspace(1) %330, !tbaa !26
+  %332 = trunc i16 %331 to i8
+  call void @llrm.ia16.out.i8(i16 969, i8 %332) memory(inaccessiblemem: readwrite)
+  %333 = add nsw i16 %323, 2
+  %exitcond18 = icmp eq i16 %333, 0
+  br i1 %exitcond18, label %318, label %b124
 
-b125:
-  %562 = getelementptr i8, ptr %0, i16 20
-  %563 = load i16, ptr %562, !tbaa !2
-  %564 = inttoptr i16 %563 to ptr addrspace(2)
-  %565 = addrspacecast ptr addrspace(2) %564 to ptr addrspace(1)
-  call void @llvm.memset.p1.i16(ptr addrspace(1) align 2 %565, i8 0, i16 640, i1 false)
-  %566 = call cc 1000 addrspace(1) ptr @llrm.qb.B$INKY()
-  %567 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr %566, ptr @$string211)
-  %568 = icmp eq i16 %567, 0
-  br i1 %568, label %b91, label %b92
-
-b134:
-  %569 = phi ptr addrspace(1) [ %584, %b140 ], [ %273, %b92 ]
-  %570 = phi i16 [ 0, %b92 ], [ %580, %b140 ]
-  %571 = phi i16 [ 0, %b92 ], [ %583, %b140 ]
-  %572 = trunc nuw nsw i16 %571 to i8
-  %573 = shl nuw nsw i8 %572, 1
-  %574 = add nuw nsw i8 %573, 33
+334:
+  %335 = phi ptr addrspace(1) [ %350, %b140 ], [ %210, %b92 ]
+  %336 = phi i16 [ 0, %b92 ], [ %346, %b140 ]
+  %337 = phi i16 [ 0, %b92 ], [ %349, %b140 ]
+  %338 = trunc nuw nsw i16 %337 to i8
+  %339 = shl nuw nsw i8 %338, 1
+  %340 = add nuw nsw i8 %339, 33
   br label %b139
 
 b135:
@@ -3921,268 +3015,248 @@ b135:
   br label %b144
 
 b139:
-  %575 = phi i8 [ %582, %b139 ], [ 33, %b134 ]
-  %576 = phi i16 [ %581, %b139 ], [ -512, %b134 ]
-  %577 = phi i16 [ %570, %b134 ], [ %580, %b139 ]
-  call void @llrm.ia16.out.i8(i16 969, i8 %574) memory(inaccessiblemem: readwrite)
+  %341 = phi i8 [ %348, %b139 ], [ 33, %334 ]
+  %342 = phi i16 [ %347, %b139 ], [ -512, %334 ]
+  %343 = phi i16 [ %336, %334 ], [ %346, %b139 ]
+  call void @llrm.ia16.out.i8(i16 969, i8 %340) memory(inaccessiblemem: readwrite)
   call void @llrm.ia16.out.i8(i16 969, i8 0) memory(inaccessiblemem: readwrite)
-  call void @llrm.ia16.out.i8(i16 969, i8 %575) memory(inaccessiblemem: readwrite)
-  %578 = getelementptr i8, ptr addrspace(1) %569, i16 %576
-  %579 = getelementptr i8, ptr addrspace(1) %578, i16 512
-  store i16 %577, ptr addrspace(1) %579, !tbaa !36
-  %580 = add i16 %577, 1
-  %581 = add nsw i16 %576, 32
-  %582 = add nuw nsw i8 %575, 2
-  %exitcond18 = icmp eq i16 %581, 0
-  br i1 %exitcond18, label %b140, label %b139
+  call void @llrm.ia16.out.i8(i16 969, i8 %341) memory(inaccessiblemem: readwrite)
+  %344 = getelementptr i8, ptr addrspace(1) %335, i16 %342
+  %345 = getelementptr i8, ptr addrspace(1) %344, i16 512
+  store i16 %343, ptr addrspace(1) %345, !tbaa !40
+  %346 = add i16 %343, 1
+  %347 = add nsw i16 %342, 32
+  %348 = add nuw nsw i8 %341, 2
+  %exitcond19 = icmp eq i16 %347, 0
+  br i1 %exitcond19, label %b140, label %b139
 
 b140:
-  %583 = add nuw nsw i16 %571, 1
-  %exitcond19 = icmp eq i16 %583, 16
-  %584 = getelementptr i8, ptr addrspace(1) %569, i16 2
-  br i1 %exitcond19, label %b135, label %b134
+  %349 = add nuw nsw i16 %337, 1
+  %350 = getelementptr i8, ptr addrspace(1) %335, i16 2
+  %exitcond20 = icmp eq i16 %349, 16
+  br i1 %exitcond20, label %b135, label %334
 
 b144:
-  %585 = phi i16 [ %598, %b147 ], [ -2168, %b135 ]
-  %586 = phi i16 [ 0, %b135 ], [ %597, %b147 ]
-  %587 = uitofp nneg i16 %586 to float
-  %588 = fdiv float %587, 4.500000e+01
-  %589 = call float @llvm.fabs.f32(float %588)
-  %590 = fcmp ogt float %589, 0x41E0000000000000
-  br i1 %590, label %b146, label %b147
+  %351 = phi i16 [ %364, %b147 ], [ -2168, %b135 ]
+  %352 = phi i16 [ 0, %b135 ], [ %363, %b147 ]
+  %353 = uitofp nneg i16 %352 to float
+  %354 = fdiv float %353, 4.500000e+01
+  %355 = call float @llvm.fabs.f32(float %354)
+  %356 = fcmp ogt float %355, 0x41E0000000000000
+  br i1 %356, label %b146, label %b147, !prof !83
 
 b146:
   call cc 1000 addrspace(1) void @llrm.qb.B$SERR(i16 5) cold
   unreachable
 
 b147:
-  %591 = call float @llvm.sin.f32(float %588)
-  %592 = fmul float %591, 6.300000e+01
-  %593 = fadd float %592, 9.200000e+01
-  %594 = call i16 @llvm.lrint.i16.f32(float %593)
-  %595 = getelementptr i8, ptr @"FSIN1%", i16 %585
-  %596 = getelementptr i8, ptr %595, i16 2264
-  store i16 %594, ptr %596, !tbaa !2
-  %597 = add nuw nsw i16 %586, 1
-  %598 = add nsw i16 %585, 2
-  %exitcond17 = icmp eq i16 %598, 0
-  br i1 %exitcond17, label %599, label %b144
+  %357 = call float @llvm.sin.f32(float %354)
+  %358 = fmul float %357, 6.300000e+01
+  %359 = fadd float %358, 9.200000e+01
+  %360 = call i16 @llvm.lrint.i16.f32(float %359)
+  %361 = getelementptr i8, ptr @"FSIN1%", i16 %351
+  %362 = getelementptr i8, ptr %361, i16 2264
+  store i16 %360, ptr %362, !tbaa !4
+  %363 = add nuw nsw i16 %352, 1
+  %364 = add nsw i16 %351, 2
+  %exitcond21 = icmp eq i16 %364, 0
+  br i1 %exitcond21, label %365, label %b144
 
-599:
+365:
   br label %b151
 
 b151:
-  %600 = phi i16 [ -1916, %599 ], [ %613, %b154 ]
-  %601 = phi i16 [ %612, %b154 ], [ 0, %599 ]
-  %602 = uitofp nneg i16 %601 to float
-  %603 = fdiv float %602, 2.500000e+01
-  %604 = call float @llvm.fabs.f32(float %603)
-  %605 = fcmp ogt float %604, 0x41E0000000000000
-  br i1 %605, label %b153, label %b154
+  %366 = phi i16 [ -1916, %365 ], [ %379, %b154 ]
+  %367 = phi i16 [ %378, %b154 ], [ 0, %365 ]
+  %368 = uitofp nneg i16 %367 to float
+  %369 = fdiv float %368, 2.500000e+01
+  %370 = call float @llvm.fabs.f32(float %369)
+  %371 = fcmp ogt float %370, 0x41E0000000000000
+  br i1 %371, label %b153, label %b154, !prof !83
 
 b153:
   call cc 1000 addrspace(1) void @llrm.qb.B$SERR(i16 5) cold
   unreachable
 
 b154:
-  %606 = call float @llvm.sin.f32(float %603)
-  %607 = fmul float %606, 3.100000e+01
-  %608 = fadd float %607, 3.100000e+01
-  %609 = call i16 @llvm.lrint.i16.f32(float %608)
-  %610 = getelementptr i8, ptr @"FSIN2%", i16 %600
-  %611 = getelementptr i8, ptr %610, i16 3196
-  store i16 %609, ptr %611, !tbaa !2
-  %612 = add nuw nsw i16 %601, 1
-  %613 = add nsw i16 %600, 2
-  %exitcond16 = icmp eq i16 %613, 0
-  br i1 %exitcond16, label %614, label %b151
+  %372 = call float @llvm.sin.f32(float %369)
+  %373 = fmul float %372, 3.100000e+01
+  %374 = fadd float %373, 3.100000e+01
+  %375 = call i16 @llvm.lrint.i16.f32(float %374)
+  %376 = getelementptr i8, ptr @"FSIN2%", i16 %366
+  %377 = getelementptr i8, ptr %376, i16 3196
+  store i16 %375, ptr %377, !tbaa !4
+  %378 = add nuw nsw i16 %367, 1
+  %379 = add nsw i16 %366, 2
+  %exitcond22 = icmp eq i16 %379, 0
+  br i1 %exitcond22, label %380, label %b151
 
-614:
+380:
   br label %b158
 
 b158:
-  %615 = phi i16 [ 338, %614 ], [ %675, %b161 ]
-  %616 = phi i16 [ %674, %b161 ], [ -471, %614 ]
-  %617 = sitofp i16 %616 to float
-  %618 = fdiv float %617, 7.500000e+01
-  %619 = call float @llvm.fabs.f32(float %618)
-  %620 = fcmp ogt float %619, 0x41E0000000000000
-  br i1 %620, label %b160, label %b161
+  %381 = phi i16 [ -2686, %380 ], [ %397, %b161 ]
+  %382 = phi i16 [ %396, %b161 ], [ -471, %380 ]
+  %383 = sitofp i16 %382 to float
+  %384 = fdiv float %383, 7.500000e+01
+  %385 = call float @llvm.fabs.f32(float %384)
+  %386 = fcmp ogt float %385, 0x41E0000000000000
+  br i1 %386, label %b160, label %b161, !prof !83
 
 b159:
   call cc 1000 addrspace(1) void @llrm.qb.B$DDIM(i16 0, i16 15, i16 2, i16 257, ptr nonnull %13)
-  %621 = getelementptr i8, ptr %0, i16 222
-  %622 = load i16, ptr %621, !tbaa !2
-  %623 = inttoptr i16 %622 to ptr addrspace(2)
-  %624 = addrspacecast ptr addrspace(2) %623 to ptr addrspace(1)
-  store i16 0, ptr addrspace(1) %624, !tbaa !38
-  %625 = getelementptr i8, ptr addrspace(1) %624, i16 2
-  store i16 16, ptr addrspace(1) %625, !tbaa !38
-  %626 = getelementptr i8, ptr addrspace(1) %624, i16 4
-  store i16 32, ptr addrspace(1) %626, !tbaa !38
-  %627 = getelementptr i8, ptr addrspace(1) %624, i16 6
-  store i16 48, ptr addrspace(1) %627, !tbaa !38
-  %628 = getelementptr i8, ptr addrspace(1) %624, i16 8
-  store i16 64, ptr addrspace(1) %628, !tbaa !38
-  %629 = getelementptr i8, ptr addrspace(1) %624, i16 10
-  store i16 80, ptr addrspace(1) %629, !tbaa !38
-  %630 = getelementptr i8, ptr addrspace(1) %624, i16 12
-  store i16 96, ptr addrspace(1) %630, !tbaa !38
-  %631 = getelementptr i8, ptr addrspace(1) %624, i16 14
-  store i16 112, ptr addrspace(1) %631, !tbaa !38
-  %632 = getelementptr i8, ptr addrspace(1) %624, i16 16
-  store i16 128, ptr addrspace(1) %632, !tbaa !38
-  %633 = getelementptr i8, ptr addrspace(1) %624, i16 18
-  store i16 144, ptr addrspace(1) %633, !tbaa !38
-  %634 = getelementptr i8, ptr addrspace(1) %624, i16 20
-  store i16 160, ptr addrspace(1) %634, !tbaa !38
-  %635 = getelementptr i8, ptr addrspace(1) %624, i16 22
-  store i16 176, ptr addrspace(1) %635, !tbaa !38
-  %636 = getelementptr i8, ptr addrspace(1) %624, i16 24
-  store i16 192, ptr addrspace(1) %636, !tbaa !38
-  %637 = getelementptr i8, ptr addrspace(1) %624, i16 26
-  store i16 208, ptr addrspace(1) %637, !tbaa !38
-  %638 = getelementptr i8, ptr addrspace(1) %624, i16 28
-  store i16 224, ptr addrspace(1) %638, !tbaa !38
-  %639 = getelementptr i8, ptr addrspace(1) %624, i16 30
-  store i16 240, ptr addrspace(1) %639, !tbaa !38
-  call cc 1000 addrspace(1) void @llrm.qb.B$DDIM(i16 0, i16 7, i16 2, i16 257, ptr nonnull %14)
-  call cc 1000 addrspace(1) void @llrm.qb.B$DDIM(i16 0, i16 7, i16 2, i16 257, ptr nonnull %15)
-  call cc 1000 addrspace(1) void @llrm.qb.B$DDIM(i16 0, i16 7, i16 2, i16 257, ptr nonnull %16)
-  %640 = getelementptr i8, ptr %0, i16 240
-  %641 = load i16, ptr %640, !tbaa !2
-  %642 = inttoptr i16 %641 to ptr addrspace(2)
-  %643 = addrspacecast ptr addrspace(2) %642 to ptr addrspace(1)
-  %644 = getelementptr i8, ptr %0, i16 258
-  %645 = load i16, ptr %644, !tbaa !2
-  %646 = inttoptr i16 %645 to ptr addrspace(2)
-  %647 = addrspacecast ptr addrspace(2) %646 to ptr addrspace(1)
-  %648 = getelementptr i8, ptr %0, i16 276
-  %649 = load i16, ptr %648, !tbaa !2
-  %650 = inttoptr i16 %649 to ptr addrspace(2)
-  %651 = addrspacecast ptr addrspace(2) %650 to ptr addrspace(1)
-  store i16 1, ptr addrspace(1) %643, !tbaa !40
-  store i16 7, ptr addrspace(1) %647, !tbaa !42
-  store i16 13, ptr addrspace(1) %651, !tbaa !44
-  %652 = getelementptr i8, ptr addrspace(1) %643, i16 2
-  store i16 2, ptr addrspace(1) %652, !tbaa !40
-  %653 = getelementptr i8, ptr addrspace(1) %647, i16 2
-  store i16 8, ptr addrspace(1) %653, !tbaa !42
-  %654 = getelementptr i8, ptr addrspace(1) %651, i16 2
-  store i16 14, ptr addrspace(1) %654, !tbaa !44
-  %655 = getelementptr i8, ptr addrspace(1) %643, i16 4
-  store i16 3, ptr addrspace(1) %655, !tbaa !40
-  %656 = getelementptr i8, ptr addrspace(1) %647, i16 4
-  store i16 9, ptr addrspace(1) %656, !tbaa !42
-  %657 = getelementptr i8, ptr addrspace(1) %651, i16 4
-  store i16 15, ptr addrspace(1) %657, !tbaa !44
-  %658 = getelementptr i8, ptr addrspace(1) %643, i16 6
-  store i16 4, ptr addrspace(1) %658, !tbaa !40
-  %659 = getelementptr i8, ptr addrspace(1) %647, i16 6
-  store i16 10, ptr addrspace(1) %659, !tbaa !42
-  %660 = getelementptr i8, ptr addrspace(1) %651, i16 6
-  store i16 16, ptr addrspace(1) %660, !tbaa !44
-  %661 = getelementptr i8, ptr addrspace(1) %643, i16 8
-  store i16 5, ptr addrspace(1) %661, !tbaa !40
-  %662 = getelementptr i8, ptr addrspace(1) %647, i16 8
-  store i16 11, ptr addrspace(1) %662, !tbaa !42
-  %663 = getelementptr i8, ptr addrspace(1) %651, i16 8
-  store i16 17, ptr addrspace(1) %663, !tbaa !44
-  %664 = getelementptr i8, ptr addrspace(1) %643, i16 10
-  store i16 6, ptr addrspace(1) %664, !tbaa !40
-  %665 = getelementptr i8, ptr addrspace(1) %647, i16 10
-  store i16 12, ptr addrspace(1) %665, !tbaa !42
-  %666 = getelementptr i8, ptr addrspace(1) %651, i16 10
-  store i16 18, ptr addrspace(1) %666, !tbaa !44
-  %667 = getelementptr i8, ptr %0, i16 150
-  %668 = load i16, ptr %667, !tbaa !2
-  br label %b175
+  %387 = getelementptr inbounds i8, ptr %0, i16 222
+  %388 = load i16, ptr %387, !tbaa !2
+  %389 = inttoptr i16 %388 to ptr addrspace(2), !llrm.descriptor !88
+  br label %b165
 
 b160:
   call cc 1000 addrspace(1) void @llrm.qb.B$SERR(i16 5) cold
   unreachable
 
 b161:
-  %669 = call float @llvm.sin.f32(float %618)
-  %670 = fmul float %669, 9.100000e+01
-  %671 = fadd float %670, 1.270000e+02
-  %672 = call i16 @llvm.lrint.i16.f32(float %671)
-  %673 = getelementptr i8, ptr @"FSIN3%", i16 %615
-  store i16 %672, ptr %673, !tbaa !2
-  %674 = add nsw i16 %616, 1
-  %675 = add nuw nsw i16 %615, 2
-  %exitcond15 = icmp eq i16 %675, 3024
-  br i1 %exitcond15, label %b159, label %b158
+  %390 = call float @llvm.sin.f32(float %384)
+  %391 = fmul float %390, 9.100000e+01
+  %392 = fadd float %391, 1.270000e+02
+  %393 = call i16 @llvm.lrint.i16.f32(float %392)
+  %394 = getelementptr i8, ptr @"FSIN3%", i16 %381
+  %395 = getelementptr i8, ptr %394, i16 3024
+  store i16 %393, ptr %395, !tbaa !4
+  %396 = add nsw i16 %382, 1
+  %397 = add nsw i16 %381, 2
+  %exitcond23 = icmp eq i16 %397, 0
+  br i1 %exitcond23, label %b159, label %b158
 
-b175:
-  %676 = phi i16 [ %680, %b175 ], [ 0, %b159 ]
-  %677 = inttoptr i16 %668 to ptr addrspace(2)
-  %678 = addrspacecast ptr addrspace(2) %677 to ptr addrspace(1)
-  %679 = getelementptr i8, ptr addrspace(1) %678, i16 %676
-  store i16 %676, ptr addrspace(1) %679, !tbaa !46
-  %680 = add nuw nsw i16 %676, 2
-  %exitcond12 = icmp eq i16 %680, 800
-  br i1 %exitcond12, label %b176, label %b175
+b165:
+  %398 = phi i16 [ %404, %b165 ], [ 0, %b159 ]
+  %399 = phi i16 [ %403, %b165 ], [ -32, %b159 ]
+  %400 = addrspacecast ptr addrspace(2) %389 to ptr addrspace(1)
+  %401 = getelementptr i8, ptr addrspace(1) %400, i16 %399
+  %402 = getelementptr i8, ptr addrspace(1) %401, i16 32
+  store i16 %398, ptr addrspace(1) %402, !tbaa !42
+  %403 = add nsw i16 %399, 2
+  %404 = add nuw nsw i16 %398, 16
+  %exitcond24 = icmp eq i16 %403, 0
+  br i1 %exitcond24, label %b166, label %b165
 
-b176:
-  %681 = getelementptr i8, ptr %0, i16 168
-  %682 = load i16, ptr %681, !tbaa !2
+b166:
+  call cc 1000 addrspace(1) void @llrm.qb.B$DDIM(i16 0, i16 7, i16 2, i16 257, ptr nonnull %14)
+  call cc 1000 addrspace(1) void @llrm.qb.B$DDIM(i16 0, i16 7, i16 2, i16 257, ptr nonnull %15)
+  call cc 1000 addrspace(1) void @llrm.qb.B$DDIM(i16 0, i16 7, i16 2, i16 257, ptr nonnull %16)
+  %405 = getelementptr inbounds i8, ptr %0, i16 240
+  %406 = load i16, ptr %405, !tbaa !2
+  %407 = inttoptr i16 %406 to ptr addrspace(2), !llrm.descriptor !88
+  %408 = getelementptr inbounds i8, ptr %0, i16 258
+  %409 = load i16, ptr %408, !tbaa !2
+  %410 = inttoptr i16 %409 to ptr addrspace(2), !llrm.descriptor !88
+  %411 = getelementptr inbounds i8, ptr %0, i16 276
+  %412 = load i16, ptr %411, !tbaa !2
+  %413 = inttoptr i16 %412 to ptr addrspace(2), !llrm.descriptor !88
+  br label %b170
+
+414:
+  %415 = getelementptr inbounds i8, ptr %0, i16 150
+  %416 = load i16, ptr %415, !tbaa !2
+  %417 = inttoptr i16 %416 to ptr addrspace(2), !llrm.descriptor !88
+  br label %b175
+
+b170:
+  %418 = phi i16 [ %433, %b170 ], [ 13, %b166 ]
+  %419 = addrspacecast ptr addrspace(2) %413 to ptr addrspace(1)
+  %420 = addrspacecast ptr addrspace(2) %410 to ptr addrspace(1)
+  %421 = addrspacecast ptr addrspace(2) %407 to ptr addrspace(1)
+  %422 = shl nuw nsw i16 %418, 1
+  %423 = getelementptr i8, ptr addrspace(1) %421, i16 %422
+  %424 = getelementptr i8, ptr addrspace(1) %423, i16 -26
+  %425 = add i16 %418, -12
+  store i16 %425, ptr addrspace(1) %424, !tbaa !44
+  %426 = shl nuw nsw i16 %418, 1
+  %427 = getelementptr i8, ptr addrspace(1) %420, i16 %426
+  %428 = getelementptr i8, ptr addrspace(1) %427, i16 -26
+  %429 = add i16 %418, -6
+  store i16 %429, ptr addrspace(1) %428, !tbaa !46
+  %430 = shl nuw nsw i16 %418, 1
+  %431 = getelementptr i8, ptr addrspace(1) %419, i16 %430
+  %432 = getelementptr i8, ptr addrspace(1) %431, i16 -26
+  store i16 %418, ptr addrspace(1) %432, !tbaa !48
+  %433 = add nuw nsw i16 %418, 1
+  %exitcond25 = icmp eq i16 %433, 19
+  br i1 %exitcond25, label %414, label %b170
+
+434:
+  %435 = getelementptr inbounds i8, ptr %0, i16 168
+  %436 = load i16, ptr %435, !tbaa !2
+  %437 = inttoptr i16 %436 to ptr addrspace(2), !llrm.descriptor !88
   br label %b180
 
-b180:
-  %683 = phi i16 [ %690, %b180 ], [ -800, %b176 ]
-  %IV.S. = phi float [ 0.000000e+00, %b176 ], [ %IV.S.next., %b180 ]
-  %684 = inttoptr i16 %682 to ptr addrspace(2)
-  %685 = addrspacecast ptr addrspace(2) %684 to ptr addrspace(1)
-  %686 = getelementptr i8, ptr addrspace(1) %685, i16 %683
-  %687 = getelementptr i8, ptr addrspace(1) %686, i16 800
-  %688 = fdiv float %IV.S., 0x40199999A0000000
-  %689 = call i16 @llvm.lrint.i16.f32(float %688)
-  store i16 %689, ptr addrspace(1) %687, !tbaa !48
-  %IV.S.next. = fadd float %IV.S., 1.000000e+00
-  %690 = add nsw i16 %683, 2
-  %exitcond11 = icmp eq i16 %690, 0
-  br i1 %exitcond11, label %b181, label %b180
+b175:
+  %438 = phi i16 [ %441, %b175 ], [ 0, %414 ]
+  %439 = addrspacecast ptr addrspace(2) %417 to ptr addrspace(1)
+  %440 = getelementptr i8, ptr addrspace(1) %439, i16 %438
+  store i16 %438, ptr addrspace(1) %440, !tbaa !50
+  %441 = add nuw nsw i16 %438, 2
+  %exitcond26 = icmp eq i16 %441, 800
+  br i1 %exitcond26, label %434, label %b175
 
-b181:
-  %691 = call cc 1000 addrspace(1) ptr @llrm.qb.B$INKY()
-  %692 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr %691, ptr @$string213)
-  %693 = icmp eq i16 %692, 0
-  br i1 %693, label %694, label %b3
+442:
+  %443 = call cc 1000 addrspace(1) ptr @llrm.qb.B$INKY()
+  %444 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr %443, ptr @$string213)
+  %445 = icmp eq i16 %444, 0
+  br i1 %445, label %446, label %b3
 
-694:
-  %695 = getelementptr i8, ptr addrspace(1) addrspacecast (ptr addrspace(2) inttoptr (i16 -24576 to ptr addrspace(2)) to ptr addrspace(1)), i16 1
-  %696 = getelementptr i8, ptr addrspace(1) addrspacecast (ptr addrspace(2) inttoptr (i16 -24576 to ptr addrspace(2)) to ptr addrspace(1)), i16 1
+446:
+  %447 = getelementptr i8, ptr addrspace(1) addrspacecast (ptr addrspace(2) inttoptr (i16 -24576 to ptr addrspace(2)) to ptr addrspace(1)), i16 1
+  %448 = getelementptr i8, ptr addrspace(1) addrspacecast (ptr addrspace(2) inttoptr (i16 -24576 to ptr addrspace(2)) to ptr addrspace(1)), i16 1
   br label %b183
 
+b180:
+  %449 = phi i16 [ %455, %b180 ], [ -800, %434 ]
+  %IV.S. = phi float [ 0.000000e+00, %434 ], [ %IV.S.next., %b180 ]
+  %450 = addrspacecast ptr addrspace(2) %437 to ptr addrspace(1)
+  %451 = fdiv float %IV.S., 0x40199999A0000000
+  %452 = call i16 @llvm.lrint.i16.f32(float %451)
+  %453 = getelementptr i8, ptr addrspace(1) %450, i16 %449
+  %454 = getelementptr i8, ptr addrspace(1) %453, i16 800
+  store i16 %452, ptr addrspace(1) %454, !tbaa !52
+  %IV.S.next. = fadd float %IV.S., 1.000000e+00
+  %455 = add nsw i16 %449, 2
+  %exitcond27 = icmp eq i16 %455, 0
+  br i1 %exitcond27, label %442, label %b180
+
+456:
+  %457 = call cc 1000 addrspace(1) ptr @llrm.qb.B$INKY()
+  %458 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr %457, ptr @$string213)
+  %459 = icmp eq i16 %458, 0
+  br i1 %459, label %b183, label %b3
+
 b183:
-  %697 = phi i16 [ %spec.store.select4, %b223 ], [ 0, %694 ]
-  %698 = phi i16 [ %spec.store.select3, %b223 ], [ 0, %694 ]
-  %699 = phi i16 [ %spec.store.select2, %b223 ], [ %269, %694 ]
-  %700 = phi i16 [ %718, %b223 ], [ 0, %694 ]
-  %701 = phi i16 [ %708, %b223 ], [ 0, %694 ]
-  %702 = add i16 %699, 3
-  %703 = icmp sgt i16 %702, 282
-  %spec.store.select2 = select i1 %703, i16 0, i16 %702
-  %704 = add i16 %698, 2
-  %705 = icmp sgt i16 %704, 156
-  %spec.store.select3 = select i1 %705, i16 0, i16 %704
-  %706 = add i16 %697, 1
-  %707 = icmp sgt i16 %706, 470
-  %spec.store.select4 = select i1 %707, i16 0, i16 %706
-  %708 = add i16 %701, 1
-  %709 = icmp slt i16 %708, 400
-  %710 = icmp slt i16 %700, 395
-  %711 = and i1 %709, %710
-  %712 = zext i1 %711 to i16
-  %713 = add i16 %700, %712
-  %714 = icmp sgt i16 %708, 1200
-  %715 = icmp ne i16 %713, 0
-  %716 = and i1 %714, %715
-  %717 = sext i1 %716 to i16
-  %718 = add i16 %713, %717
-  %719 = icmp eq i16 %718, 0
-  br i1 %719, label %b3, label %b202
+  %460 = phi i16 [ %spec.store.select4, %456 ], [ 0, %446 ]
+  %461 = phi i16 [ %spec.store.select3, %456 ], [ 0, %446 ]
+  %462 = phi i16 [ %spec.store.select2, %456 ], [ %206, %446 ]
+  %463 = phi i16 [ %481, %456 ], [ 0, %446 ]
+  %464 = phi i16 [ %471, %456 ], [ 0, %446 ]
+  %465 = add i16 %462, 3
+  %466 = icmp sgt i16 %465, 282
+  %spec.store.select2 = select i1 %466, i16 0, i16 %465
+  %467 = add i16 %461, 2
+  %468 = icmp sgt i16 %467, 156
+  %spec.store.select3 = select i1 %468, i16 0, i16 %467
+  %469 = add i16 %460, 1
+  %470 = icmp sgt i16 %469, 470
+  %spec.store.select4 = select i1 %470, i16 0, i16 %469
+  %471 = add i16 %464, 1
+  %472 = icmp slt i16 %471, 400
+  %473 = icmp slt i16 %463, 395
+  %474 = and i1 %472, %473
+  %475 = zext i1 %474 to i16
+  %476 = add i16 %463, %475
+  %477 = icmp sgt i16 %471, 1200
+  %478 = icmp ne i16 %476, 0
+  %479 = and i1 %477, %478
+  %480 = sext i1 %479 to i16
+  %481 = add i16 %476, %480
+  %482 = icmp eq i16 %481, 0
+  br i1 %482, label %b3, label %b202
 
 b202:
   call void @llrm.ia16.out.i8(i16 968, i8 0) memory(inaccessiblemem: readwrite)
@@ -4190,1505 +3264,1318 @@ b202:
   call void @llrm.ia16.out.i8(i16 969, i8 0) memory(inaccessiblemem: readwrite)
   call void @llrm.ia16.out.i8(i16 969, i8 0) memory(inaccessiblemem: readwrite)
   store i16 -24576, ptr @b$seg, !tbaa !2
-  %invariant.gep3 = getelementptr [2 x i8], ptr @"FSIN2%", i16 %spec.store.select3
-  %invariant.gep5 = getelementptr [2 x i8], ptr @"FSIN1%", i16 %spec.store.select2
-  %720 = icmp slt i16 %718, 0
-  br i1 %720, label %814, label %721
+  %invariant.gep1 = getelementptr [2 x i8], ptr @"FSIN2%", i16 %spec.store.select3
+  %invariant.gep3 = getelementptr [2 x i8], ptr @"FSIN1%", i16 %spec.store.select2
+  %483 = icmp slt i16 %481, 0
+  br i1 %483, label %484, label %485
 
-721:
-  %722 = icmp ne i16 %713, 0
-  %723 = icmp sgt i16 %708, 1200
-  %724 = icmp slt i16 %700, 395
-  %725 = icmp slt i16 %708, 400
-  %726 = getelementptr i8, ptr %0, i16 150
-  %727 = load i16, ptr %726, !tbaa !2
-  %728 = getelementptr i8, ptr %0, i16 114
-  %729 = load i16, ptr %728, !tbaa !2
-  %730 = inttoptr i16 %729 to ptr addrspace(2)
-  %731 = addrspacecast ptr addrspace(2) %730 to ptr addrspace(1)
-  %732 = getelementptr i8, ptr %0, i16 132
-  %733 = load i16, ptr %732, !tbaa !2
-  %734 = inttoptr i16 %733 to ptr addrspace(2)
-  %735 = addrspacecast ptr addrspace(2) %734 to ptr addrspace(1)
-  %736 = getelementptr i8, ptr %0, i16 222
-  %737 = load i16, ptr %736, !tbaa !2
-  %738 = inttoptr i16 %737 to ptr addrspace(2)
-  %739 = getelementptr i8, ptr %0, i16 168
-  %740 = load i16, ptr %739, !tbaa !2
-  %741 = add i16 %700, 1
-  %742 = and i1 %724, %725
-  %743 = zext i1 %742 to i16
-  %744 = add i16 %741, %743
-  %745 = and i1 %722, %723
-  %746 = sext i1 %745 to i16
-  %747 = add i16 %744, %746
-  %748 = getelementptr i8, ptr addrspace(1) %731, i16 1282
-  %749 = getelementptr i8, ptr addrspace(1) %735, i16 1282
-  %750 = getelementptr i8, ptr addrspace(1) %735, i16 1282
-  %751 = getelementptr i8, ptr addrspace(1) %731, i16 1282
+484:
+  br label %b217
+
+485:
+  %486 = getelementptr inbounds i8, ptr %0, i16 150
+  %487 = load i16, ptr %486, !tbaa !2
+  %488 = inttoptr i16 %487 to ptr addrspace(2), !llrm.descriptor !88
+  %489 = getelementptr inbounds i8, ptr %0, i16 114
+  %490 = load i16, ptr %489, !tbaa !2
+  %491 = inttoptr i16 %490 to ptr addrspace(2), !llrm.descriptor !88
+  %492 = addrspacecast ptr addrspace(2) %491 to ptr addrspace(1)
+  %493 = getelementptr inbounds i8, ptr %0, i16 132
+  %494 = load i16, ptr %493, !tbaa !2
+  %495 = inttoptr i16 %494 to ptr addrspace(2), !llrm.descriptor !88
+  %496 = addrspacecast ptr addrspace(2) %495 to ptr addrspace(1)
+  %497 = getelementptr inbounds i8, ptr %0, i16 222
+  %498 = load i16, ptr %497, !tbaa !2
+  %499 = inttoptr i16 %498 to ptr addrspace(2), !llrm.descriptor !88
+  %500 = getelementptr inbounds i8, ptr %0, i16 168
+  %501 = load i16, ptr %500, !tbaa !2
+  %502 = inttoptr i16 %501 to ptr addrspace(2), !llrm.descriptor !88
+  %503 = add i16 %463, 1
+  %504 = add i16 %503, %475
+  %505 = add i16 %504, %480
+  %506 = getelementptr i8, ptr addrspace(1) %492, i16 1282
+  %507 = getelementptr i8, ptr addrspace(1) %496, i16 1282
+  %508 = getelementptr i8, ptr addrspace(1) %496, i16 1282
+  %509 = getelementptr i8, ptr addrspace(1) %492, i16 1282
   br label %b207
 
 b207:
-  %752 = phi i16 [ 0, %721 ], [ %813, %b213 ]
-  %753 = inttoptr i16 %727 to ptr addrspace(2)
-  %754 = addrspacecast ptr addrspace(2) %753 to ptr addrspace(1)
-  %755 = shl nuw i16 %752, 1
-  %756 = getelementptr i8, ptr addrspace(1) %754, i16 %755
-  %757 = load i16, ptr addrspace(1) %756, !tbaa !46
-  %gep3 = getelementptr [2 x i8], ptr %invariant.gep3, i16 %757
-  %758 = getelementptr i8, ptr %gep3, i16 1280
-  %759 = load i16, ptr %758, !tbaa !2
-  %760 = sub i16 %752, %spec.store.select4
-  %761 = getelementptr [2 x i8], ptr @"FSIN3%", i16 %760
-  %762 = getelementptr i8, ptr %761, i16 1280
-  %763 = load i16, ptr %762, !tbaa !2
-  %gep4 = getelementptr [2 x i8], ptr %invariant.gep3, i16 %752
-  %764 = getelementptr i8, ptr %gep4, i16 1280
-  %765 = load i16, ptr %764, !tbaa !2
-  %gep5 = getelementptr [2 x i8], ptr %invariant.gep5, i16 %757
-  %766 = getelementptr i8, ptr %gep5, i16 96
-  %767 = load i16, ptr %766, !tbaa !2
-  %768 = add i16 %767, %765
-  %769 = getelementptr i8, ptr addrspace(1) %695, i16 %768
-  %770 = shl i16 %768, 1
-  %771 = getelementptr i8, ptr addrspace(1) %748, i16 %770
-  %772 = getelementptr i8, ptr addrspace(1) %749, i16 %770
-  %773 = add i16 %763, %759
-  %774 = getelementptr i8, ptr addrspace(1) %696, i16 %773
-  %775 = shl i16 %773, 1
-  %776 = getelementptr i8, ptr addrspace(1) %750, i16 %775
-  %777 = getelementptr i8, ptr addrspace(1) %751, i16 %775
+  %510 = phi i16 [ 0, %485 ], [ %568, %b213 ]
+  %511 = addrspacecast ptr addrspace(2) %488 to ptr addrspace(1)
+  %512 = shl nuw i16 %510, 1
+  %513 = getelementptr i8, ptr addrspace(1) %511, i16 %512
+  %514 = load i16, ptr addrspace(1) %513, !tbaa !50
+  %gep1 = getelementptr [2 x i8], ptr %invariant.gep1, i16 %514
+  %515 = getelementptr i8, ptr %gep1, i16 1280
+  %516 = load i16, ptr %515, !tbaa !4
+  %517 = sub i16 %510, %spec.store.select4
+  %518 = getelementptr [2 x i8], ptr @"FSIN3%", i16 %517
+  %519 = getelementptr i8, ptr %518, i16 1280
+  %520 = load i16, ptr %519, !tbaa !4
+  %gep2 = getelementptr [2 x i8], ptr %invariant.gep1, i16 %510
+  %521 = getelementptr i8, ptr %gep2, i16 1280
+  %522 = load i16, ptr %521, !tbaa !4
+  %gep3 = getelementptr [2 x i8], ptr %invariant.gep3, i16 %514
+  %523 = getelementptr i8, ptr %gep3, i16 96
+  %524 = load i16, ptr %523, !tbaa !4
+  %525 = add i16 %524, %522
+  %526 = getelementptr i8, ptr addrspace(1) %447, i16 %525
+  %527 = shl i16 %525, 1
+  %528 = getelementptr i8, ptr addrspace(1) %506, i16 %527
+  %529 = getelementptr i8, ptr addrspace(1) %507, i16 %527
+  %530 = add i16 %520, %516
+  %531 = getelementptr i8, ptr addrspace(1) %448, i16 %530
+  %532 = shl i16 %530, 1
+  %533 = getelementptr i8, ptr addrspace(1) %508, i16 %532
+  %534 = getelementptr i8, ptr addrspace(1) %509, i16 %532
   br label %b212
 
 b212:
-  %778 = phi i16 [ %801, %b212 ], [ 0, %b207 ]
-  %779 = addrspacecast ptr addrspace(2) %738 to ptr addrspace(1)
-  %780 = add i16 %778, 1
-  %781 = shl nuw nsw i16 %778, 1
-  %782 = getelementptr i8, ptr addrspace(1) %777, i16 %781
-  store i16 %780, ptr addrspace(1) %782, !tbaa !50
-  %783 = shl nuw nsw i16 %778, 1
-  %784 = getelementptr i8, ptr addrspace(1) %772, i16 %783
-  %785 = shl nuw nsw i16 %778, 1
-  %786 = getelementptr i8, ptr addrspace(1) %779, i16 %785
-  %787 = getelementptr i8, ptr addrspace(1) %786, i16 2
-  %788 = load i16, ptr addrspace(1) %787, !tbaa !38
-  store i16 %788, ptr addrspace(1) %784, !tbaa !52
-  %789 = getelementptr i8, ptr addrspace(1) %776, i16 %785
-  %790 = load i16, ptr addrspace(1) %789, !tbaa !52
-  %791 = or i16 %790, %780
-  %792 = trunc i16 %791 to i8
-  %793 = getelementptr i8, ptr addrspace(1) %774, i16 %778
-  store volatile i8 %792, ptr addrspace(1) %793, !tbaa !4
-  %794 = load i16, ptr addrspace(1) %787, !tbaa !38
-  %795 = shl nuw nsw i16 %778, 1
-  %796 = getelementptr i8, ptr addrspace(1) %771, i16 %795
-  %797 = load i16, ptr addrspace(1) %796, !tbaa !50
-  %798 = or i16 %797, %794
-  %799 = trunc i16 %798 to i8
-  %800 = getelementptr i8, ptr addrspace(1) %769, i16 %778
-  store volatile i8 %799, ptr addrspace(1) %800, !tbaa !4
-  %801 = add nuw nsw i16 %778, 1
-  %exitcond9 = icmp eq i16 %801, 15
-  br i1 %exitcond9, label %b213, label %b212
+  %535 = phi i16 [ %557, %b212 ], [ 0, %b207 ]
+  %536 = addrspacecast ptr addrspace(2) %499 to ptr addrspace(1)
+  %537 = add i16 %535, 1
+  %538 = shl nuw nsw i16 %535, 1
+  %539 = getelementptr i8, ptr addrspace(1) %534, i16 %538
+  store i16 %537, ptr addrspace(1) %539, !tbaa !54
+  %540 = shl nuw nsw i16 %535, 1
+  %541 = getelementptr i8, ptr addrspace(1) %529, i16 %540
+  %542 = shl nuw nsw i16 %535, 1
+  %543 = getelementptr i8, ptr addrspace(1) %536, i16 %542
+  %544 = getelementptr i8, ptr addrspace(1) %543, i16 2
+  %545 = load i16, ptr addrspace(1) %544, !tbaa !42
+  store i16 %545, ptr addrspace(1) %541, !tbaa !56
+  %546 = getelementptr i8, ptr addrspace(1) %533, i16 %542
+  %547 = load i16, ptr addrspace(1) %546, !tbaa !56
+  %548 = or i16 %547, %537
+  %549 = trunc i16 %548 to i8
+  %550 = getelementptr i8, ptr addrspace(1) %531, i16 %535
+  store volatile i8 %549, ptr addrspace(1) %550, !tbaa !8
+  %551 = shl nuw nsw i16 %535, 1
+  %552 = getelementptr i8, ptr addrspace(1) %528, i16 %551
+  %553 = load i16, ptr addrspace(1) %552, !tbaa !54
+  %554 = or i16 %553, %545
+  %555 = trunc i16 %554 to i8
+  %556 = getelementptr i8, ptr addrspace(1) %526, i16 %535
+  store volatile i8 %555, ptr addrspace(1) %556, !tbaa !8
+  %557 = add nuw nsw i16 %535, 1
+  %exitcond28 = icmp eq i16 %557, 15
+  br i1 %exitcond28, label %b213, label %b212
 
 b213:
-  %802 = inttoptr i16 %740 to ptr addrspace(2)
-  %803 = addrspacecast ptr addrspace(2) %802 to ptr addrspace(1)
+  %558 = addrspacecast ptr addrspace(2) %502 to ptr addrspace(1)
   call void @llrm.ia16.out.i8(i16 968, i8 0) memory(inaccessiblemem: readwrite)
-  %804 = getelementptr i8, ptr addrspace(1) %803, i16 %755
-  %805 = load i16, ptr addrspace(1) %804, !tbaa !48
-  %806 = trunc i16 %805 to i8
-  %807 = sub i8 63, %806
-  call void @llrm.ia16.out.i8(i16 969, i8 %807) memory(inaccessiblemem: readwrite)
-  %808 = sub i16 63, %805
-  %809 = sitofp i16 %808 to float
-  %810 = fmul float %809, 5.000000e-01
-  %811 = call i16 @llvm.lrint.i16.f32(float %810)
-  %812 = trunc i16 %811 to i8
-  call void @llrm.ia16.out.i8(i16 969, i8 %812) memory(inaccessiblemem: readwrite)
-  call void @llrm.ia16.out.i8(i16 969, i8 %806) memory(inaccessiblemem: readwrite)
-  %813 = add nuw i16 %752, 1
-  %exitcond10 = icmp eq i16 %813, %747
-  br i1 %exitcond10, label %814, label %b207
+  %559 = getelementptr i8, ptr addrspace(1) %558, i16 %512
+  %560 = load i16, ptr addrspace(1) %559, !tbaa !52
+  %561 = trunc i16 %560 to i8
+  %562 = sub i8 63, %561
+  call void @llrm.ia16.out.i8(i16 969, i8 %562) memory(inaccessiblemem: readwrite)
+  %563 = sub i16 63, %560
+  %564 = sitofp i16 %563 to float
+  %565 = fmul float %564, 5.000000e-01
+  %566 = call i16 @llvm.lrint.i16.f32(float %565)
+  %567 = trunc i16 %566 to i8
+  call void @llrm.ia16.out.i8(i16 969, i8 %567) memory(inaccessiblemem: readwrite)
+  call void @llrm.ia16.out.i8(i16 969, i8 %561) memory(inaccessiblemem: readwrite)
+  %568 = add nuw i16 %510, 1
+  %exitcond29 = icmp eq i16 %568, %505
+  br i1 %exitcond29, label %484, label %b207
 
-814:
-  br label %b217
-
-b217:
-  %815 = phi i16 [ -320, %814 ], [ %818, %b217 ]
-  %816 = getelementptr i8, ptr addrspace(1) addrspacecast (ptr addrspace(2) inttoptr (i16 -24576 to ptr addrspace(2)) to ptr addrspace(1)), i16 %815
-  %817 = getelementptr i8, ptr addrspace(1) %816, i16 320
-  store volatile i8 0, ptr addrspace(1) %817, !tbaa !4
-  %818 = add nsw i16 %815, 1
-  %exitcond8 = icmp eq i16 %818, 0
-  br i1 %exitcond8, label %b218, label %b217
-
-b218:
-  %819 = getelementptr i8, ptr %0, i16 114
-  %820 = load i16, ptr %819, !tbaa !2
-  %821 = inttoptr i16 %820 to ptr addrspace(2)
-  %822 = getelementptr i8, ptr %0, i16 132
-  %823 = load i16, ptr %822, !tbaa !2
-  %824 = inttoptr i16 %823 to ptr addrspace(2)
+569:
+  %570 = getelementptr inbounds i8, ptr %0, i16 114
+  %571 = load i16, ptr %570, !tbaa !2
+  %572 = inttoptr i16 %571 to ptr addrspace(2), !llrm.descriptor !88
+  %573 = getelementptr inbounds i8, ptr %0, i16 132
+  %574 = load i16, ptr %573, !tbaa !2
+  %575 = inttoptr i16 %574 to ptr addrspace(2), !llrm.descriptor !88
   br label %b222
 
-b222:
-  %825 = phi i16 [ %832, %b222 ], [ -640, %b218 ]
-  %826 = addrspacecast ptr addrspace(2) %824 to ptr addrspace(1)
-  %827 = addrspacecast ptr addrspace(2) %821 to ptr addrspace(1)
-  %828 = getelementptr i8, ptr addrspace(1) %827, i16 %825
-  %829 = getelementptr i8, ptr addrspace(1) %828, i16 1920
-  store i16 0, ptr addrspace(1) %829, !tbaa !50
-  %830 = getelementptr i8, ptr addrspace(1) %826, i16 %825
-  %831 = getelementptr i8, ptr addrspace(1) %830, i16 1920
-  store i16 0, ptr addrspace(1) %831, !tbaa !52
-  %832 = add nsw i16 %825, 2
-  %exitcond7 = icmp eq i16 %832, 0
-  br i1 %exitcond7, label %b223, label %b222
+b217:
+  %576 = phi i16 [ -320, %484 ], [ %math, %b217 ]
+  %577 = getelementptr i8, ptr addrspace(1) addrspacecast (ptr addrspace(2) inttoptr (i16 -24576 to ptr addrspace(2)) to ptr addrspace(1)), i16 %576
+  %578 = getelementptr i8, ptr addrspace(1) %577, i16 320
+  store volatile i8 0, ptr addrspace(1) %578, !tbaa !8
+  %579 = call { i16, i1 } @llvm.uadd.with.overflow.i16(i16 %576, i16 1)
+  %math = extractvalue { i16, i1 } %579, 0
+  %ov = extractvalue { i16, i1 } %579, 1
+  br i1 %ov, label %569, label %b217
 
-b223:
-  %833 = call cc 1000 addrspace(1) ptr @llrm.qb.B$INKY()
-  %834 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr %833, ptr @$string213)
-  %835 = icmp eq i16 %834, 0
-  br i1 %835, label %b183, label %b3
+b222:
+  %580 = phi i16 [ %587, %b222 ], [ -640, %569 ]
+  %581 = addrspacecast ptr addrspace(2) %575 to ptr addrspace(1)
+  %582 = addrspacecast ptr addrspace(2) %572 to ptr addrspace(1)
+  %583 = getelementptr i8, ptr addrspace(1) %582, i16 %580
+  %584 = getelementptr i8, ptr addrspace(1) %583, i16 1920
+  store i16 0, ptr addrspace(1) %584, !tbaa !54
+  %585 = getelementptr i8, ptr addrspace(1) %581, i16 %580
+  %586 = getelementptr i8, ptr addrspace(1) %585, i16 1920
+  store i16 0, ptr addrspace(1) %586, !tbaa !56
+  %587 = add nsw i16 %580, 2
+  %exitcond31 = icmp eq i16 %587, 0
+  br i1 %exitcond31, label %456, label %b222
+
+b227:
+  %588 = phi i8 [ %591, %b227 ], [ 28, %b3 ]
+  %589 = phi i16 [ 0, %b3 ], [ %590, %b227 ]
+  %tmp2 = trunc i16 %589 to i8
+  call void @llrm.ia16.out.i8(i16 968, i8 %tmp2) memory(inaccessiblemem: readwrite)
+  call void @llrm.ia16.out.i8(i16 969, i8 %588) memory(inaccessiblemem: readwrite)
+  call void @llrm.ia16.out.i8(i16 969, i8 0) memory(inaccessiblemem: readwrite)
+  call void @llrm.ia16.out.i8(i16 969, i8 0) memory(inaccessiblemem: readwrite)
+  %590 = add nuw nsw i16 %589, 1
+  %591 = add nuw nsw i8 %588, 5
+  %exitcond32 = icmp eq i16 %590, 8
+  br i1 %exitcond32, label %592, label %b227
+
+592:
+  br label %b232
+
+b232:
+  %593 = phi i8 [ 8, %592 ], [ %597, %b232 ]
+  %594 = phi i16 [ -40, %592 ], [ %596, %b232 ]
+  call void @llrm.ia16.out.i8(i16 968, i8 %593) memory(inaccessiblemem: readwrite)
+  call void @llrm.ia16.out.i8(i16 969, i8 0) memory(inaccessiblemem: readwrite)
+  %595 = add i16 %594, 68
+  %tmp1 = trunc i16 %595 to i8
+  call void @llrm.ia16.out.i8(i16 969, i8 %tmp1) memory(inaccessiblemem: readwrite)
+  call void @llrm.ia16.out.i8(i16 969, i8 0) memory(inaccessiblemem: readwrite)
+  %596 = add nsw i16 %594, 5
+  %597 = add nuw nsw i8 %593, 1
+  %exitcond33 = icmp eq i16 %596, 0
+  br i1 %exitcond33, label %598, label %b232
+
+598:
+  br label %b237
+
+b237:
+  %599 = phi i8 [ 16, %598 ], [ %603, %b237 ]
+  %600 = phi i16 [ -40, %598 ], [ %602, %b237 ]
+  call void @llrm.ia16.out.i8(i16 968, i8 %599) memory(inaccessiblemem: readwrite)
+  call void @llrm.ia16.out.i8(i16 969, i8 0) memory(inaccessiblemem: readwrite)
+  call void @llrm.ia16.out.i8(i16 969, i8 0) memory(inaccessiblemem: readwrite)
+  %601 = add i16 %600, 68
+  %tmp = trunc i16 %601 to i8
+  call void @llrm.ia16.out.i8(i16 969, i8 %tmp) memory(inaccessiblemem: readwrite)
+  %602 = add nsw i16 %600, 5
+  %603 = add nuw nsw i8 %599, 1
+  %exitcond34 = icmp eq i16 %602, 0
+  br i1 %exitcond34, label %b238, label %b237
+
+b238:
+  call void @llrm.ia16.out.i8(i16 980, i8 19) memory(inaccessiblemem: readwrite)
+  call void @llrm.ia16.out.i8(i16 981, i8 0) memory(inaccessiblemem: readwrite)
+  %604 = getelementptr inbounds i8, ptr %0, i16 240
+  %605 = load i16, ptr %604, !tbaa !2
+  %606 = inttoptr i16 %605 to ptr addrspace(2), !llrm.descriptor !88
+  %607 = getelementptr inbounds i8, ptr %0, i16 258
+  %608 = load i16, ptr %607, !tbaa !2
+  %609 = inttoptr i16 %608 to ptr addrspace(2), !llrm.descriptor !88
+  %610 = getelementptr inbounds i8, ptr %0, i16 276
+  %611 = load i16, ptr %610, !tbaa !2
+  %612 = inttoptr i16 %611 to ptr addrspace(2), !llrm.descriptor !88
+  br label %b242
+
+b242:
+  %613 = phi i16 [ %623, %b242 ], [ 0, %b238 ]
+  %614 = phi i16 [ 0, %b238 ], [ %624, %b242 ]
+  %615 = addrspacecast ptr addrspace(2) %612 to ptr addrspace(1)
+  %616 = addrspacecast ptr addrspace(2) %609 to ptr addrspace(1)
+  %617 = addrspacecast ptr addrspace(2) %606 to ptr addrspace(1)
+  %618 = getelementptr i8, ptr addrspace(1) %617, i16 %613
+  store i16 %614, ptr addrspace(1) %618, !tbaa !44
+  %619 = getelementptr i8, ptr addrspace(1) %616, i16 %613
+  %620 = add i16 %614, 8
+  store i16 %620, ptr addrspace(1) %619, !tbaa !46
+  %621 = getelementptr i8, ptr addrspace(1) %615, i16 %613
+  %622 = add i16 %620, 8
+  store i16 %622, ptr addrspace(1) %621, !tbaa !48
+  %623 = add nuw nsw i16 %613, 2
+  %624 = add i16 %622, -15
+  %exitcond35 = icmp eq i16 %624, 8
+  br i1 %exitcond35, label %b243, label %b242
+
+b243:
+  %625 = addrspacecast ptr addrspace(2) %606 to ptr addrspace(1)
+  store i16 1, ptr addrspace(1) %625, !tbaa !44
+  %626 = call cc 1000 addrspace(1) ptr @llrm.qb.B$INKY()
+  %627 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr %626, ptr @$string214)
+  %628 = icmp eq i16 %627, 0
+  br i1 %628, label %629, label %b4
+
+629:
+  %630 = getelementptr i8, ptr addrspace(1) addrspacecast (ptr addrspace(2) inttoptr (i16 -24576 to ptr addrspace(2)) to ptr addrspace(1)), i16 -99
+  br label %b245
+
+631:
+  %632 = call cc 1000 addrspace(1) ptr @llrm.qb.B$INKY()
+  %633 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr %632, ptr @$string214)
+  %634 = icmp eq i16 %633, 0
+  br i1 %634, label %b245, label %b4
 
 b245:
-  %836 = phi i16 [ %spec.store.select7, %b280 ], [ 0, %58 ]
-  %837 = phi i16 [ %spec.store.select6, %b280 ], [ 0, %58 ]
-  %838 = phi i16 [ %spec.store.select5, %b280 ], [ 0, %58 ]
-  %839 = phi i16 [ %857, %b280 ], [ 0, %58 ]
-  %840 = phi i16 [ %847, %b280 ], [ 0, %58 ]
-  %841 = add i16 %838, 3
-  %842 = icmp sgt i16 %841, 282
-  %spec.store.select5 = select i1 %842, i16 0, i16 %841
-  %843 = add i16 %837, 2
-  %844 = icmp sgt i16 %843, 156
-  %spec.store.select6 = select i1 %844, i16 0, i16 %843
-  %845 = add i16 %836, 1
-  %846 = icmp sgt i16 %845, 470
-  %spec.store.select7 = select i1 %846, i16 0, i16 %845
-  %847 = add i16 %840, 1
-  %848 = icmp slt i16 %847, 400
-  %849 = icmp slt i16 %839, 395
-  %850 = and i1 %848, %849
-  %851 = zext i1 %850 to i16
-  %852 = add i16 %839, %851
-  %853 = icmp sgt i16 %847, 1200
-  %854 = icmp ne i16 %852, 0
-  %855 = and i1 %853, %854
-  %856 = sext i1 %855 to i16
-  %857 = add i16 %852, %856
-  %858 = icmp eq i16 %857, 0
-  br i1 %858, label %b4, label %b264
+  %635 = phi i16 [ %spec.store.select7, %631 ], [ 0, %629 ]
+  %636 = phi i16 [ %spec.store.select6, %631 ], [ 0, %629 ]
+  %637 = phi i16 [ %spec.store.select5, %631 ], [ 0, %629 ]
+  %638 = phi i16 [ %656, %631 ], [ 0, %629 ]
+  %639 = phi i16 [ %646, %631 ], [ 0, %629 ]
+  %640 = add i16 %637, 3
+  %641 = icmp sgt i16 %640, 282
+  %spec.store.select5 = select i1 %641, i16 0, i16 %640
+  %642 = add i16 %636, 2
+  %643 = icmp sgt i16 %642, 156
+  %spec.store.select6 = select i1 %643, i16 0, i16 %642
+  %644 = add i16 %635, 1
+  %645 = icmp sgt i16 %644, 470
+  %spec.store.select7 = select i1 %645, i16 0, i16 %644
+  %646 = add i16 %639, 1
+  %647 = icmp slt i16 %646, 400
+  %648 = icmp slt i16 %638, 395
+  %649 = and i1 %647, %648
+  %650 = zext i1 %649 to i16
+  %651 = add i16 %638, %650
+  %652 = icmp sgt i16 %646, 1200
+  %653 = icmp ne i16 %651, 0
+  %654 = and i1 %652, %653
+  %655 = sext i1 %654 to i16
+  %656 = add i16 %651, %655
+  %657 = icmp eq i16 %656, 0
+  br i1 %657, label %b4, label %b264
 
 b264:
   store i16 -24576, ptr @b$seg, !tbaa !2
-  %859 = icmp slt i16 %857, 0
-  br i1 %859, label %1169, label %860
+  %invariant.gep6 = getelementptr [2 x i8], ptr @"FSIN2%", i16 %spec.store.select6
+  %invariant.gep7 = getelementptr [2 x i8], ptr @"FSIN1%", i16 %spec.store.select5
+  %invariant.gep8 = getelementptr [2 x i8], ptr @"FSIN3%", i16 %spec.store.select7
+  %658 = icmp slt i16 %656, 0
+  br i1 %658, label %729, label %659
 
-860:
-  %861 = icmp ne i16 %852, 0
-  %862 = icmp sgt i16 %847, 1200
-  %863 = icmp slt i16 %839, 395
-  %864 = icmp slt i16 %847, 400
-  %865 = getelementptr i8, ptr %0, i16 150
-  %866 = load i16, ptr %865, !tbaa !2
-  %invariant.gep1 = getelementptr [2 x i8], ptr @"FSIN2%", i16 %spec.store.select6
-  %867 = getelementptr i8, ptr %0, i16 240
-  %868 = load i16, ptr %867, !tbaa !2
-  %869 = inttoptr i16 %868 to ptr addrspace(2)
-  %invariant.gep2 = getelementptr [2 x i8], ptr @"FSIN1%", i16 %spec.store.select5
-  %870 = getelementptr i8, ptr %0, i16 258
-  %871 = load i16, ptr %870, !tbaa !2
-  %872 = inttoptr i16 %871 to ptr addrspace(2)
-  %873 = getelementptr i8, ptr %0, i16 276
-  %874 = load i16, ptr %873, !tbaa !2
-  %875 = inttoptr i16 %874 to ptr addrspace(2)
-  %876 = getelementptr i8, ptr %0, i16 168
-  %877 = load i16, ptr %876, !tbaa !2
-  %878 = add i16 %839, 1
-  %879 = zext i1 %863 to i16
-  %880 = zext i1 %864 to i16
-  %881 = call i16 @llvm.umin.i16(i16 %879, i16 %880)
-  %882 = add i16 %878, %881
-  %883 = call i1 @llvm.umin.i1(i1 %862, i1 %861)
-  %884 = sext i1 %883 to i16
-  %885 = add i16 %882, %884
-  %886 = shl i16 %spec.store.select7, 1
-  %887 = shl i16 %spec.store.select5, 1
-  %888 = shl i16 %spec.store.select6, 1
-  %889 = mul i16 %spec.store.select7, -2
-  br label %b269
+659:
+  %660 = getelementptr inbounds i8, ptr %0, i16 150
+  %661 = load i16, ptr %660, !tbaa !2
+  %662 = inttoptr i16 %661 to ptr addrspace(2), !llrm.descriptor !88
+  %663 = getelementptr inbounds i8, ptr %0, i16 240
+  %664 = load i16, ptr %663, !tbaa !2
+  %665 = inttoptr i16 %664 to ptr addrspace(2), !llrm.descriptor !88
+  %666 = getelementptr inbounds i8, ptr %0, i16 258
+  %667 = load i16, ptr %666, !tbaa !2
+  %668 = inttoptr i16 %667 to ptr addrspace(2), !llrm.descriptor !88
+  %669 = getelementptr inbounds i8, ptr %0, i16 276
+  %670 = load i16, ptr %669, !tbaa !2
+  %671 = inttoptr i16 %670 to ptr addrspace(2), !llrm.descriptor !88
+  %672 = getelementptr inbounds i8, ptr %0, i16 168
+  %673 = load i16, ptr %672, !tbaa !2
+  %674 = inttoptr i16 %673 to ptr addrspace(2), !llrm.descriptor !88
+  %675 = add i16 %638, 1
+  %676 = add i16 %675, %650
+  %677 = add i16 %676, %655
+  br label %678
 
-b269:
-  %890 = phi i16 [ 0, %860 ], [ %1168, %b269 ]
-  %891 = inttoptr i16 %877 to ptr addrspace(2)
-  %892 = addrspacecast ptr addrspace(2) %875 to ptr addrspace(1)
-  %893 = inttoptr i16 %874 to ptr addrspace(2)
-  %894 = addrspacecast ptr addrspace(2) %872 to ptr addrspace(1)
-  %895 = inttoptr i16 %871 to ptr addrspace(2)
-  %896 = addrspacecast ptr addrspace(2) %869 to ptr addrspace(1)
-  %897 = inttoptr i16 %868 to ptr addrspace(2)
-  %898 = inttoptr i16 %866 to ptr addrspace(2)
-  %899 = addrspacecast ptr addrspace(2) %891 to ptr addrspace(1)
-  %900 = addrspacecast ptr addrspace(2) %893 to ptr addrspace(1)
-  %901 = addrspacecast ptr addrspace(2) %895 to ptr addrspace(1)
-  %902 = addrspacecast ptr addrspace(2) %897 to ptr addrspace(1)
-  %903 = addrspacecast ptr addrspace(2) %898 to ptr addrspace(1)
-  %904 = shl i16 %890, 1
-  %905 = getelementptr i8, ptr addrspace(1) %903, i16 %904
-  %906 = shl i16 %890, 1
-  %907 = shl i16 %890, 1
-  %908 = shl i16 %890, 1
-  %909 = shl i16 %890, 1
-  %910 = load i16, ptr addrspace(1) %905, !tbaa !46
-  %gep1 = getelementptr [2 x i8], ptr %invariant.gep1, i16 %910
-  %911 = getelementptr i8, ptr %gep1, i16 1280
-  %912 = load i16, ptr %911, !tbaa !2
-  %913 = getelementptr i8, ptr @"FSIN3%", i16 %889
-  %914 = getelementptr i8, ptr %913, i16 %906
-  %915 = getelementptr i8, ptr %914, i16 1280
-  %916 = load i16, ptr %915, !tbaa !2
-  %917 = load i16, ptr addrspace(1) %902, !tbaa !40
-  %918 = trunc i16 %917 to i8
-  %919 = getelementptr i8, ptr addrspace(1) addrspacecast (ptr addrspace(2) inttoptr (i16 -24576 to ptr addrspace(2)) to ptr addrspace(1)), i16 %912
-  %920 = getelementptr i8, ptr addrspace(1) %919, i16 %916
-  store volatile i8 %918, ptr addrspace(1) %920, !tbaa !4
-  %921 = getelementptr i8, ptr @"FSIN2%", i16 %888
-  %922 = getelementptr i8, ptr %921, i16 %907
-  %923 = getelementptr i8, ptr %922, i16 1280
-  %924 = load i16, ptr %923, !tbaa !2
-  %925 = load i16, ptr addrspace(1) %905, !tbaa !46
-  %gep2 = getelementptr [2 x i8], ptr %invariant.gep2, i16 %925
-  %926 = getelementptr i8, ptr %gep2, i16 96
-  %927 = load i16, ptr %926, !tbaa !2
-  %928 = load i16, ptr addrspace(1) %901, !tbaa !42
-  %929 = trunc i16 %928 to i8
-  %930 = getelementptr i8, ptr addrspace(1) addrspacecast (ptr addrspace(2) inttoptr (i16 -24576 to ptr addrspace(2)) to ptr addrspace(1)), i16 %924
-  %931 = getelementptr i8, ptr addrspace(1) %930, i16 %927
-  store volatile i8 %929, ptr addrspace(1) %931, !tbaa !4
-  %932 = getelementptr i8, ptr @"FSIN1%", i16 %887
-  %933 = getelementptr i8, ptr %932, i16 %908
-  %934 = getelementptr i8, ptr %933, i16 96
-  %935 = load i16, ptr %934, !tbaa !2
-  %936 = getelementptr i8, ptr @"FSIN3%", i16 %886
-  %937 = getelementptr i8, ptr %936, i16 %909
-  %938 = getelementptr i8, ptr %937, i16 1280
-  %939 = load i16, ptr %938, !tbaa !2
-  %940 = load i16, ptr addrspace(1) %900, !tbaa !44
-  %941 = trunc i16 %940 to i8
-  %942 = getelementptr i8, ptr addrspace(1) addrspacecast (ptr addrspace(2) inttoptr (i16 -24576 to ptr addrspace(2)) to ptr addrspace(1)), i16 %935
-  %943 = getelementptr i8, ptr addrspace(1) %942, i16 %924
-  %944 = getelementptr i8, ptr addrspace(1) %943, i16 %939
-  %945 = getelementptr i8, ptr addrspace(1) %944, i16 -99
-  store volatile i8 %941, ptr addrspace(1) %945, !tbaa !4
-  %946 = load i16, ptr addrspace(1) %905, !tbaa !46
-  %947 = getelementptr [2 x i8], ptr %invariant.gep1, i16 %946
-  %948 = getelementptr i8, ptr %947, i16 1280
-  %949 = load i16, ptr %948, !tbaa !2
-  %950 = load i16, ptr %915, !tbaa !2
-  %951 = getelementptr i8, ptr addrspace(1) %896, i16 2
-  %952 = load i16, ptr addrspace(1) %951, !tbaa !40
-  %953 = trunc i16 %952 to i8
-  %954 = getelementptr i8, ptr addrspace(1) addrspacecast (ptr addrspace(2) inttoptr (i16 -24576 to ptr addrspace(2)) to ptr addrspace(1)), i16 %949
-  %955 = getelementptr i8, ptr addrspace(1) %954, i16 %950
-  %956 = getelementptr i8, ptr addrspace(1) %955, i16 1
-  store volatile i8 %953, ptr addrspace(1) %956, !tbaa !4
-  %957 = load i16, ptr %923, !tbaa !2
-  %958 = load i16, ptr addrspace(1) %905, !tbaa !46
-  %959 = getelementptr [2 x i8], ptr %invariant.gep2, i16 %958
-  %960 = getelementptr i8, ptr %959, i16 96
-  %961 = load i16, ptr %960, !tbaa !2
-  %962 = getelementptr i8, ptr addrspace(1) %894, i16 2
-  %963 = load i16, ptr addrspace(1) %962, !tbaa !42
-  %964 = trunc i16 %963 to i8
-  %965 = getelementptr i8, ptr addrspace(1) addrspacecast (ptr addrspace(2) inttoptr (i16 -24576 to ptr addrspace(2)) to ptr addrspace(1)), i16 %957
-  %966 = getelementptr i8, ptr addrspace(1) %965, i16 %961
-  %967 = getelementptr i8, ptr addrspace(1) %966, i16 1
-  store volatile i8 %964, ptr addrspace(1) %967, !tbaa !4
-  %968 = load i16, ptr %934, !tbaa !2
-  %969 = load i16, ptr %938, !tbaa !2
-  %970 = getelementptr i8, ptr addrspace(1) %892, i16 2
-  %971 = load i16, ptr addrspace(1) %970, !tbaa !44
-  %972 = trunc i16 %971 to i8
-  %973 = getelementptr i8, ptr addrspace(1) addrspacecast (ptr addrspace(2) inttoptr (i16 -24576 to ptr addrspace(2)) to ptr addrspace(1)), i16 %968
-  %974 = getelementptr i8, ptr addrspace(1) %973, i16 %957
-  %975 = getelementptr i8, ptr addrspace(1) %974, i16 %969
-  %976 = getelementptr i8, ptr addrspace(1) %975, i16 -98
-  store volatile i8 %972, ptr addrspace(1) %976, !tbaa !4
-  %977 = load i16, ptr addrspace(1) %905, !tbaa !46
-  %978 = getelementptr [2 x i8], ptr %invariant.gep1, i16 %977
-  %979 = getelementptr i8, ptr %978, i16 1280
-  %980 = load i16, ptr %979, !tbaa !2
-  %981 = load i16, ptr %915, !tbaa !2
-  %982 = getelementptr i8, ptr addrspace(1) %896, i16 4
-  %983 = load i16, ptr addrspace(1) %982, !tbaa !40
-  %984 = trunc i16 %983 to i8
-  %985 = getelementptr i8, ptr addrspace(1) addrspacecast (ptr addrspace(2) inttoptr (i16 -24576 to ptr addrspace(2)) to ptr addrspace(1)), i16 %980
-  %986 = getelementptr i8, ptr addrspace(1) %985, i16 %981
-  %987 = getelementptr i8, ptr addrspace(1) %986, i16 2
-  store volatile i8 %984, ptr addrspace(1) %987, !tbaa !4
-  %988 = load i16, ptr %923, !tbaa !2
-  %989 = load i16, ptr addrspace(1) %905, !tbaa !46
-  %990 = getelementptr [2 x i8], ptr %invariant.gep2, i16 %989
-  %991 = getelementptr i8, ptr %990, i16 96
-  %992 = load i16, ptr %991, !tbaa !2
-  %993 = getelementptr i8, ptr addrspace(1) %894, i16 4
-  %994 = load i16, ptr addrspace(1) %993, !tbaa !42
-  %995 = trunc i16 %994 to i8
-  %996 = getelementptr i8, ptr addrspace(1) addrspacecast (ptr addrspace(2) inttoptr (i16 -24576 to ptr addrspace(2)) to ptr addrspace(1)), i16 %988
-  %997 = getelementptr i8, ptr addrspace(1) %996, i16 %992
-  %998 = getelementptr i8, ptr addrspace(1) %997, i16 2
-  store volatile i8 %995, ptr addrspace(1) %998, !tbaa !4
-  %999 = load i16, ptr %934, !tbaa !2
-  %1000 = load i16, ptr %938, !tbaa !2
-  %1001 = getelementptr i8, ptr addrspace(1) %892, i16 4
-  %1002 = load i16, ptr addrspace(1) %1001, !tbaa !44
-  %1003 = trunc i16 %1002 to i8
-  %1004 = getelementptr i8, ptr addrspace(1) addrspacecast (ptr addrspace(2) inttoptr (i16 -24576 to ptr addrspace(2)) to ptr addrspace(1)), i16 %999
-  %1005 = getelementptr i8, ptr addrspace(1) %1004, i16 %988
-  %1006 = getelementptr i8, ptr addrspace(1) %1005, i16 %1000
-  %1007 = getelementptr i8, ptr addrspace(1) %1006, i16 -97
-  store volatile i8 %1003, ptr addrspace(1) %1007, !tbaa !4
-  %1008 = load i16, ptr addrspace(1) %905, !tbaa !46
-  %1009 = getelementptr [2 x i8], ptr %invariant.gep1, i16 %1008
-  %1010 = getelementptr i8, ptr %1009, i16 1280
-  %1011 = load i16, ptr %1010, !tbaa !2
-  %1012 = load i16, ptr %915, !tbaa !2
-  %1013 = getelementptr i8, ptr addrspace(1) %896, i16 6
-  %1014 = load i16, ptr addrspace(1) %1013, !tbaa !40
-  %1015 = trunc i16 %1014 to i8
-  %1016 = getelementptr i8, ptr addrspace(1) addrspacecast (ptr addrspace(2) inttoptr (i16 -24576 to ptr addrspace(2)) to ptr addrspace(1)), i16 %1011
-  %1017 = getelementptr i8, ptr addrspace(1) %1016, i16 %1012
-  %1018 = getelementptr i8, ptr addrspace(1) %1017, i16 3
-  store volatile i8 %1015, ptr addrspace(1) %1018, !tbaa !4
-  %1019 = load i16, ptr %923, !tbaa !2
-  %1020 = load i16, ptr addrspace(1) %905, !tbaa !46
-  %1021 = getelementptr [2 x i8], ptr %invariant.gep2, i16 %1020
-  %1022 = getelementptr i8, ptr %1021, i16 96
-  %1023 = load i16, ptr %1022, !tbaa !2
-  %1024 = getelementptr i8, ptr addrspace(1) %894, i16 6
-  %1025 = load i16, ptr addrspace(1) %1024, !tbaa !42
-  %1026 = trunc i16 %1025 to i8
-  %1027 = getelementptr i8, ptr addrspace(1) addrspacecast (ptr addrspace(2) inttoptr (i16 -24576 to ptr addrspace(2)) to ptr addrspace(1)), i16 %1019
-  %1028 = getelementptr i8, ptr addrspace(1) %1027, i16 %1023
-  %1029 = getelementptr i8, ptr addrspace(1) %1028, i16 3
-  store volatile i8 %1026, ptr addrspace(1) %1029, !tbaa !4
-  %1030 = load i16, ptr %934, !tbaa !2
-  %1031 = load i16, ptr %938, !tbaa !2
-  %1032 = getelementptr i8, ptr addrspace(1) %892, i16 6
-  %1033 = load i16, ptr addrspace(1) %1032, !tbaa !44
-  %1034 = trunc i16 %1033 to i8
-  %1035 = getelementptr i8, ptr addrspace(1) addrspacecast (ptr addrspace(2) inttoptr (i16 -24576 to ptr addrspace(2)) to ptr addrspace(1)), i16 %1030
-  %1036 = getelementptr i8, ptr addrspace(1) %1035, i16 %1019
-  %1037 = getelementptr i8, ptr addrspace(1) %1036, i16 %1031
-  %1038 = getelementptr i8, ptr addrspace(1) %1037, i16 -96
-  store volatile i8 %1034, ptr addrspace(1) %1038, !tbaa !4
-  %1039 = load i16, ptr addrspace(1) %905, !tbaa !46
-  %1040 = getelementptr [2 x i8], ptr %invariant.gep1, i16 %1039
-  %1041 = getelementptr i8, ptr %1040, i16 1280
-  %1042 = load i16, ptr %1041, !tbaa !2
-  %1043 = load i16, ptr %915, !tbaa !2
-  %1044 = getelementptr i8, ptr addrspace(1) %896, i16 8
-  %1045 = load i16, ptr addrspace(1) %1044, !tbaa !40
-  %1046 = trunc i16 %1045 to i8
-  %1047 = getelementptr i8, ptr addrspace(1) addrspacecast (ptr addrspace(2) inttoptr (i16 -24576 to ptr addrspace(2)) to ptr addrspace(1)), i16 %1042
-  %1048 = getelementptr i8, ptr addrspace(1) %1047, i16 %1043
-  %1049 = getelementptr i8, ptr addrspace(1) %1048, i16 4
-  store volatile i8 %1046, ptr addrspace(1) %1049, !tbaa !4
-  %1050 = load i16, ptr %923, !tbaa !2
-  %1051 = load i16, ptr addrspace(1) %905, !tbaa !46
-  %1052 = getelementptr [2 x i8], ptr %invariant.gep2, i16 %1051
-  %1053 = getelementptr i8, ptr %1052, i16 96
-  %1054 = load i16, ptr %1053, !tbaa !2
-  %1055 = getelementptr i8, ptr addrspace(1) %894, i16 8
-  %1056 = load i16, ptr addrspace(1) %1055, !tbaa !42
-  %1057 = trunc i16 %1056 to i8
-  %1058 = getelementptr i8, ptr addrspace(1) addrspacecast (ptr addrspace(2) inttoptr (i16 -24576 to ptr addrspace(2)) to ptr addrspace(1)), i16 %1050
-  %1059 = getelementptr i8, ptr addrspace(1) %1058, i16 %1054
-  %1060 = getelementptr i8, ptr addrspace(1) %1059, i16 4
-  store volatile i8 %1057, ptr addrspace(1) %1060, !tbaa !4
-  %1061 = load i16, ptr %934, !tbaa !2
-  %1062 = load i16, ptr %938, !tbaa !2
-  %1063 = getelementptr i8, ptr addrspace(1) %892, i16 8
-  %1064 = load i16, ptr addrspace(1) %1063, !tbaa !44
-  %1065 = trunc i16 %1064 to i8
-  %1066 = getelementptr i8, ptr addrspace(1) addrspacecast (ptr addrspace(2) inttoptr (i16 -24576 to ptr addrspace(2)) to ptr addrspace(1)), i16 %1061
-  %1067 = getelementptr i8, ptr addrspace(1) %1066, i16 %1050
-  %1068 = getelementptr i8, ptr addrspace(1) %1067, i16 %1062
-  %1069 = getelementptr i8, ptr addrspace(1) %1068, i16 -95
-  store volatile i8 %1065, ptr addrspace(1) %1069, !tbaa !4
-  %1070 = load i16, ptr addrspace(1) %905, !tbaa !46
-  %1071 = getelementptr [2 x i8], ptr %invariant.gep1, i16 %1070
-  %1072 = getelementptr i8, ptr %1071, i16 1280
-  %1073 = load i16, ptr %1072, !tbaa !2
-  %1074 = load i16, ptr %915, !tbaa !2
-  %1075 = getelementptr i8, ptr addrspace(1) %896, i16 10
-  %1076 = load i16, ptr addrspace(1) %1075, !tbaa !40
-  %1077 = trunc i16 %1076 to i8
-  %1078 = getelementptr i8, ptr addrspace(1) addrspacecast (ptr addrspace(2) inttoptr (i16 -24576 to ptr addrspace(2)) to ptr addrspace(1)), i16 %1073
-  %1079 = getelementptr i8, ptr addrspace(1) %1078, i16 %1074
-  %1080 = getelementptr i8, ptr addrspace(1) %1079, i16 5
-  store volatile i8 %1077, ptr addrspace(1) %1080, !tbaa !4
-  %1081 = load i16, ptr %923, !tbaa !2
-  %1082 = load i16, ptr addrspace(1) %905, !tbaa !46
-  %1083 = getelementptr [2 x i8], ptr %invariant.gep2, i16 %1082
-  %1084 = getelementptr i8, ptr %1083, i16 96
-  %1085 = load i16, ptr %1084, !tbaa !2
-  %1086 = getelementptr i8, ptr addrspace(1) %894, i16 10
-  %1087 = load i16, ptr addrspace(1) %1086, !tbaa !42
-  %1088 = trunc i16 %1087 to i8
-  %1089 = getelementptr i8, ptr addrspace(1) addrspacecast (ptr addrspace(2) inttoptr (i16 -24576 to ptr addrspace(2)) to ptr addrspace(1)), i16 %1081
-  %1090 = getelementptr i8, ptr addrspace(1) %1089, i16 %1085
-  %1091 = getelementptr i8, ptr addrspace(1) %1090, i16 5
-  store volatile i8 %1088, ptr addrspace(1) %1091, !tbaa !4
-  %1092 = load i16, ptr %934, !tbaa !2
-  %1093 = load i16, ptr %938, !tbaa !2
-  %1094 = getelementptr i8, ptr addrspace(1) %892, i16 10
-  %1095 = load i16, ptr addrspace(1) %1094, !tbaa !44
-  %1096 = trunc i16 %1095 to i8
-  %1097 = getelementptr i8, ptr addrspace(1) addrspacecast (ptr addrspace(2) inttoptr (i16 -24576 to ptr addrspace(2)) to ptr addrspace(1)), i16 %1092
-  %1098 = getelementptr i8, ptr addrspace(1) %1097, i16 %1081
-  %1099 = getelementptr i8, ptr addrspace(1) %1098, i16 %1093
-  %1100 = getelementptr i8, ptr addrspace(1) %1099, i16 -94
-  store volatile i8 %1096, ptr addrspace(1) %1100, !tbaa !4
-  %1101 = load i16, ptr addrspace(1) %905, !tbaa !46
-  %1102 = getelementptr [2 x i8], ptr %invariant.gep1, i16 %1101
-  %1103 = getelementptr i8, ptr %1102, i16 1280
-  %1104 = load i16, ptr %1103, !tbaa !2
-  %1105 = load i16, ptr %915, !tbaa !2
-  %1106 = getelementptr i8, ptr addrspace(1) %896, i16 12
-  %1107 = load i16, ptr addrspace(1) %1106, !tbaa !40
-  %1108 = trunc i16 %1107 to i8
-  %1109 = getelementptr i8, ptr addrspace(1) addrspacecast (ptr addrspace(2) inttoptr (i16 -24576 to ptr addrspace(2)) to ptr addrspace(1)), i16 %1104
-  %1110 = getelementptr i8, ptr addrspace(1) %1109, i16 %1105
-  %1111 = getelementptr i8, ptr addrspace(1) %1110, i16 6
-  store volatile i8 %1108, ptr addrspace(1) %1111, !tbaa !4
-  %1112 = load i16, ptr %923, !tbaa !2
-  %1113 = load i16, ptr addrspace(1) %905, !tbaa !46
-  %1114 = getelementptr [2 x i8], ptr %invariant.gep2, i16 %1113
-  %1115 = getelementptr i8, ptr %1114, i16 96
-  %1116 = load i16, ptr %1115, !tbaa !2
-  %1117 = getelementptr i8, ptr addrspace(1) %894, i16 12
-  %1118 = load i16, ptr addrspace(1) %1117, !tbaa !42
-  %1119 = trunc i16 %1118 to i8
-  %1120 = getelementptr i8, ptr addrspace(1) addrspacecast (ptr addrspace(2) inttoptr (i16 -24576 to ptr addrspace(2)) to ptr addrspace(1)), i16 %1112
-  %1121 = getelementptr i8, ptr addrspace(1) %1120, i16 %1116
-  %1122 = getelementptr i8, ptr addrspace(1) %1121, i16 6
-  store volatile i8 %1119, ptr addrspace(1) %1122, !tbaa !4
-  %1123 = load i16, ptr %934, !tbaa !2
-  %1124 = load i16, ptr %938, !tbaa !2
-  %1125 = getelementptr i8, ptr addrspace(1) %892, i16 12
-  %1126 = load i16, ptr addrspace(1) %1125, !tbaa !44
-  %1127 = trunc i16 %1126 to i8
-  %1128 = getelementptr i8, ptr addrspace(1) addrspacecast (ptr addrspace(2) inttoptr (i16 -24576 to ptr addrspace(2)) to ptr addrspace(1)), i16 %1123
-  %1129 = getelementptr i8, ptr addrspace(1) %1128, i16 %1112
-  %1130 = getelementptr i8, ptr addrspace(1) %1129, i16 %1124
-  %1131 = getelementptr i8, ptr addrspace(1) %1130, i16 -93
-  store volatile i8 %1127, ptr addrspace(1) %1131, !tbaa !4
-  %1132 = load i16, ptr addrspace(1) %905, !tbaa !46
-  %1133 = getelementptr [2 x i8], ptr %invariant.gep1, i16 %1132
-  %1134 = getelementptr i8, ptr %1133, i16 1280
-  %1135 = load i16, ptr %1134, !tbaa !2
-  %1136 = load i16, ptr %915, !tbaa !2
-  %1137 = getelementptr i8, ptr addrspace(1) %896, i16 14
-  %1138 = load i16, ptr addrspace(1) %1137, !tbaa !40
-  %1139 = trunc i16 %1138 to i8
-  %1140 = getelementptr i8, ptr addrspace(1) addrspacecast (ptr addrspace(2) inttoptr (i16 -24576 to ptr addrspace(2)) to ptr addrspace(1)), i16 %1135
-  %1141 = getelementptr i8, ptr addrspace(1) %1140, i16 %1136
-  %1142 = getelementptr i8, ptr addrspace(1) %1141, i16 7
-  store volatile i8 %1139, ptr addrspace(1) %1142, !tbaa !4
-  %1143 = load i16, ptr %923, !tbaa !2
-  %1144 = load i16, ptr addrspace(1) %905, !tbaa !46
-  %1145 = getelementptr [2 x i8], ptr %invariant.gep2, i16 %1144
-  %1146 = getelementptr i8, ptr %1145, i16 96
-  %1147 = load i16, ptr %1146, !tbaa !2
-  %1148 = getelementptr i8, ptr addrspace(1) %894, i16 14
-  %1149 = load i16, ptr addrspace(1) %1148, !tbaa !42
-  %1150 = trunc i16 %1149 to i8
-  %1151 = getelementptr i8, ptr addrspace(1) addrspacecast (ptr addrspace(2) inttoptr (i16 -24576 to ptr addrspace(2)) to ptr addrspace(1)), i16 %1143
-  %1152 = getelementptr i8, ptr addrspace(1) %1151, i16 %1147
-  %1153 = getelementptr i8, ptr addrspace(1) %1152, i16 7
-  store volatile i8 %1150, ptr addrspace(1) %1153, !tbaa !4
-  %1154 = load i16, ptr %934, !tbaa !2
-  %1155 = load i16, ptr %938, !tbaa !2
-  %1156 = getelementptr i8, ptr addrspace(1) %892, i16 14
-  %1157 = load i16, ptr addrspace(1) %1156, !tbaa !44
-  %1158 = trunc i16 %1157 to i8
-  %1159 = getelementptr i8, ptr addrspace(1) addrspacecast (ptr addrspace(2) inttoptr (i16 -24576 to ptr addrspace(2)) to ptr addrspace(1)), i16 %1154
-  %1160 = getelementptr i8, ptr addrspace(1) %1159, i16 %1143
-  %1161 = getelementptr i8, ptr addrspace(1) %1160, i16 %1155
-  %1162 = getelementptr i8, ptr addrspace(1) %1161, i16 -92
-  store volatile i8 %1158, ptr addrspace(1) %1162, !tbaa !4
+678:
+  %679 = phi i16 [ 0, %659 ], [ %728, %b275 ]
+  %680 = addrspacecast ptr addrspace(2) %662 to ptr addrspace(1)
+  %681 = shl nuw i16 %679, 1
+  %682 = getelementptr i8, ptr addrspace(1) %680, i16 %681
+  %683 = sub i16 %679, %spec.store.select7
+  %684 = getelementptr [2 x i8], ptr @"FSIN3%", i16 %683
+  %685 = getelementptr i8, ptr %684, i16 1280
+  %gep6 = getelementptr [2 x i8], ptr %invariant.gep6, i16 %679
+  %686 = getelementptr i8, ptr %gep6, i16 1280
+  %gep7 = getelementptr [2 x i8], ptr %invariant.gep7, i16 %679
+  %687 = getelementptr i8, ptr %gep7, i16 96
+  %gep8 = getelementptr [2 x i8], ptr %invariant.gep8, i16 %679
+  %688 = getelementptr i8, ptr %gep8, i16 1280
+  %689 = load i16, ptr addrspace(1) %682, !tbaa !50
+  %gep4.phi.trans.insert = getelementptr [2 x i8], ptr %invariant.gep6, i16 %689
+  %.phi.trans.insert = getelementptr i8, ptr %gep4.phi.trans.insert, i16 1280
+  %690 = load i16, ptr %.phi.trans.insert, !tbaa !4
+  %691 = load i16, ptr %685, !tbaa !4
+  %692 = load i16, ptr %686, !tbaa !4
+  %gep5.phi.trans.insert = getelementptr [2 x i8], ptr %invariant.gep7, i16 %689
+  %.phi.trans.insert1 = getelementptr i8, ptr %gep5.phi.trans.insert, i16 96
+  %693 = load i16, ptr %.phi.trans.insert1, !tbaa !4
+  %694 = load i16, ptr %687, !tbaa !4
+  %695 = load i16, ptr %688, !tbaa !4
+  %696 = getelementptr i8, ptr addrspace(1) addrspacecast (ptr addrspace(2) inttoptr (i16 -24576 to ptr addrspace(2)) to ptr addrspace(1)), i16 %692
+  %697 = getelementptr i8, ptr addrspace(1) %696, i16 %693
+  %698 = add i16 %694, %695
+  %699 = add i16 %698, %692
+  %700 = getelementptr i8, ptr addrspace(1) %630, i16 %699
+  %701 = add i16 %690, %691
+  %702 = getelementptr i8, ptr addrspace(1) addrspacecast (ptr addrspace(2) inttoptr (i16 -24576 to ptr addrspace(2)) to ptr addrspace(1)), i16 %701
+  br label %b274
+
+b274:
+  %703 = phi i16 [ 0, %678 ], [ %722, %b274 ]
+  %704 = addrspacecast ptr addrspace(2) %671 to ptr addrspace(1)
+  %705 = addrspacecast ptr addrspace(2) %668 to ptr addrspace(1)
+  %706 = addrspacecast ptr addrspace(2) %665 to ptr addrspace(1)
+  %707 = shl nuw nsw i16 %703, 1
+  %708 = getelementptr i8, ptr addrspace(1) %706, i16 %707
+  %709 = load i16, ptr addrspace(1) %708, !tbaa !44
+  %710 = trunc i16 %709 to i8
+  %711 = getelementptr i8, ptr addrspace(1) %702, i16 %703
+  store volatile i8 %710, ptr addrspace(1) %711, !tbaa !8
+  %712 = shl nuw nsw i16 %703, 1
+  %713 = getelementptr i8, ptr addrspace(1) %705, i16 %712
+  %714 = load i16, ptr addrspace(1) %713, !tbaa !46
+  %715 = trunc i16 %714 to i8
+  %716 = getelementptr i8, ptr addrspace(1) %697, i16 %703
+  store volatile i8 %715, ptr addrspace(1) %716, !tbaa !8
+  %717 = shl nuw nsw i16 %703, 1
+  %718 = getelementptr i8, ptr addrspace(1) %704, i16 %717
+  %719 = load i16, ptr addrspace(1) %718, !tbaa !48
+  %720 = trunc i16 %719 to i8
+  %721 = getelementptr i8, ptr addrspace(1) %700, i16 %703
+  store volatile i8 %720, ptr addrspace(1) %721, !tbaa !8
+  %722 = add nuw nsw i16 %703, 1
+  %exitcond36 = icmp eq i16 %722, 8
+  br i1 %exitcond36, label %b275, label %b274
+
+b275:
+  %723 = addrspacecast ptr addrspace(2) %674 to ptr addrspace(1)
   call void @llrm.ia16.out.i8(i16 968, i8 0) memory(inaccessiblemem: readwrite)
-  %1163 = shl i16 %890, 1
-  %1164 = getelementptr i8, ptr addrspace(1) %899, i16 %1163
-  %1165 = load i16, ptr addrspace(1) %1164, !tbaa !48
-  %1166 = trunc i16 %1165 to i8
-  call void @llrm.ia16.out.i8(i16 969, i8 %1166) memory(inaccessiblemem: readwrite)
-  %1167 = sub i8 63, %1166
-  call void @llrm.ia16.out.i8(i16 969, i8 %1167) memory(inaccessiblemem: readwrite)
-  call void @llrm.ia16.out.i8(i16 969, i8 %1167) memory(inaccessiblemem: readwrite)
-  %1168 = add i16 %890, 1
-  %exitcond2 = icmp eq i16 %885, %1168
-  br i1 %exitcond2, label %1169, label %b269
+  %724 = getelementptr i8, ptr addrspace(1) %723, i16 %681
+  %725 = load i16, ptr addrspace(1) %724, !tbaa !52
+  %726 = trunc i16 %725 to i8
+  call void @llrm.ia16.out.i8(i16 969, i8 %726) memory(inaccessiblemem: readwrite)
+  %727 = sub i8 63, %726
+  call void @llrm.ia16.out.i8(i16 969, i8 %727) memory(inaccessiblemem: readwrite)
+  call void @llrm.ia16.out.i8(i16 969, i8 %727) memory(inaccessiblemem: readwrite)
+  %728 = add nuw i16 %679, 1
+  %exitcond37 = icmp eq i16 %728, %677
+  br i1 %exitcond37, label %729, label %678
 
-1169:
+729:
   br label %b279
 
 b279:
-  %1170 = phi i16 [ -320, %1169 ], [ %1173, %b279 ]
-  %1171 = getelementptr i8, ptr addrspace(1) addrspacecast (ptr addrspace(2) inttoptr (i16 -24576 to ptr addrspace(2)) to ptr addrspace(1)), i16 %1170
-  %1172 = getelementptr i8, ptr addrspace(1) %1171, i16 320
-  store volatile i8 0, ptr addrspace(1) %1172, !tbaa !4
-  %1173 = add nsw i16 %1170, 1
-  %exitcond = icmp eq i16 %1173, 0
-  br i1 %exitcond, label %b280, label %b279
-
-b280:
-  %1174 = call cc 1000 addrspace(1) ptr @llrm.qb.B$INKY()
-  %1175 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr %1174, ptr @$string214)
-  %1176 = icmp eq i16 %1175, 0
-  br i1 %1176, label %b245, label %b4
+  %730 = phi i16 [ -320, %729 ], [ %math1, %b279 ]
+  %731 = getelementptr i8, ptr addrspace(1) addrspacecast (ptr addrspace(2) inttoptr (i16 -24576 to ptr addrspace(2)) to ptr addrspace(1)), i16 %730
+  %732 = getelementptr i8, ptr addrspace(1) %731, i16 320
+  store volatile i8 0, ptr addrspace(1) %732, !tbaa !8
+  %733 = call { i16, i1 } @llvm.uadd.with.overflow.i16(i16 %730, i16 1)
+  %math1 = extractvalue { i16, i1 } %733, 0
+  %ov1 = extractvalue { i16, i1 } %733, 1
+  br i1 %ov1, label %631, label %b279
 }
 
-define cc 1000 void @CREATEOBJECT(ptr dereferenceable(2) nocapture readonly %0) addrspace(1) "llrm-fp-eval"="x87-extended" norecurse {
-  br label %2
+define cc 1000 void @CREATEOBJECT(ptr dereferenceable(2) nonnull noundef nocapture nofree readonly "llrm.reads"="0:2" "llrm.writes"="" %0) addrspace(1) "llrm-fp-eval"="x87-extended" norecurse llrm-end-biased {
+b1:
+  br label %1
 
-2:
-  %3 = phi i16 [ 0, %1 ], [ %15, %14 ]
-  %4 = mul nuw nsw i16 %3, 20
-  %5 = add nuw nsw i16 %4, -24576
-  store i16 %5, ptr @b$seg, !tbaa !2
-  br label %6
+1:
+  %2 = phi i16 [ 0, %b1 ], [ %14, %13 ]
+  %3 = mul nuw nsw i16 %2, 20
+  %4 = add nuw nsw i16 %3, -24576
+  store i16 %4, ptr @b$seg, !tbaa !2
+  br label %5
 
-6:
-  %7 = phi i16 [ %13, %6 ], [ -320, %2 ]
-  %8 = load i16, ptr @b$seg, !tbaa !2
-  %9 = inttoptr i16 %8 to ptr addrspace(2)
-  %10 = addrspacecast ptr addrspace(2) %9 to ptr addrspace(1)
-  %11 = getelementptr i8, ptr addrspace(1) %10, i16 %7
-  %12 = getelementptr i8, ptr addrspace(1) %11, i16 320
-  store volatile i8 0, ptr addrspace(1) %12
-  %13 = add nsw i16 %7, 1
-  %exitcond = icmp eq i16 %13, 0
-  br i1 %exitcond, label %14, label %6
+5:
+  %6 = phi i16 [ %math, %5 ], [ -320, %1 ]
+  %7 = load i16, ptr @b$seg, !tbaa !2
+  %8 = inttoptr i16 %7 to ptr addrspace(2)
+  %9 = addrspacecast ptr addrspace(2) %8 to ptr addrspace(1)
+  %10 = getelementptr i8, ptr addrspace(1) %9, i16 %6
+  %11 = getelementptr i8, ptr addrspace(1) %10, i16 320
+  store volatile i8 0, ptr addrspace(1) %11
+  %12 = call { i16, i1 } @llvm.uadd.with.overflow.i16(i16 %6, i16 1)
+  %math = extractvalue { i16, i1 } %12, 0
+  %ov = extractvalue { i16, i1 } %12, 1
+  br i1 %ov, label %13, label %5
 
-14:
-  %15 = add nuw nsw i16 %3, 1
-  %exitcond1 = icmp eq i16 %15, 200
-  br i1 %exitcond1, label %16, label %2
+13:
+  %14 = add nuw nsw i16 %2, 1
+  %exitcond1 = icmp eq i16 %14, 200
+  br i1 %exitcond1, label %15, label %1
 
-16:
+15:
   store i16 -24576, ptr @b$seg, !tbaa !2
-  %17 = load i16, ptr %0
-  %18 = icmp eq i16 %17, 1
-  br i1 %18, label %b3, label %19
+  %16 = load i16, ptr %0
+  switch i16 %16, label %b2 [
+    i16 1, label %17
+    i16 2, label %b20
+    i16 3, label %b55
+  ]
 
-19:
-  %20 = icmp eq i16 %17, 2
-  br i1 %20, label %b20, label %21
-
-21:
-  %22 = icmp eq i16 %17, 3
-  br i1 %22, label %b55, label %b2
+17:
+  %18 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"XO%", i16 2), !tbaa !2
+  %19 = inttoptr i16 %18 to ptr addrspace(2), !llrm.descriptor !89
+  %20 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"YO%", i16 2), !tbaa !2
+  %21 = inttoptr i16 %20 to ptr addrspace(2), !llrm.descriptor !89
+  %22 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"ZO%", i16 2), !tbaa !2
+  %23 = inttoptr i16 %22 to ptr addrspace(2), !llrm.descriptor !89
+  br label %b8
 
 b2:
   ret void
 
-b3:
-  %23 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"XO%", i16 2), !tbaa !2
-  %24 = inttoptr i16 %23 to ptr addrspace(2)
-  %25 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"YO%", i16 2), !tbaa !2
-  %26 = inttoptr i16 %25 to ptr addrspace(2)
-  %27 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"ZO%", i16 2), !tbaa !2
-  %28 = inttoptr i16 %27 to ptr addrspace(2)
-  br label %b8
-
 b8:
-  %29 = phi i16 [ %106, %b8 ], [ -10, %b3 ]
-  %30 = addrspacecast ptr addrspace(2) %28 to ptr addrspace(1)
-  %31 = addrspacecast ptr addrspace(2) %26 to ptr addrspace(1)
-  %32 = addrspacecast ptr addrspace(2) %24 to ptr addrspace(1)
-  %33 = add i16 %29, 5
-  %34 = getelementptr i8, ptr addrspace(1) %32, i16 %29
+  %24 = phi i16 [ %98, %b8 ], [ 0, %17 ]
+  %25 = addrspacecast ptr addrspace(2) %23 to ptr addrspace(1)
+  %26 = addrspacecast ptr addrspace(2) %21 to ptr addrspace(1)
+  %27 = addrspacecast ptr addrspace(2) %19 to ptr addrspace(1)
+  %28 = getelementptr i8, ptr addrspace(1) %27, i16 %24
+  %29 = add i16 %24, -5
+  store i16 %29, ptr addrspace(1) %28, !tbaa !20
+  %30 = getelementptr i8, ptr addrspace(1) %26, i16 %24
+  store i16 5, ptr addrspace(1) %30, !tbaa !24
+  %31 = getelementptr i8, ptr addrspace(1) %25, i16 %24
+  store i16 5, ptr addrspace(1) %31, !tbaa !22
+  %32 = getelementptr i8, ptr addrspace(1) %27, i16 %24
+  %33 = getelementptr i8, ptr addrspace(1) %32, i16 10
+  store i16 %29, ptr addrspace(1) %33, !tbaa !20
+  %34 = getelementptr i8, ptr addrspace(1) %26, i16 %24
   %35 = getelementptr i8, ptr addrspace(1) %34, i16 10
-  store i16 %33, ptr addrspace(1) %35, !tbaa !16
-  %36 = getelementptr i8, ptr addrspace(1) %31, i16 %29
+  store i16 5, ptr addrspace(1) %35, !tbaa !24
+  %36 = getelementptr i8, ptr addrspace(1) %25, i16 %24
   %37 = getelementptr i8, ptr addrspace(1) %36, i16 10
-  store i16 5, ptr addrspace(1) %37, !tbaa !20
-  %38 = getelementptr i8, ptr addrspace(1) %30, i16 %29
-  %39 = getelementptr i8, ptr addrspace(1) %38, i16 10
-  store i16 5, ptr addrspace(1) %39, !tbaa !18
-  %40 = getelementptr i8, ptr addrspace(1) %32, i16 %29
+  store i16 -5, ptr addrspace(1) %37, !tbaa !22
+  %38 = getelementptr i8, ptr addrspace(1) %27, i16 %24
+  %39 = getelementptr i8, ptr addrspace(1) %38, i16 20
+  store i16 %29, ptr addrspace(1) %39, !tbaa !20
+  %40 = getelementptr i8, ptr addrspace(1) %26, i16 %24
   %41 = getelementptr i8, ptr addrspace(1) %40, i16 20
-  store i16 %33, ptr addrspace(1) %41, !tbaa !16
-  %42 = getelementptr i8, ptr addrspace(1) %31, i16 %29
+  store i16 -5, ptr addrspace(1) %41, !tbaa !24
+  %42 = getelementptr i8, ptr addrspace(1) %25, i16 %24
   %43 = getelementptr i8, ptr addrspace(1) %42, i16 20
-  store i16 5, ptr addrspace(1) %43, !tbaa !20
-  %44 = getelementptr i8, ptr addrspace(1) %30, i16 %29
-  %45 = getelementptr i8, ptr addrspace(1) %44, i16 20
-  store i16 -5, ptr addrspace(1) %45, !tbaa !18
-  %46 = getelementptr i8, ptr addrspace(1) %32, i16 %29
+  store i16 5, ptr addrspace(1) %43, !tbaa !22
+  %44 = getelementptr i8, ptr addrspace(1) %27, i16 %24
+  %45 = getelementptr i8, ptr addrspace(1) %44, i16 30
+  store i16 %29, ptr addrspace(1) %45, !tbaa !20
+  %46 = getelementptr i8, ptr addrspace(1) %26, i16 %24
   %47 = getelementptr i8, ptr addrspace(1) %46, i16 30
-  store i16 %33, ptr addrspace(1) %47, !tbaa !16
-  %48 = getelementptr i8, ptr addrspace(1) %31, i16 %29
+  store i16 -5, ptr addrspace(1) %47, !tbaa !24
+  %48 = getelementptr i8, ptr addrspace(1) %25, i16 %24
   %49 = getelementptr i8, ptr addrspace(1) %48, i16 30
-  store i16 -5, ptr addrspace(1) %49, !tbaa !20
-  %50 = getelementptr i8, ptr addrspace(1) %30, i16 %29
-  %51 = getelementptr i8, ptr addrspace(1) %50, i16 30
-  store i16 5, ptr addrspace(1) %51, !tbaa !18
-  %52 = getelementptr i8, ptr addrspace(1) %32, i16 %29
+  store i16 -5, ptr addrspace(1) %49, !tbaa !22
+  %50 = getelementptr i8, ptr addrspace(1) %27, i16 %24
+  %51 = getelementptr i8, ptr addrspace(1) %50, i16 40
+  store i16 -5, ptr addrspace(1) %51, !tbaa !20
+  %52 = getelementptr i8, ptr addrspace(1) %26, i16 %24
   %53 = getelementptr i8, ptr addrspace(1) %52, i16 40
-  store i16 %33, ptr addrspace(1) %53, !tbaa !16
-  %54 = getelementptr i8, ptr addrspace(1) %31, i16 %29
+  store i16 5, ptr addrspace(1) %53, !tbaa !24
+  %54 = getelementptr i8, ptr addrspace(1) %25, i16 %24
   %55 = getelementptr i8, ptr addrspace(1) %54, i16 40
-  store i16 -5, ptr addrspace(1) %55, !tbaa !20
-  %56 = getelementptr i8, ptr addrspace(1) %30, i16 %29
-  %57 = getelementptr i8, ptr addrspace(1) %56, i16 40
-  store i16 -5, ptr addrspace(1) %57, !tbaa !18
-  %58 = getelementptr i8, ptr addrspace(1) %32, i16 %29
+  store i16 %29, ptr addrspace(1) %55, !tbaa !22
+  %56 = getelementptr i8, ptr addrspace(1) %27, i16 %24
+  %57 = getelementptr i8, ptr addrspace(1) %56, i16 50
+  store i16 5, ptr addrspace(1) %57, !tbaa !20
+  %58 = getelementptr i8, ptr addrspace(1) %26, i16 %24
   %59 = getelementptr i8, ptr addrspace(1) %58, i16 50
-  store i16 -5, ptr addrspace(1) %59, !tbaa !16
-  %60 = getelementptr i8, ptr addrspace(1) %31, i16 %29
+  store i16 5, ptr addrspace(1) %59, !tbaa !24
+  %60 = getelementptr i8, ptr addrspace(1) %25, i16 %24
   %61 = getelementptr i8, ptr addrspace(1) %60, i16 50
-  store i16 5, ptr addrspace(1) %61, !tbaa !20
-  %62 = getelementptr i8, ptr addrspace(1) %30, i16 %29
-  %63 = getelementptr i8, ptr addrspace(1) %62, i16 50
-  store i16 %33, ptr addrspace(1) %63, !tbaa !18
-  %64 = getelementptr i8, ptr addrspace(1) %32, i16 %29
+  store i16 %29, ptr addrspace(1) %61, !tbaa !22
+  %62 = getelementptr i8, ptr addrspace(1) %27, i16 %24
+  %63 = getelementptr i8, ptr addrspace(1) %62, i16 60
+  store i16 -5, ptr addrspace(1) %63, !tbaa !20
+  %64 = getelementptr i8, ptr addrspace(1) %26, i16 %24
   %65 = getelementptr i8, ptr addrspace(1) %64, i16 60
-  store i16 5, ptr addrspace(1) %65, !tbaa !16
-  %66 = getelementptr i8, ptr addrspace(1) %31, i16 %29
+  store i16 -5, ptr addrspace(1) %65, !tbaa !24
+  %66 = getelementptr i8, ptr addrspace(1) %25, i16 %24
   %67 = getelementptr i8, ptr addrspace(1) %66, i16 60
-  store i16 5, ptr addrspace(1) %67, !tbaa !20
-  %68 = getelementptr i8, ptr addrspace(1) %30, i16 %29
-  %69 = getelementptr i8, ptr addrspace(1) %68, i16 60
-  store i16 %33, ptr addrspace(1) %69, !tbaa !18
-  %70 = getelementptr i8, ptr addrspace(1) %32, i16 %29
+  store i16 %29, ptr addrspace(1) %67, !tbaa !22
+  %68 = getelementptr i8, ptr addrspace(1) %27, i16 %24
+  %69 = getelementptr i8, ptr addrspace(1) %68, i16 70
+  store i16 5, ptr addrspace(1) %69, !tbaa !20
+  %70 = getelementptr i8, ptr addrspace(1) %26, i16 %24
   %71 = getelementptr i8, ptr addrspace(1) %70, i16 70
-  store i16 -5, ptr addrspace(1) %71, !tbaa !16
-  %72 = getelementptr i8, ptr addrspace(1) %31, i16 %29
+  store i16 -5, ptr addrspace(1) %71, !tbaa !24
+  %72 = getelementptr i8, ptr addrspace(1) %25, i16 %24
   %73 = getelementptr i8, ptr addrspace(1) %72, i16 70
-  store i16 -5, ptr addrspace(1) %73, !tbaa !20
-  %74 = getelementptr i8, ptr addrspace(1) %30, i16 %29
-  %75 = getelementptr i8, ptr addrspace(1) %74, i16 70
-  store i16 %33, ptr addrspace(1) %75, !tbaa !18
-  %76 = getelementptr i8, ptr addrspace(1) %32, i16 %29
+  store i16 %29, ptr addrspace(1) %73, !tbaa !22
+  %74 = getelementptr i8, ptr addrspace(1) %27, i16 %24
+  %75 = getelementptr i8, ptr addrspace(1) %74, i16 80
+  store i16 5, ptr addrspace(1) %75, !tbaa !20
+  %76 = getelementptr i8, ptr addrspace(1) %26, i16 %24
   %77 = getelementptr i8, ptr addrspace(1) %76, i16 80
-  store i16 5, ptr addrspace(1) %77, !tbaa !16
-  %78 = getelementptr i8, ptr addrspace(1) %31, i16 %29
+  store i16 %29, ptr addrspace(1) %77, !tbaa !24
+  %78 = getelementptr i8, ptr addrspace(1) %25, i16 %24
   %79 = getelementptr i8, ptr addrspace(1) %78, i16 80
-  store i16 -5, ptr addrspace(1) %79, !tbaa !20
-  %80 = getelementptr i8, ptr addrspace(1) %30, i16 %29
-  %81 = getelementptr i8, ptr addrspace(1) %80, i16 80
-  store i16 %33, ptr addrspace(1) %81, !tbaa !18
-  %82 = getelementptr i8, ptr addrspace(1) %32, i16 %29
+  store i16 5, ptr addrspace(1) %79, !tbaa !22
+  %80 = getelementptr i8, ptr addrspace(1) %27, i16 %24
+  %81 = getelementptr i8, ptr addrspace(1) %80, i16 90
+  store i16 5, ptr addrspace(1) %81, !tbaa !20
+  %82 = getelementptr i8, ptr addrspace(1) %26, i16 %24
   %83 = getelementptr i8, ptr addrspace(1) %82, i16 90
-  store i16 5, ptr addrspace(1) %83, !tbaa !16
-  %84 = getelementptr i8, ptr addrspace(1) %31, i16 %29
+  store i16 %29, ptr addrspace(1) %83, !tbaa !24
+  %84 = getelementptr i8, ptr addrspace(1) %25, i16 %24
   %85 = getelementptr i8, ptr addrspace(1) %84, i16 90
-  store i16 %33, ptr addrspace(1) %85, !tbaa !20
-  %86 = getelementptr i8, ptr addrspace(1) %30, i16 %29
-  %87 = getelementptr i8, ptr addrspace(1) %86, i16 90
-  store i16 5, ptr addrspace(1) %87, !tbaa !18
-  %88 = getelementptr i8, ptr addrspace(1) %32, i16 %29
+  store i16 -5, ptr addrspace(1) %85, !tbaa !22
+  %86 = getelementptr i8, ptr addrspace(1) %27, i16 %24
+  %87 = getelementptr i8, ptr addrspace(1) %86, i16 100
+  store i16 -5, ptr addrspace(1) %87, !tbaa !20
+  %88 = getelementptr i8, ptr addrspace(1) %26, i16 %24
   %89 = getelementptr i8, ptr addrspace(1) %88, i16 100
-  store i16 5, ptr addrspace(1) %89, !tbaa !16
-  %90 = getelementptr i8, ptr addrspace(1) %31, i16 %29
+  store i16 %29, ptr addrspace(1) %89, !tbaa !24
+  %90 = getelementptr i8, ptr addrspace(1) %25, i16 %24
   %91 = getelementptr i8, ptr addrspace(1) %90, i16 100
-  store i16 %33, ptr addrspace(1) %91, !tbaa !20
-  %92 = getelementptr i8, ptr addrspace(1) %30, i16 %29
-  %93 = getelementptr i8, ptr addrspace(1) %92, i16 100
-  store i16 -5, ptr addrspace(1) %93, !tbaa !18
-  %94 = getelementptr i8, ptr addrspace(1) %32, i16 %29
+  store i16 5, ptr addrspace(1) %91, !tbaa !22
+  %92 = getelementptr i8, ptr addrspace(1) %27, i16 %24
+  %93 = getelementptr i8, ptr addrspace(1) %92, i16 110
+  store i16 -5, ptr addrspace(1) %93, !tbaa !20
+  %94 = getelementptr i8, ptr addrspace(1) %26, i16 %24
   %95 = getelementptr i8, ptr addrspace(1) %94, i16 110
-  store i16 -5, ptr addrspace(1) %95, !tbaa !16
-  %96 = getelementptr i8, ptr addrspace(1) %31, i16 %29
+  store i16 %29, ptr addrspace(1) %95, !tbaa !24
+  %96 = getelementptr i8, ptr addrspace(1) %25, i16 %24
   %97 = getelementptr i8, ptr addrspace(1) %96, i16 110
-  store i16 %33, ptr addrspace(1) %97, !tbaa !20
-  %98 = getelementptr i8, ptr addrspace(1) %30, i16 %29
-  %99 = getelementptr i8, ptr addrspace(1) %98, i16 110
-  store i16 5, ptr addrspace(1) %99, !tbaa !18
-  %100 = getelementptr i8, ptr addrspace(1) %32, i16 %29
-  %101 = getelementptr i8, ptr addrspace(1) %100, i16 120
-  store i16 -5, ptr addrspace(1) %101, !tbaa !16
-  %102 = getelementptr i8, ptr addrspace(1) %31, i16 %29
-  %103 = getelementptr i8, ptr addrspace(1) %102, i16 120
-  store i16 %33, ptr addrspace(1) %103, !tbaa !20
-  %104 = getelementptr i8, ptr addrspace(1) %30, i16 %29
-  %105 = getelementptr i8, ptr addrspace(1) %104, i16 120
-  store i16 -5, ptr addrspace(1) %105, !tbaa !18
-  %106 = add nsw i16 %29, 2
-  %exitcond4 = icmp eq i16 %106, 0
-  br i1 %exitcond4, label %b9, label %b8
+  store i16 -5, ptr addrspace(1) %97, !tbaa !22
+  %98 = add nuw nsw i16 %24, 2
+  %exitcond11 = icmp eq i16 %98, 10
+  br i1 %exitcond11, label %b9, label %b8
 
 b9:
-  %107 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"XO%", i16 2), !tbaa !2
-  %108 = inttoptr i16 %107 to ptr addrspace(2)
-  %109 = addrspacecast ptr addrspace(2) %108 to ptr addrspace(1)
-  %110 = getelementptr i8, ptr addrspace(1) %109, i16 120
-  store i16 5, ptr addrspace(1) %110, !tbaa !16
-  %111 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"YO%", i16 2), !tbaa !2
-  %112 = inttoptr i16 %111 to ptr addrspace(2)
-  %113 = addrspacecast ptr addrspace(2) %112 to ptr addrspace(1)
-  %114 = getelementptr i8, ptr addrspace(1) %113, i16 120
-  store i16 5, ptr addrspace(1) %114, !tbaa !20
-  %115 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"ZO%", i16 2), !tbaa !2
-  %116 = inttoptr i16 %115 to ptr addrspace(2)
-  %117 = addrspacecast ptr addrspace(2) %116 to ptr addrspace(1)
-  %118 = getelementptr i8, ptr addrspace(1) %117, i16 120
-  store i16 5, ptr addrspace(1) %118, !tbaa !18
-  %119 = getelementptr i8, ptr addrspace(1) %109, i16 122
-  store i16 5, ptr addrspace(1) %119, !tbaa !16
-  %120 = getelementptr i8, ptr addrspace(1) %113, i16 122
-  store i16 5, ptr addrspace(1) %120, !tbaa !20
-  %121 = getelementptr i8, ptr addrspace(1) %117, i16 122
-  store i16 5, ptr addrspace(1) %121, !tbaa !18
-  %122 = getelementptr i8, ptr addrspace(1) %109, i16 124
-  store i16 5, ptr addrspace(1) %122, !tbaa !16
-  %123 = getelementptr i8, ptr addrspace(1) %113, i16 124
-  store i16 5, ptr addrspace(1) %123, !tbaa !20
-  %124 = getelementptr i8, ptr addrspace(1) %117, i16 124
-  store i16 5, ptr addrspace(1) %124, !tbaa !18
-  %125 = getelementptr i8, ptr addrspace(1) %109, i16 126
-  store i16 5, ptr addrspace(1) %125, !tbaa !16
-  %126 = getelementptr i8, ptr addrspace(1) %113, i16 126
-  store i16 5, ptr addrspace(1) %126, !tbaa !20
-  %127 = getelementptr i8, ptr addrspace(1) %117, i16 126
-  store i16 5, ptr addrspace(1) %127, !tbaa !18
+  %99 = addrspacecast ptr addrspace(2) %23 to ptr addrspace(1)
+  %100 = addrspacecast ptr addrspace(2) %21 to ptr addrspace(1)
+  %101 = addrspacecast ptr addrspace(2) %19 to ptr addrspace(1)
+  %102 = getelementptr i8, ptr addrspace(1) %101, i16 120
+  store i16 5, ptr addrspace(1) %102, !tbaa !20
+  %103 = getelementptr i8, ptr addrspace(1) %100, i16 120
+  store i16 5, ptr addrspace(1) %103, !tbaa !24
+  %104 = getelementptr i8, ptr addrspace(1) %99, i16 120
+  store i16 5, ptr addrspace(1) %104, !tbaa !22
+  %105 = getelementptr i8, ptr addrspace(1) %101, i16 122
+  store i16 5, ptr addrspace(1) %105, !tbaa !20
+  %106 = getelementptr i8, ptr addrspace(1) %100, i16 122
+  store i16 5, ptr addrspace(1) %106, !tbaa !24
+  %107 = getelementptr i8, ptr addrspace(1) %99, i16 122
+  store i16 5, ptr addrspace(1) %107, !tbaa !22
+  %108 = getelementptr i8, ptr addrspace(1) %101, i16 124
+  store i16 5, ptr addrspace(1) %108, !tbaa !20
+  %109 = getelementptr i8, ptr addrspace(1) %100, i16 124
+  store i16 5, ptr addrspace(1) %109, !tbaa !24
+  %110 = getelementptr i8, ptr addrspace(1) %99, i16 124
+  store i16 5, ptr addrspace(1) %110, !tbaa !22
+  %111 = getelementptr i8, ptr addrspace(1) %101, i16 126
+  store i16 5, ptr addrspace(1) %111, !tbaa !20
+  %112 = getelementptr i8, ptr addrspace(1) %100, i16 126
+  store i16 5, ptr addrspace(1) %112, !tbaa !24
+  %113 = getelementptr i8, ptr addrspace(1) %99, i16 126
+  store i16 5, ptr addrspace(1) %113, !tbaa !22
   br label %b13
 
 b13:
-  %128 = phi i16 [ %193, %b19 ], [ 128, %b9 ]
-  %129 = phi i16 [ 1, %b9 ], [ %192, %b19 ]
-  %130 = tail call cc 1000 addrspace(1) ptr @llrm.qb.B$RND0()
-  %131 = load float, ptr %130
-  %132 = fmul float %131, 6.400000e+01
-  %133 = fsub float %132, 3.200000e+01
-  %134 = tail call float @llvm.rint.f32(float %133)
-  %135 = fcmp olt float %133, %134
-  %136 = sext i1 %135 to i16
-  %137 = sitofp i16 %136 to float
-  %138 = fadd float %134, %137
-  %139 = tail call i16 @llvm.lrint.i16.f32(float %138)
-  %140 = tail call cc 1000 addrspace(1) ptr @llrm.qb.B$RND0()
-  %141 = load float, ptr %140
-  %142 = fmul float %141, 6.400000e+01
-  %143 = fsub float %142, 3.200000e+01
-  %144 = tail call float @llvm.rint.f32(float %143)
-  %145 = fcmp olt float %143, %144
-  %146 = sext i1 %145 to i16
-  %147 = sitofp i16 %146 to float
-  %148 = fadd float %144, %147
-  %149 = tail call i16 @llvm.lrint.i16.f32(float %148)
-  %150 = tail call cc 1000 addrspace(1) ptr @llrm.qb.B$RND0()
-  %151 = load float, ptr %150
-  %152 = fmul float %151, 6.400000e+01
-  %153 = fsub float %152, 3.200000e+01
-  %154 = tail call float @llvm.rint.f32(float %153)
-  %155 = fcmp olt float %153, %154
-  %156 = sext i1 %155 to i16
-  %157 = sitofp i16 %156 to float
-  %158 = fadd float %154, %157
-  %159 = tail call i16 @llvm.lrint.i16.f32(float %158)
-  %160 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"XO%", i16 2), !tbaa !2
-  %161 = inttoptr i16 %160 to ptr addrspace(2)
-  %162 = addrspacecast ptr addrspace(2) %161 to ptr addrspace(1)
-  %163 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"YO%", i16 2), !tbaa !2
-  %164 = inttoptr i16 %163 to ptr addrspace(2)
-  %165 = addrspacecast ptr addrspace(2) %164 to ptr addrspace(1)
-  %166 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"ZO%", i16 2), !tbaa !2
-  %167 = inttoptr i16 %166 to ptr addrspace(2)
-  %168 = addrspacecast ptr addrspace(2) %167 to ptr addrspace(1)
-  %169 = getelementptr i8, ptr addrspace(1) %168, i16 %128
-  %170 = getelementptr i8, ptr addrspace(1) %165, i16 %128
-  %171 = getelementptr i8, ptr addrspace(1) %162, i16 %128
+  %114 = phi i16 [ %173, %b19 ], [ 128, %b9 ]
+  %115 = phi i16 [ 1, %b9 ], [ %172, %b19 ]
+  %116 = tail call cc 1000 addrspace(1) ptr @llrm.qb.B$RND0()
+  %117 = load float, ptr %116
+  %118 = fmul float %117, 6.400000e+01
+  %119 = fadd float %118, -3.200000e+01
+  %120 = tail call float @llvm.rint.f32(float %119)
+  %121 = fcmp olt float %119, %120
+  %122 = sitofp i1 %121 to float
+  %123 = fadd float %120, %122
+  %124 = tail call i16 @llvm.lrint.i16.f32(float %123)
+  %125 = tail call cc 1000 addrspace(1) ptr @llrm.qb.B$RND0()
+  %126 = load float, ptr %125
+  %127 = fmul float %126, 6.400000e+01
+  %128 = fadd float %127, -3.200000e+01
+  %129 = tail call float @llvm.rint.f32(float %128)
+  %130 = fcmp olt float %128, %129
+  %131 = sitofp i1 %130 to float
+  %132 = fadd float %129, %131
+  %133 = tail call i16 @llvm.lrint.i16.f32(float %132)
+  %134 = tail call cc 1000 addrspace(1) ptr @llrm.qb.B$RND0()
+  %135 = load float, ptr %134
+  %136 = fmul float %135, 6.400000e+01
+  %137 = fadd float %136, -3.200000e+01
+  %138 = tail call float @llvm.rint.f32(float %137)
+  %139 = fcmp olt float %137, %138
+  %140 = sitofp i1 %139 to float
+  %141 = fadd float %138, %140
+  %142 = tail call i16 @llvm.lrint.i16.f32(float %141)
+  %143 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"XO%", i16 2), !tbaa !2
+  %144 = inttoptr i16 %143 to ptr addrspace(2), !llrm.descriptor !89
+  %145 = addrspacecast ptr addrspace(2) %144 to ptr addrspace(1)
+  %146 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"YO%", i16 2), !tbaa !2
+  %147 = inttoptr i16 %146 to ptr addrspace(2), !llrm.descriptor !89
+  %148 = addrspacecast ptr addrspace(2) %147 to ptr addrspace(1)
+  %149 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"ZO%", i16 2), !tbaa !2
+  %150 = inttoptr i16 %149 to ptr addrspace(2), !llrm.descriptor !89
+  %151 = addrspacecast ptr addrspace(2) %150 to ptr addrspace(1)
+  %152 = getelementptr i8, ptr addrspace(1) %151, i16 %114
+  %153 = getelementptr i8, ptr addrspace(1) %148, i16 %114
+  %154 = getelementptr i8, ptr addrspace(1) %145, i16 %114
   br label %b18
 
 b18:
-  %172 = phi i16 [ %191, %b18 ], [ 0, %b13 ]
-  %173 = inttoptr i16 %166 to ptr addrspace(2)
-  %174 = inttoptr i16 %163 to ptr addrspace(2)
-  %175 = inttoptr i16 %160 to ptr addrspace(2)
-  %176 = addrspacecast ptr addrspace(2) %173 to ptr addrspace(1)
-  %177 = addrspacecast ptr addrspace(2) %174 to ptr addrspace(1)
-  %178 = addrspacecast ptr addrspace(2) %175 to ptr addrspace(1)
-  %179 = getelementptr i8, ptr addrspace(1) %171, i16 %172
-  %180 = getelementptr i8, ptr addrspace(1) %178, i16 %172
-  %181 = load i16, ptr addrspace(1) %180, !tbaa !16
-  %182 = add i16 %181, %139
-  store i16 %182, ptr addrspace(1) %179, !tbaa !16
-  %183 = getelementptr i8, ptr addrspace(1) %170, i16 %172
-  %184 = getelementptr i8, ptr addrspace(1) %177, i16 %172
-  %185 = load i16, ptr addrspace(1) %184, !tbaa !20
-  %186 = add i16 %185, %149
-  store i16 %186, ptr addrspace(1) %183, !tbaa !20
-  %187 = getelementptr i8, ptr addrspace(1) %169, i16 %172
-  %188 = getelementptr i8, ptr addrspace(1) %176, i16 %172
-  %189 = load i16, ptr addrspace(1) %188, !tbaa !18
-  %190 = add i16 %189, %159
-  store i16 %190, ptr addrspace(1) %187, !tbaa !18
-  %191 = add nuw nsw i16 %172, 2
-  %exitcond2 = icmp eq i16 %191, 128
-  br i1 %exitcond2, label %b19, label %b18
+  %155 = phi i16 [ %171, %b18 ], [ 0, %b13 ]
+  %156 = addrspacecast ptr addrspace(2) %150 to ptr addrspace(1)
+  %157 = addrspacecast ptr addrspace(2) %147 to ptr addrspace(1)
+  %158 = addrspacecast ptr addrspace(2) %144 to ptr addrspace(1)
+  %159 = getelementptr i8, ptr addrspace(1) %154, i16 %155
+  %160 = getelementptr i8, ptr addrspace(1) %158, i16 %155
+  %161 = load i16, ptr addrspace(1) %160, !tbaa !20
+  %162 = add i16 %161, %124
+  store i16 %162, ptr addrspace(1) %159, !tbaa !20
+  %163 = getelementptr i8, ptr addrspace(1) %153, i16 %155
+  %164 = getelementptr i8, ptr addrspace(1) %157, i16 %155
+  %165 = load i16, ptr addrspace(1) %164, !tbaa !24
+  %166 = add i16 %165, %133
+  store i16 %166, ptr addrspace(1) %163, !tbaa !24
+  %167 = getelementptr i8, ptr addrspace(1) %152, i16 %155
+  %168 = getelementptr i8, ptr addrspace(1) %156, i16 %155
+  %169 = load i16, ptr addrspace(1) %168, !tbaa !22
+  %170 = add i16 %169, %142
+  store i16 %170, ptr addrspace(1) %167, !tbaa !22
+  %171 = add nuw nsw i16 %155, 2
+  %exitcond12 = icmp eq i16 %171, 128
+  br i1 %exitcond12, label %b19, label %b18
 
 b19:
-  %192 = add nuw nsw i16 %129, 1
-  %exitcond3 = icmp eq i16 %192, 64
-  %193 = add nuw nsw i16 %128, 128
-  br i1 %exitcond3, label %b2, label %b13
+  %172 = add nuw nsw i16 %115, 1
+  %173 = add nuw nsw i16 %114, 128
+  %exitcond13 = icmp eq i16 %172, 64
+  br i1 %exitcond13, label %b2, label %b13
 
 b20:
-  %194 = tail call i16 @llvm.lrint.i16.f32(float 1.125000e+01)
-  %195 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"XO%", i16 2), !tbaa !2
-  %196 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"YO%", i16 2), !tbaa !2
-  %197 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"ZO%", i16 2), !tbaa !2
+  %174 = tail call i16 @llvm.lrint.i16.f32(float 1.125000e+01)
+  %175 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"XO%", i16 2), !tbaa !2
+  %176 = inttoptr i16 %175 to ptr addrspace(2), !llrm.descriptor !89
+  %177 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"YO%", i16 2), !tbaa !2
+  %178 = inttoptr i16 %177 to ptr addrspace(2), !llrm.descriptor !89
+  %179 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"ZO%", i16 2), !tbaa !2
+  %180 = inttoptr i16 %179 to ptr addrspace(2), !llrm.descriptor !89
   br label %b22
 
 b22:
-  %198 = phi i16 [ %236, %b30 ], [ 0, %b20 ]
-  %199 = phi i16 [ 90, %b20 ], [ %235, %b30 ]
-  %200 = icmp sgt i16 %194, -1
-  br i1 %200, label %b23, label %b24
+  %181 = phi i16 [ %211, %b28 ], [ 0, %b20 ]
+  %182 = phi i16 [ 90, %b20 ], [ %210, %b28 ]
+  %183 = icmp sgt i16 %174, -1
+  br i1 %183, label %b23, label %b24
 
 b23:
-  %201 = icmp slt i16 %199, 271
-  br i1 %201, label %b25, label %b26
+  %184 = icmp slt i16 %182, 271
+  br i1 %184, label %b25, label %186
 
 b24:
-  %202 = icmp sgt i16 %199, 269
-  br i1 %202, label %b25, label %b26
+  %185 = icmp sgt i16 %182, 269
+  br i1 %185, label %b25, label %186
+
+186:
+  %187 = addrspacecast ptr addrspace(2) %180 to ptr addrspace(1)
+  %188 = addrspacecast ptr addrspace(2) %178 to ptr addrspace(1)
+  %189 = addrspacecast ptr addrspace(2) %176 to ptr addrspace(1)
+  %190 = getelementptr i8, ptr addrspace(1) %188, i16 32
+  %191 = getelementptr i8, ptr addrspace(1) %187, i16 32
+  %192 = getelementptr i8, ptr addrspace(1) %189, i16 32
+  br label %b34
 
 b25:
-  %203 = sitofp i16 %199 to float
-  %204 = fdiv float %203, 0x404CA5DC20000000
-  %205 = fpround float %204 to float
-  %206 = tail call float @llvm.fabs.f32(float %205)
-  %207 = fcmp ogt float %206, 0x41E0000000000000
-  br i1 %207, label %b27, label %b30
-
-b26:
-  %208 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"XO%", i16 2), !tbaa !2
-  %209 = inttoptr i16 %208 to ptr addrspace(2)
-  %210 = addrspacecast ptr addrspace(2) %209 to ptr addrspace(1)
-  %211 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"ZO%", i16 2), !tbaa !2
-  %212 = inttoptr i16 %211 to ptr addrspace(2)
-  %213 = addrspacecast ptr addrspace(2) %212 to ptr addrspace(1)
-  %214 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"YO%", i16 2), !tbaa !2
-  %215 = inttoptr i16 %214 to ptr addrspace(2)
-  %216 = addrspacecast ptr addrspace(2) %215 to ptr addrspace(1)
-  %217 = getelementptr i8, ptr addrspace(1) %216, i16 32
-  %218 = getelementptr i8, ptr addrspace(1) %213, i16 32
-  %219 = getelementptr i8, ptr addrspace(1) %210, i16 32
-  br label %b34
+  %193 = sitofp i16 %182 to float
+  %194 = fdiv float %193, 0x404CA5DC20000000
+  %195 = fpround float %194 to float
+  %196 = tail call float @llvm.fabs.f32(float %195)
+  %197 = fcmp ogt float %196, 0x41E0000000000000
+  br i1 %197, label %b27, label %b28, !prof !83
 
 b27:
   tail call cc 1000 addrspace(1) void @llrm.qb.B$SERR(i16 5) cold
   unreachable
 
-b30:
-  %220 = inttoptr i16 %197 to ptr addrspace(2)
-  %221 = inttoptr i16 %196 to ptr addrspace(2)
-  %222 = inttoptr i16 %195 to ptr addrspace(2)
-  %223 = addrspacecast ptr addrspace(2) %220 to ptr addrspace(1)
-  %224 = addrspacecast ptr addrspace(2) %221 to ptr addrspace(1)
-  %225 = addrspacecast ptr addrspace(2) %222 to ptr addrspace(1)
-  %226 = getelementptr i8, ptr addrspace(1) %225, i16 %198
-  %227 = tail call float @llvm.cos.f32(float %205)
-  %228 = fmul float %227, 6.300000e+01
-  %229 = tail call i16 @llvm.lrint.i16.f32(float %228)
-  store i16 %229, ptr addrspace(1) %226, !tbaa !16
-  %230 = getelementptr i8, ptr addrspace(1) %224, i16 %198
-  %231 = tail call float @llvm.sin.f32(float %205)
-  %232 = fmul float %231, 6.300000e+01
-  %233 = tail call i16 @llvm.lrint.i16.f32(float %232)
-  store i16 %233, ptr addrspace(1) %230, !tbaa !20
-  %234 = getelementptr i8, ptr addrspace(1) %223, i16 %198
-  store i16 0, ptr addrspace(1) %234, !tbaa !18
-  %235 = add nsw i16 %199, %194
-  %236 = add i16 %198, 2
+b28:
+  %198 = addrspacecast ptr addrspace(2) %180 to ptr addrspace(1)
+  %199 = addrspacecast ptr addrspace(2) %178 to ptr addrspace(1)
+  %200 = addrspacecast ptr addrspace(2) %176 to ptr addrspace(1)
+  %201 = getelementptr i8, ptr addrspace(1) %200, i16 %181
+  %202 = tail call float @llvm.cos.f32(float %195)
+  %203 = fmul float %202, 6.300000e+01
+  %204 = tail call i16 @llvm.lrint.i16.f32(float %203)
+  store i16 %204, ptr addrspace(1) %201, !tbaa !20
+  %205 = getelementptr i8, ptr addrspace(1) %199, i16 %181
+  %206 = tail call float @llvm.sin.f32(float %195)
+  %207 = fmul float %206, 6.300000e+01
+  %208 = tail call i16 @llvm.lrint.i16.f32(float %207)
+  store i16 %208, ptr addrspace(1) %205, !tbaa !24
+  %209 = getelementptr i8, ptr addrspace(1) %198, i16 %181
+  store i16 0, ptr addrspace(1) %209, !tbaa !22
+  %210 = add nsw i16 %182, %174
+  %211 = add i16 %181, 2
   br label %b22
 
 b34:
-  %237 = phi ptr addrspace(1) [ %284, %b44 ], [ %219, %b26 ]
-  %238 = phi ptr addrspace(1) [ %283, %b44 ], [ %218, %b26 ]
-  %239 = phi ptr addrspace(1) [ %282, %b44 ], [ %217, %b26 ]
-  %240 = phi i16 [ 1, %b26 ], [ %281, %b44 ]
-  %241 = phi float [ 0.000000e+00, %b26 ], [ %243, %b44 ]
-  %242 = fadd float %241, 2.250000e+01
-  %243 = fpround float %242 to float
-  %244 = fdiv float %243, 0x404CA5DC20000000
-  %245 = fpround float %244 to float
-  %246 = tail call float @llvm.fabs.f32(float %245)
-  %247 = fcmp ogt float %246, 0x41E0000000000000
-  br i1 %247, label %b36, label %b39
+  %212 = phi ptr addrspace(1) [ %192, %186 ], [ %256, %b44 ]
+  %213 = phi ptr addrspace(1) [ %191, %186 ], [ %255, %b44 ]
+  %214 = phi ptr addrspace(1) [ %190, %186 ], [ %254, %b44 ]
+  %215 = phi i16 [ %253, %b44 ], [ 1, %186 ]
+  %216 = phi float [ %218, %b44 ], [ 0.000000e+00, %186 ]
+  %217 = fadd float %216, 2.250000e+01
+  %218 = fpround float %217 to float
+  %219 = fdiv float %218, 0x404CA5DC20000000
+  %220 = fpround float %219 to float
+  %221 = tail call float @llvm.fabs.f32(float %220)
+  %222 = fcmp ogt float %221, 0x41E0000000000000
+  br i1 %222, label %b36, label %b37, !prof !83
 
 b36:
   tail call cc 1000 addrspace(1) void @llrm.qb.B$SERR(i16 5) cold
   unreachable
 
-b39:
-  %248 = tail call float @llvm.cos.f32(float %245)
-  %249 = fpround float %248 to float
-  %250 = tail call float @llvm.sin.f32(float %245)
-  %251 = fpround float %250 to float
+b37:
+  %223 = tail call float @llvm.cos.f32(float %220)
+  %224 = fpround float %223 to float
+  %225 = tail call float @llvm.sin.f32(float %220)
+  %226 = fpround float %225 to float
   br label %b43
 
 b43:
-  %252 = phi i16 [ %280, %b43 ], [ 0, %b39 ]
-  %253 = inttoptr i16 %214 to ptr addrspace(2)
-  %254 = inttoptr i16 %211 to ptr addrspace(2)
-  %255 = inttoptr i16 %208 to ptr addrspace(2)
-  %256 = addrspacecast ptr addrspace(2) %253 to ptr addrspace(1)
-  %257 = addrspacecast ptr addrspace(2) %254 to ptr addrspace(1)
-  %258 = addrspacecast ptr addrspace(2) %255 to ptr addrspace(1)
-  %259 = getelementptr i8, ptr addrspace(1) %237, i16 %252
-  %260 = getelementptr i8, ptr addrspace(1) %258, i16 %252
-  %261 = load i16, ptr addrspace(1) %260, !tbaa !16
-  %262 = sitofp i16 %261 to float
-  %263 = fmul float %249, %262
-  %264 = getelementptr i8, ptr addrspace(1) %257, i16 %252
-  %265 = load i16, ptr addrspace(1) %264, !tbaa !18
-  %266 = sitofp i16 %265 to float
-  %267 = fmul float %251, %266
-  %268 = fsub float %263, %267
-  %269 = tail call i16 @llvm.lrint.i16.f32(float %268)
-  store i16 %269, ptr addrspace(1) %259, !tbaa !16
-  %270 = getelementptr i8, ptr addrspace(1) %238, i16 %252
-  %271 = load i16, ptr addrspace(1) %260, !tbaa !16
-  %272 = sitofp i16 %271 to float
-  %273 = fmul float %251, %272
-  %274 = fmul float %249, %266
-  %275 = fadd float %274, %273
-  %276 = tail call i16 @llvm.lrint.i16.f32(float %275)
-  store i16 %276, ptr addrspace(1) %270, !tbaa !18
-  %277 = getelementptr i8, ptr addrspace(1) %239, i16 %252
-  %278 = getelementptr i8, ptr addrspace(1) %256, i16 %252
-  %279 = load i16, ptr addrspace(1) %278, !tbaa !20
-  store i16 %279, ptr addrspace(1) %277, !tbaa !20
-  %280 = add nuw nsw i16 %252, 2
-  %exitcond7 = icmp eq i16 %280, 32
+  %227 = phi i16 [ %252, %b43 ], [ 0, %b37 ]
+  %228 = addrspacecast ptr addrspace(2) %180 to ptr addrspace(1)
+  %229 = addrspacecast ptr addrspace(2) %178 to ptr addrspace(1)
+  %230 = addrspacecast ptr addrspace(2) %176 to ptr addrspace(1)
+  %231 = getelementptr i8, ptr addrspace(1) %212, i16 %227
+  %232 = getelementptr i8, ptr addrspace(1) %230, i16 %227
+  %233 = load i16, ptr addrspace(1) %232, !tbaa !20
+  %234 = sitofp i16 %233 to float
+  %235 = fmul float %224, %234
+  %236 = getelementptr i8, ptr addrspace(1) %228, i16 %227
+  %237 = load i16, ptr addrspace(1) %236, !tbaa !22
+  %238 = sitofp i16 %237 to float
+  %239 = fmul float %226, %238
+  %240 = fsub float %235, %239
+  %241 = tail call i16 @llvm.lrint.i16.f32(float %240)
+  store i16 %241, ptr addrspace(1) %231, !tbaa !20
+  %242 = getelementptr i8, ptr addrspace(1) %213, i16 %227
+  %243 = load i16, ptr addrspace(1) %232, !tbaa !20
+  %244 = sitofp i16 %243 to float
+  %245 = fmul float %226, %244
+  %246 = fmul float %224, %238
+  %247 = fadd float %246, %245
+  %248 = tail call i16 @llvm.lrint.i16.f32(float %247)
+  store i16 %248, ptr addrspace(1) %242, !tbaa !22
+  %249 = getelementptr i8, ptr addrspace(1) %214, i16 %227
+  %250 = getelementptr i8, ptr addrspace(1) %229, i16 %227
+  %251 = load i16, ptr addrspace(1) %250, !tbaa !24
+  store i16 %251, ptr addrspace(1) %249, !tbaa !24
+  %252 = add nuw nsw i16 %227, 2
+  %exitcond7 = icmp eq i16 %252, 32
   br i1 %exitcond7, label %b44, label %b43
 
 b44:
-  %281 = add nuw nsw i16 %240, 1
-  %exitcond8 = icmp eq i16 %281, 16
-  %282 = getelementptr i8, ptr addrspace(1) %239, i16 32
-  %283 = getelementptr i8, ptr addrspace(1) %238, i16 32
-  %284 = getelementptr i8, ptr addrspace(1) %237, i16 32
-  br i1 %exitcond8, label %285, label %b34
+  %253 = add nuw nsw i16 %215, 1
+  %254 = getelementptr i8, ptr addrspace(1) %214, i16 32
+  %255 = getelementptr i8, ptr addrspace(1) %213, i16 32
+  %256 = getelementptr i8, ptr addrspace(1) %212, i16 32
+  %exitcond8 = icmp eq i16 %253, 16
+  br i1 %exitcond8, label %257, label %b34
 
-285:
+257:
   br label %b48
 
 b48:
-  %286 = phi i16 [ 512, %285 ], [ %351, %b54 ]
-  %287 = phi i16 [ %350, %b54 ], [ 1, %285 ]
-  %288 = tail call cc 1000 addrspace(1) ptr @llrm.qb.B$RND0()
-  %289 = load float, ptr %288
-  %290 = fmul float %289, 5.120000e+02
-  %291 = fsub float %290, 2.560000e+02
-  %292 = tail call float @llvm.rint.f32(float %291)
-  %293 = fcmp olt float %291, %292
-  %294 = sext i1 %293 to i16
-  %295 = sitofp i16 %294 to float
-  %296 = fadd float %292, %295
-  %297 = tail call i16 @llvm.lrint.i16.f32(float %296)
-  %298 = tail call cc 1000 addrspace(1) ptr @llrm.qb.B$RND0()
-  %299 = load float, ptr %298
-  %300 = fmul float %299, 5.120000e+02
-  %301 = fsub float %300, 2.560000e+02
-  %302 = tail call float @llvm.rint.f32(float %301)
-  %303 = fcmp olt float %301, %302
-  %304 = sext i1 %303 to i16
-  %305 = sitofp i16 %304 to float
-  %306 = fadd float %302, %305
-  %307 = tail call i16 @llvm.lrint.i16.f32(float %306)
-  %308 = tail call cc 1000 addrspace(1) ptr @llrm.qb.B$RND0()
-  %309 = load float, ptr %308
-  %310 = fmul float %309, 5.120000e+02
-  %311 = fsub float %310, 2.560000e+02
-  %312 = tail call float @llvm.rint.f32(float %311)
-  %313 = fcmp olt float %311, %312
-  %314 = sext i1 %313 to i16
-  %315 = sitofp i16 %314 to float
-  %316 = fadd float %312, %315
-  %317 = tail call i16 @llvm.lrint.i16.f32(float %316)
-  %318 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"XO%", i16 2), !tbaa !2
-  %319 = inttoptr i16 %318 to ptr addrspace(2)
-  %320 = addrspacecast ptr addrspace(2) %319 to ptr addrspace(1)
-  %321 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"YO%", i16 2), !tbaa !2
-  %322 = inttoptr i16 %321 to ptr addrspace(2)
-  %323 = addrspacecast ptr addrspace(2) %322 to ptr addrspace(1)
-  %324 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"ZO%", i16 2), !tbaa !2
-  %325 = inttoptr i16 %324 to ptr addrspace(2)
-  %326 = addrspacecast ptr addrspace(2) %325 to ptr addrspace(1)
-  %327 = getelementptr i8, ptr addrspace(1) %326, i16 %286
-  %328 = getelementptr i8, ptr addrspace(1) %323, i16 %286
-  %329 = getelementptr i8, ptr addrspace(1) %320, i16 %286
+  %258 = phi i16 [ 512, %257 ], [ %317, %b54 ]
+  %259 = phi i16 [ %316, %b54 ], [ 1, %257 ]
+  %260 = tail call cc 1000 addrspace(1) ptr @llrm.qb.B$RND0()
+  %261 = load float, ptr %260
+  %262 = fmul float %261, 5.120000e+02
+  %263 = fadd float %262, -2.560000e+02
+  %264 = tail call float @llvm.rint.f32(float %263)
+  %265 = fcmp olt float %263, %264
+  %266 = sitofp i1 %265 to float
+  %267 = fadd float %264, %266
+  %268 = tail call i16 @llvm.lrint.i16.f32(float %267)
+  %269 = tail call cc 1000 addrspace(1) ptr @llrm.qb.B$RND0()
+  %270 = load float, ptr %269
+  %271 = fmul float %270, 5.120000e+02
+  %272 = fadd float %271, -2.560000e+02
+  %273 = tail call float @llvm.rint.f32(float %272)
+  %274 = fcmp olt float %272, %273
+  %275 = sitofp i1 %274 to float
+  %276 = fadd float %273, %275
+  %277 = tail call i16 @llvm.lrint.i16.f32(float %276)
+  %278 = tail call cc 1000 addrspace(1) ptr @llrm.qb.B$RND0()
+  %279 = load float, ptr %278
+  %280 = fmul float %279, 5.120000e+02
+  %281 = fadd float %280, -2.560000e+02
+  %282 = tail call float @llvm.rint.f32(float %281)
+  %283 = fcmp olt float %281, %282
+  %284 = sitofp i1 %283 to float
+  %285 = fadd float %282, %284
+  %286 = tail call i16 @llvm.lrint.i16.f32(float %285)
+  %287 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"XO%", i16 2), !tbaa !2
+  %288 = inttoptr i16 %287 to ptr addrspace(2), !llrm.descriptor !89
+  %289 = addrspacecast ptr addrspace(2) %288 to ptr addrspace(1)
+  %290 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"YO%", i16 2), !tbaa !2
+  %291 = inttoptr i16 %290 to ptr addrspace(2), !llrm.descriptor !89
+  %292 = addrspacecast ptr addrspace(2) %291 to ptr addrspace(1)
+  %293 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"ZO%", i16 2), !tbaa !2
+  %294 = inttoptr i16 %293 to ptr addrspace(2), !llrm.descriptor !89
+  %295 = addrspacecast ptr addrspace(2) %294 to ptr addrspace(1)
+  %296 = getelementptr i8, ptr addrspace(1) %295, i16 %258
+  %297 = getelementptr i8, ptr addrspace(1) %292, i16 %258
+  %298 = getelementptr i8, ptr addrspace(1) %289, i16 %258
   br label %b53
 
 b53:
-  %330 = phi i16 [ %349, %b53 ], [ 0, %b48 ]
-  %331 = inttoptr i16 %324 to ptr addrspace(2)
-  %332 = inttoptr i16 %321 to ptr addrspace(2)
-  %333 = inttoptr i16 %318 to ptr addrspace(2)
-  %334 = addrspacecast ptr addrspace(2) %331 to ptr addrspace(1)
-  %335 = addrspacecast ptr addrspace(2) %332 to ptr addrspace(1)
-  %336 = addrspacecast ptr addrspace(2) %333 to ptr addrspace(1)
-  %337 = getelementptr i8, ptr addrspace(1) %329, i16 %330
-  %338 = getelementptr i8, ptr addrspace(1) %336, i16 %330
-  %339 = load i16, ptr addrspace(1) %338, !tbaa !16
-  %340 = add i16 %339, %297
-  store i16 %340, ptr addrspace(1) %337, !tbaa !16
-  %341 = getelementptr i8, ptr addrspace(1) %328, i16 %330
-  %342 = getelementptr i8, ptr addrspace(1) %335, i16 %330
-  %343 = load i16, ptr addrspace(1) %342, !tbaa !20
-  %344 = add i16 %343, %307
-  store i16 %344, ptr addrspace(1) %341, !tbaa !20
-  %345 = getelementptr i8, ptr addrspace(1) %327, i16 %330
-  %346 = getelementptr i8, ptr addrspace(1) %334, i16 %330
-  %347 = load i16, ptr addrspace(1) %346, !tbaa !18
-  %348 = add i16 %347, %317
-  store i16 %348, ptr addrspace(1) %345, !tbaa !18
-  %349 = add nuw nsw i16 %330, 2
-  %exitcond5 = icmp eq i16 %349, 512
-  br i1 %exitcond5, label %b54, label %b53
+  %299 = phi i16 [ %315, %b53 ], [ 0, %b48 ]
+  %300 = addrspacecast ptr addrspace(2) %294 to ptr addrspace(1)
+  %301 = addrspacecast ptr addrspace(2) %291 to ptr addrspace(1)
+  %302 = addrspacecast ptr addrspace(2) %288 to ptr addrspace(1)
+  %303 = getelementptr i8, ptr addrspace(1) %298, i16 %299
+  %304 = getelementptr i8, ptr addrspace(1) %302, i16 %299
+  %305 = load i16, ptr addrspace(1) %304, !tbaa !20
+  %306 = add i16 %305, %268
+  store i16 %306, ptr addrspace(1) %303, !tbaa !20
+  %307 = getelementptr i8, ptr addrspace(1) %297, i16 %299
+  %308 = getelementptr i8, ptr addrspace(1) %301, i16 %299
+  %309 = load i16, ptr addrspace(1) %308, !tbaa !24
+  %310 = add i16 %309, %277
+  store i16 %310, ptr addrspace(1) %307, !tbaa !24
+  %311 = getelementptr i8, ptr addrspace(1) %296, i16 %299
+  %312 = getelementptr i8, ptr addrspace(1) %300, i16 %299
+  %313 = load i16, ptr addrspace(1) %312, !tbaa !22
+  %314 = add i16 %313, %286
+  store i16 %314, ptr addrspace(1) %311, !tbaa !22
+  %315 = add nuw nsw i16 %299, 2
+  %exitcond9 = icmp eq i16 %315, 512
+  br i1 %exitcond9, label %b54, label %b53
 
 b54:
-  %350 = add nuw nsw i16 %287, 1
-  %exitcond6 = icmp eq i16 %350, 16
-  %351 = add nuw nsw i16 %286, 512
-  br i1 %exitcond6, label %b2, label %b48
+  %316 = add nuw nsw i16 %259, 1
+  %317 = add nuw nsw i16 %258, 512
+  %exitcond10 = icmp eq i16 %316, 16
+  br i1 %exitcond10, label %b2, label %b48
 
 b55:
-  %352 = tail call i16 @llvm.lrint.i16.f32(float 2.250000e+01)
-  %353 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"XO%", i16 2), !tbaa !2
-  %354 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"YO%", i16 2), !tbaa !2
-  %355 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"ZO%", i16 2), !tbaa !2
+  %318 = tail call i16 @llvm.lrint.i16.f32(float 2.250000e+01)
+  %319 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"XO%", i16 2), !tbaa !2
+  %320 = inttoptr i16 %319 to ptr addrspace(2), !llrm.descriptor !89
+  %321 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"YO%", i16 2), !tbaa !2
+  %322 = inttoptr i16 %321 to ptr addrspace(2), !llrm.descriptor !89
+  %323 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"ZO%", i16 2), !tbaa !2
+  %324 = inttoptr i16 %323 to ptr addrspace(2), !llrm.descriptor !89
   br label %b57
 
 b57:
-  %356 = phi i16 [ %386, %b65 ], [ 0, %b55 ]
-  %357 = phi i16 [ 0, %b55 ], [ %385, %b65 ]
-  %358 = icmp sgt i16 %352, -1
-  br i1 %358, label %b58, label %b59
+  %325 = phi i16 [ %352, %b63 ], [ 0, %b55 ]
+  %326 = phi i16 [ 0, %b55 ], [ %351, %b63 ]
+  %327 = icmp sgt i16 %318, -1
+  br i1 %327, label %b58, label %b59
 
 b58:
-  %359 = icmp slt i16 %357, 360
-  br i1 %359, label %b60, label %b61
+  %328 = icmp slt i16 %326, 360
+  br i1 %328, label %b60, label %b61
 
 b59:
-  %360 = icmp sgt i16 %357, 358
-  br i1 %360, label %b60, label %b61
+  %329 = icmp sgt i16 %326, 358
+  br i1 %329, label %b60, label %b61
 
 b60:
-  %361 = sitofp i16 %357 to float
-  %362 = fdiv float %361, 0x404CA5DC20000000
-  %363 = fpround float %362 to float
-  %364 = tail call float @llvm.fabs.f32(float %363)
-  %365 = fcmp ogt float %364, 0x41E0000000000000
-  br i1 %365, label %b62, label %b65
+  %330 = sitofp i16 %326 to float
+  %331 = fdiv float %330, 0x404CA5DC20000000
+  %332 = fpround float %331 to float
+  %333 = tail call float @llvm.fabs.f32(float %332)
+  %334 = fcmp ogt float %333, 0x41E0000000000000
+  br i1 %334, label %b62, label %b63, !prof !83
 
 b61:
-  %366 = fdiv float 9.000000e+01, 0x404CA5DC20000000
-  %367 = fpround float %366 to float
-  %368 = tail call float @llvm.fabs.f32(float %367)
-  %369 = fcmp ogt float %368, 0x41E0000000000000
-  br i1 %369, label %b66, label %b69
+  %335 = fdiv float 9.000000e+01, 0x404CA5DC20000000
+  %336 = fpround float %335 to float
+  %337 = tail call float @llvm.fabs.f32(float %336)
+  %338 = fcmp ogt float %337, 0x41E0000000000000
+  br i1 %338, label %b66, label %b67, !prof !83
 
 b62:
   tail call cc 1000 addrspace(1) void @llrm.qb.B$SERR(i16 5) cold
   unreachable
 
-b65:
-  %370 = inttoptr i16 %355 to ptr addrspace(2)
-  %371 = inttoptr i16 %354 to ptr addrspace(2)
-  %372 = inttoptr i16 %353 to ptr addrspace(2)
-  %373 = addrspacecast ptr addrspace(2) %370 to ptr addrspace(1)
-  %374 = addrspacecast ptr addrspace(2) %371 to ptr addrspace(1)
-  %375 = addrspacecast ptr addrspace(2) %372 to ptr addrspace(1)
-  %376 = getelementptr i8, ptr addrspace(1) %375, i16 %356
-  %377 = tail call float @llvm.cos.f32(float %363)
-  %378 = fmul float %377, 6.400000e+01
-  %379 = tail call i16 @llvm.lrint.i16.f32(float %378)
-  store i16 %379, ptr addrspace(1) %376, !tbaa !16
-  %380 = getelementptr i8, ptr addrspace(1) %374, i16 %356
-  %381 = tail call float @llvm.sin.f32(float %363)
-  %382 = fmul float %381, 6.400000e+01
-  %383 = tail call i16 @llvm.lrint.i16.f32(float %382)
-  store i16 %383, ptr addrspace(1) %380, !tbaa !20
-  %384 = getelementptr i8, ptr addrspace(1) %373, i16 %356
-  store i16 0, ptr addrspace(1) %384, !tbaa !18
-  %385 = add nsw i16 %357, %352
-  %386 = add i16 %356, 2
+b63:
+  %339 = addrspacecast ptr addrspace(2) %324 to ptr addrspace(1)
+  %340 = addrspacecast ptr addrspace(2) %322 to ptr addrspace(1)
+  %341 = addrspacecast ptr addrspace(2) %320 to ptr addrspace(1)
+  %342 = getelementptr i8, ptr addrspace(1) %341, i16 %325
+  %343 = tail call float @llvm.cos.f32(float %332)
+  %344 = fmul float %343, 6.400000e+01
+  %345 = tail call i16 @llvm.lrint.i16.f32(float %344)
+  store i16 %345, ptr addrspace(1) %342, !tbaa !20
+  %346 = getelementptr i8, ptr addrspace(1) %340, i16 %325
+  %347 = tail call float @llvm.sin.f32(float %332)
+  %348 = fmul float %347, 6.400000e+01
+  %349 = tail call i16 @llvm.lrint.i16.f32(float %348)
+  store i16 %349, ptr addrspace(1) %346, !tbaa !24
+  %350 = getelementptr i8, ptr addrspace(1) %339, i16 %325
+  store i16 0, ptr addrspace(1) %350, !tbaa !22
+  %351 = add nsw i16 %326, %318
+  %352 = add i16 %325, 2
   br label %b57
 
 b66:
   tail call cc 1000 addrspace(1) void @llrm.qb.B$SERR(i16 5) cold
   unreachable
 
-b69:
-  %387 = tail call float @llvm.cos.f32(float %367)
-  %388 = fpround float %387 to float
-  %389 = tail call float @llvm.sin.f32(float %367)
-  %390 = fpround float %389 to float
-  %391 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"XO%", i16 2), !tbaa !2
-  %392 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"ZO%", i16 2), !tbaa !2
-  %393 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"YO%", i16 2), !tbaa !2
+b67:
+  %353 = tail call float @llvm.cos.f32(float %336)
+  %354 = fpround float %353 to float
+  %355 = tail call float @llvm.sin.f32(float %336)
+  %356 = fpround float %355 to float
   br label %b73
 
-b73:
-  %394 = phi i16 [ %422, %b73 ], [ -32, %b69 ]
-  %395 = inttoptr i16 %393 to ptr addrspace(2)
-  %396 = inttoptr i16 %392 to ptr addrspace(2)
-  %397 = inttoptr i16 %391 to ptr addrspace(2)
-  %398 = addrspacecast ptr addrspace(2) %395 to ptr addrspace(1)
-  %399 = addrspacecast ptr addrspace(2) %396 to ptr addrspace(1)
-  %400 = addrspacecast ptr addrspace(2) %397 to ptr addrspace(1)
-  %401 = getelementptr i8, ptr addrspace(1) %400, i16 %394
-  %402 = getelementptr i8, ptr addrspace(1) %401, i16 32
-  %403 = load i16, ptr addrspace(1) %402, !tbaa !16
-  %404 = sitofp i16 %403 to float
-  %405 = fpround float %404 to float
-  %406 = fmul float %388, %405
-  %407 = getelementptr i8, ptr addrspace(1) %399, i16 %394
-  %408 = getelementptr i8, ptr addrspace(1) %407, i16 32
-  %409 = load i16, ptr addrspace(1) %408, !tbaa !18
-  %410 = sitofp i16 %409 to float
-  %411 = fmul float %390, %410
-  %412 = fsub float %406, %411
-  %413 = tail call i16 @llvm.lrint.i16.f32(float %412)
-  store i16 %413, ptr addrspace(1) %402, !tbaa !16
-  %414 = fmul float %390, %405
-  %415 = fmul float %388, %410
-  %416 = fadd float %414, %415
-  %417 = tail call i16 @llvm.lrint.i16.f32(float %416)
-  store i16 %417, ptr addrspace(1) %408, !tbaa !18
-  %418 = getelementptr i8, ptr addrspace(1) %398, i16 %394
-  %419 = getelementptr i8, ptr addrspace(1) %418, i16 32
-  %420 = load i16, ptr addrspace(1) %419, !tbaa !20
-  %421 = add i16 %420, -192
-  store i16 %421, ptr addrspace(1) %419, !tbaa !20
-  %422 = add nsw i16 %394, 2
-  %exitcond13 = icmp eq i16 %422, 0
-  br i1 %exitcond13, label %b74, label %b73
-
-b74:
-  store float %405, ptr @"XP!", align 1, !tbaa !2
-  %423 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"XO%", i16 2), !tbaa !2
-  %424 = inttoptr i16 %423 to ptr addrspace(2)
-  %425 = addrspacecast ptr addrspace(2) %424 to ptr addrspace(1)
-  %426 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"YO%", i16 2), !tbaa !2
-  %427 = inttoptr i16 %426 to ptr addrspace(2)
-  %428 = addrspacecast ptr addrspace(2) %427 to ptr addrspace(1)
-  %429 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"ZO%", i16 2), !tbaa !2
-  %430 = inttoptr i16 %429 to ptr addrspace(2)
-  %431 = addrspacecast ptr addrspace(2) %430 to ptr addrspace(1)
-  %432 = getelementptr i8, ptr addrspace(1) %431, i16 32
-  %433 = getelementptr i8, ptr addrspace(1) %428, i16 32
-  %434 = getelementptr i8, ptr addrspace(1) %425, i16 32
+357:
+  %358 = addrspacecast ptr addrspace(2) %324 to ptr addrspace(1)
+  %359 = addrspacecast ptr addrspace(2) %322 to ptr addrspace(1)
+  %360 = addrspacecast ptr addrspace(2) %320 to ptr addrspace(1)
+  store float %371, ptr @"XP!", align 4, !tbaa !2
+  %361 = getelementptr i8, ptr addrspace(1) %358, i16 32
+  %362 = getelementptr i8, ptr addrspace(1) %359, i16 32
+  %363 = getelementptr i8, ptr addrspace(1) %360, i16 32
   br label %b78
 
+b73:
+  %364 = phi i16 [ %388, %b73 ], [ -32, %b67 ]
+  %365 = addrspacecast ptr addrspace(2) %324 to ptr addrspace(1)
+  %366 = addrspacecast ptr addrspace(2) %322 to ptr addrspace(1)
+  %367 = addrspacecast ptr addrspace(2) %320 to ptr addrspace(1)
+  %368 = getelementptr i8, ptr addrspace(1) %367, i16 %364
+  %369 = getelementptr i8, ptr addrspace(1) %368, i16 32
+  %370 = load i16, ptr addrspace(1) %369, !tbaa !20
+  %371 = sitofp i16 %370 to float
+  %372 = fmul float %354, %371
+  %373 = getelementptr i8, ptr addrspace(1) %365, i16 %364
+  %374 = getelementptr i8, ptr addrspace(1) %373, i16 32
+  %375 = load i16, ptr addrspace(1) %374, !tbaa !22
+  %376 = sitofp i16 %375 to float
+  %377 = fmul float %356, %376
+  %378 = fsub float %372, %377
+  %379 = tail call i16 @llvm.lrint.i16.f32(float %378)
+  store i16 %379, ptr addrspace(1) %369, !tbaa !20
+  %380 = fmul float %356, %371
+  %381 = fmul float %354, %376
+  %382 = fadd float %380, %381
+  %383 = tail call i16 @llvm.lrint.i16.f32(float %382)
+  store i16 %383, ptr addrspace(1) %374, !tbaa !22
+  %384 = getelementptr i8, ptr addrspace(1) %366, i16 %364
+  %385 = getelementptr i8, ptr addrspace(1) %384, i16 32
+  %386 = load i16, ptr addrspace(1) %385, !tbaa !24
+  %387 = add i16 %386, -192
+  store i16 %387, ptr addrspace(1) %385, !tbaa !24
+  %388 = add nsw i16 %364, 2
+  %exitcond2 = icmp eq i16 %388, 0
+  br i1 %exitcond2, label %357, label %b73
+
 b78:
-  %435 = phi ptr addrspace(1) [ %482, %b88 ], [ %434, %b74 ]
-  %436 = phi ptr addrspace(1) [ %481, %b88 ], [ %433, %b74 ]
-  %437 = phi ptr addrspace(1) [ %480, %b88 ], [ %432, %b74 ]
-  %438 = phi float [ 0.000000e+00, %b74 ], [ %441, %b88 ]
-  %439 = phi i16 [ 1, %b74 ], [ %479, %b88 ]
-  %440 = fadd float %438, 1.125000e+01
-  %441 = fpround float %440 to float
-  %442 = fdiv float %441, 0x404CA5DC20000000
-  %443 = fpround float %442 to float
-  %444 = tail call float @llvm.fabs.f32(float %443)
-  %445 = fcmp ogt float %444, 0x41E0000000000000
-  br i1 %445, label %b80, label %b83
+  %389 = phi ptr addrspace(1) [ %433, %b88 ], [ %363, %357 ]
+  %390 = phi ptr addrspace(1) [ %432, %b88 ], [ %362, %357 ]
+  %391 = phi ptr addrspace(1) [ %431, %b88 ], [ %361, %357 ]
+  %392 = phi float [ 0.000000e+00, %357 ], [ %395, %b88 ]
+  %393 = phi i16 [ 1, %357 ], [ %430, %b88 ]
+  %394 = fadd float %392, 1.125000e+01
+  %395 = fpround float %394 to float
+  %396 = fdiv float %395, 0x404CA5DC20000000
+  %397 = fpround float %396 to float
+  %398 = tail call float @llvm.fabs.f32(float %397)
+  %399 = fcmp ogt float %398, 0x41E0000000000000
+  br i1 %399, label %b80, label %b81, !prof !83
 
 b80:
   tail call cc 1000 addrspace(1) void @llrm.qb.B$SERR(i16 5) cold
   unreachable
 
-b83:
-  %446 = tail call float @llvm.cos.f32(float %443)
-  %447 = fpround float %446 to float
-  %448 = tail call float @llvm.sin.f32(float %443)
-  %449 = fpround float %448 to float
+b81:
+  %400 = tail call float @llvm.cos.f32(float %397)
+  %401 = fpround float %400 to float
+  %402 = tail call float @llvm.sin.f32(float %397)
+  %403 = fpround float %402 to float
   br label %b87
 
 b87:
-  %450 = phi i16 [ %478, %b87 ], [ 0, %b83 ]
-  %451 = inttoptr i16 %429 to ptr addrspace(2)
-  %452 = inttoptr i16 %426 to ptr addrspace(2)
-  %453 = inttoptr i16 %423 to ptr addrspace(2)
-  %454 = addrspacecast ptr addrspace(2) %451 to ptr addrspace(1)
-  %455 = addrspacecast ptr addrspace(2) %452 to ptr addrspace(1)
-  %456 = addrspacecast ptr addrspace(2) %453 to ptr addrspace(1)
-  %457 = getelementptr i8, ptr addrspace(1) %435, i16 %450
-  %458 = getelementptr i8, ptr addrspace(1) %456, i16 %450
-  %459 = load i16, ptr addrspace(1) %458, !tbaa !16
-  %460 = sitofp i16 %459 to float
-  %461 = fmul float %447, %460
-  %462 = getelementptr i8, ptr addrspace(1) %455, i16 %450
-  %463 = load i16, ptr addrspace(1) %462, !tbaa !20
-  %464 = sitofp i16 %463 to float
-  %465 = fmul float %449, %464
-  %466 = fsub float %461, %465
-  %467 = tail call i16 @llvm.lrint.i16.f32(float %466)
-  store i16 %467, ptr addrspace(1) %457, !tbaa !16
-  %468 = getelementptr i8, ptr addrspace(1) %436, i16 %450
-  %469 = load i16, ptr addrspace(1) %458, !tbaa !16
-  %470 = sitofp i16 %469 to float
-  %471 = fmul float %449, %470
-  %472 = fmul float %447, %464
-  %473 = fadd float %472, %471
-  %474 = tail call i16 @llvm.lrint.i16.f32(float %473)
-  store i16 %474, ptr addrspace(1) %468, !tbaa !20
-  %475 = getelementptr i8, ptr addrspace(1) %437, i16 %450
-  %476 = getelementptr i8, ptr addrspace(1) %454, i16 %450
-  %477 = load i16, ptr addrspace(1) %476, !tbaa !18
-  store i16 %477, ptr addrspace(1) %475, !tbaa !18
-  %478 = add nuw nsw i16 %450, 2
-  %exitcond11 = icmp eq i16 %478, 32
-  br i1 %exitcond11, label %b88, label %b87
+  %404 = phi i16 [ %429, %b87 ], [ 0, %b81 ]
+  %405 = addrspacecast ptr addrspace(2) %324 to ptr addrspace(1)
+  %406 = addrspacecast ptr addrspace(2) %322 to ptr addrspace(1)
+  %407 = addrspacecast ptr addrspace(2) %320 to ptr addrspace(1)
+  %408 = getelementptr i8, ptr addrspace(1) %389, i16 %404
+  %409 = getelementptr i8, ptr addrspace(1) %407, i16 %404
+  %410 = load i16, ptr addrspace(1) %409, !tbaa !20
+  %411 = sitofp i16 %410 to float
+  %412 = fmul float %401, %411
+  %413 = getelementptr i8, ptr addrspace(1) %406, i16 %404
+  %414 = load i16, ptr addrspace(1) %413, !tbaa !24
+  %415 = sitofp i16 %414 to float
+  %416 = fmul float %403, %415
+  %417 = fsub float %412, %416
+  %418 = tail call i16 @llvm.lrint.i16.f32(float %417)
+  store i16 %418, ptr addrspace(1) %408, !tbaa !20
+  %419 = getelementptr i8, ptr addrspace(1) %390, i16 %404
+  %420 = load i16, ptr addrspace(1) %409, !tbaa !20
+  %421 = sitofp i16 %420 to float
+  %422 = fmul float %403, %421
+  %423 = fmul float %401, %415
+  %424 = fadd float %423, %422
+  %425 = tail call i16 @llvm.lrint.i16.f32(float %424)
+  store i16 %425, ptr addrspace(1) %419, !tbaa !24
+  %426 = getelementptr i8, ptr addrspace(1) %391, i16 %404
+  %427 = getelementptr i8, ptr addrspace(1) %405, i16 %404
+  %428 = load i16, ptr addrspace(1) %427, !tbaa !22
+  store i16 %428, ptr addrspace(1) %426, !tbaa !22
+  %429 = add nuw nsw i16 %404, 2
+  %exitcond3 = icmp eq i16 %429, 32
+  br i1 %exitcond3, label %b88, label %b87
 
 b88:
-  %479 = add nuw nsw i16 %439, 1
-  %exitcond12 = icmp eq i16 %479, 32
-  %480 = getelementptr i8, ptr addrspace(1) %437, i16 32
-  %481 = getelementptr i8, ptr addrspace(1) %436, i16 32
-  %482 = getelementptr i8, ptr addrspace(1) %435, i16 32
-  br i1 %exitcond12, label %483, label %b78
+  %430 = add nuw nsw i16 %393, 1
+  %431 = getelementptr i8, ptr addrspace(1) %391, i16 32
+  %432 = getelementptr i8, ptr addrspace(1) %390, i16 32
+  %433 = getelementptr i8, ptr addrspace(1) %389, i16 32
+  %exitcond4 = icmp eq i16 %430, 32
+  br i1 %exitcond4, label %434, label %b78
 
-483:
+434:
   br label %b92
 
 b92:
-  %484 = phi i16 [ 1024, %483 ], [ %648, %b110 ]
-  %485 = phi i16 [ %647, %b110 ], [ 1, %483 ]
-  %486 = tail call cc 1000 addrspace(1) ptr @llrm.qb.B$RND0()
-  %487 = load float, ptr %486
-  %488 = fmul float %487, 1.800000e+02
-  %489 = tail call float @llvm.rint.f32(float %488)
-  %490 = fcmp olt float %488, %489
-  %491 = sext i1 %490 to i16
-  %492 = sitofp i16 %491 to float
-  %493 = fadd float %489, %492
-  %494 = fsub float %493, 9.000000e+01
-  %495 = fdiv float %494, 0x404CA5DC20000000
-  %496 = fpround float %495 to float
-  %497 = tail call cc 1000 addrspace(1) ptr @llrm.qb.B$RND0()
-  %498 = load float, ptr %497
-  %499 = fmul float %498, 1.800000e+02
-  %500 = tail call float @llvm.rint.f32(float %499)
-  %501 = fcmp olt float %499, %500
-  %502 = sext i1 %501 to i16
-  %503 = sitofp i16 %502 to float
-  %504 = fadd float %500, %503
-  %505 = fsub float %504, 9.000000e+01
-  %506 = fdiv float %505, 0x404CA5DC20000000
-  %507 = fpround float %506 to float
-  %508 = tail call cc 1000 addrspace(1) ptr @llrm.qb.B$RND0()
-  %509 = load float, ptr %508
-  %510 = fmul float %509, 1.800000e+02
-  %511 = tail call float @llvm.rint.f32(float %510)
-  %512 = fcmp olt float %510, %511
-  %513 = sext i1 %512 to i16
-  %514 = sitofp i16 %513 to float
-  %515 = fadd float %511, %514
-  %516 = fsub float %515, 9.000000e+01
-  %517 = fdiv float %516, 0x404CA5DC20000000
-  %518 = fpround float %517 to float
-  %519 = tail call float @llvm.fabs.f32(float %496)
-  %520 = fcmp ogt float %519, 0x41E0000000000000
-  br i1 %520, label %b94, label %b95
+  %435 = phi i16 [ 1024, %434 ], [ %590, %b110 ]
+  %436 = phi i16 [ %589, %b110 ], [ 1, %434 ]
+  %437 = tail call cc 1000 addrspace(1) ptr @llrm.qb.B$RND0()
+  %438 = load float, ptr %437
+  %439 = fmul float %438, 1.800000e+02
+  %440 = tail call float @llvm.rint.f32(float %439)
+  %441 = fcmp olt float %439, %440
+  %442 = sitofp i1 %441 to float
+  %443 = fadd float %440, %442
+  %444 = fadd float %443, -9.000000e+01
+  %445 = fdiv float %444, 0x404CA5DC20000000
+  %446 = fpround float %445 to float
+  %447 = tail call cc 1000 addrspace(1) ptr @llrm.qb.B$RND0()
+  %448 = load float, ptr %447
+  %449 = fmul float %448, 1.800000e+02
+  %450 = tail call float @llvm.rint.f32(float %449)
+  %451 = fcmp olt float %449, %450
+  %452 = sitofp i1 %451 to float
+  %453 = fadd float %450, %452
+  %454 = fadd float %453, -9.000000e+01
+  %455 = fdiv float %454, 0x404CA5DC20000000
+  %456 = fpround float %455 to float
+  %457 = tail call cc 1000 addrspace(1) ptr @llrm.qb.B$RND0()
+  %458 = load float, ptr %457
+  %459 = fmul float %458, 1.800000e+02
+  %460 = tail call float @llvm.rint.f32(float %459)
+  %461 = fcmp olt float %459, %460
+  %462 = sitofp i1 %461 to float
+  %463 = fadd float %460, %462
+  %464 = fadd float %463, -9.000000e+01
+  %465 = fdiv float %464, 0x404CA5DC20000000
+  %466 = fpround float %465 to float
+  %467 = tail call float @llvm.fabs.f32(float %446)
+  %468 = fcmp ogt float %467, 0x41E0000000000000
+  br i1 %468, label %b94, label %b95, !prof !83
 
 b94:
   tail call cc 1000 addrspace(1) void @llrm.qb.B$SERR(i16 5) cold
   unreachable
 
 b95:
-  %521 = tail call float @llvm.cos.f32(float %496)
-  %522 = fpround float %521 to float
-  %523 = tail call float @llvm.fabs.f32(float %507)
-  %524 = fcmp ogt float %523, 0x41E0000000000000
-  br i1 %524, label %b96, label %b97
+  %469 = tail call float @llvm.cos.f32(float %446)
+  %470 = fpround float %469 to float
+  %471 = tail call float @llvm.fabs.f32(float %456)
+  %472 = fcmp ogt float %471, 0x41E0000000000000
+  br i1 %472, label %b96, label %b97, !prof !83
 
 b96:
   tail call cc 1000 addrspace(1) void @llrm.qb.B$SERR(i16 5) cold
   unreachable
 
 b97:
-  %525 = tail call float @llvm.cos.f32(float %507)
-  %526 = fpround float %525 to float
-  %527 = tail call float @llvm.fabs.f32(float %518)
-  %528 = fcmp ogt float %527, 0x41E0000000000000
-  br i1 %528, label %b98, label %b105
+  %473 = tail call float @llvm.cos.f32(float %456)
+  %474 = fpround float %473 to float
+  %475 = tail call float @llvm.fabs.f32(float %466)
+  %476 = fcmp ogt float %475, 0x41E0000000000000
+  br i1 %476, label %b98, label %b99, !prof !83
 
 b98:
   tail call cc 1000 addrspace(1) void @llrm.qb.B$SERR(i16 5) cold
   unreachable
 
-b105:
-  %529 = tail call float @llvm.cos.f32(float %518)
-  %530 = fpround float %529 to float
-  %531 = tail call float @llvm.sin.f32(float %496)
-  %532 = fpround float %531 to float
-  %533 = tail call float @llvm.sin.f32(float %507)
-  %534 = fpround float %533 to float
-  %535 = tail call float @llvm.sin.f32(float %518)
-  %536 = fpround float %535 to float
-  %537 = tail call cc 1000 addrspace(1) ptr @llrm.qb.B$RND0()
-  %538 = load float, ptr %537
-  %539 = fmul float %538, 1.024000e+03
-  %540 = fsub float %539, 5.120000e+02
-  %541 = tail call float @llvm.rint.f32(float %540)
-  %542 = fcmp olt float %540, %541
-  %543 = sext i1 %542 to i16
-  %544 = sitofp i16 %543 to float
-  %545 = fadd float %541, %544
-  %546 = tail call i16 @llvm.lrint.i16.f32(float %545)
-  %547 = tail call cc 1000 addrspace(1) ptr @llrm.qb.B$RND0()
-  %548 = load float, ptr %547
-  %549 = fmul float %548, 1.024000e+03
-  %550 = fsub float %549, 5.120000e+02
-  %551 = tail call float @llvm.rint.f32(float %550)
-  %552 = fcmp olt float %550, %551
-  %553 = sext i1 %552 to i16
-  %554 = sitofp i16 %553 to float
-  %555 = fadd float %551, %554
-  %556 = tail call i16 @llvm.lrint.i16.f32(float %555)
-  %557 = tail call cc 1000 addrspace(1) ptr @llrm.qb.B$RND0()
-  %558 = load float, ptr %557
-  %559 = fmul float %558, 1.024000e+03
-  %560 = fsub float %559, 5.120000e+02
-  %561 = tail call float @llvm.rint.f32(float %560)
-  %562 = fcmp olt float %560, %561
-  %563 = sext i1 %562 to i16
-  %564 = sitofp i16 %563 to float
-  %565 = fadd float %561, %564
-  %566 = tail call i16 @llvm.lrint.i16.f32(float %565)
-  %567 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"X!", i16 2), !tbaa !2
-  %568 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"XO%", i16 2), !tbaa !2
-  %569 = inttoptr i16 %568 to ptr addrspace(2)
-  %570 = addrspacecast ptr addrspace(2) %569 to ptr addrspace(1)
-  %571 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"ZO%", i16 2), !tbaa !2
-  %572 = inttoptr i16 %571 to ptr addrspace(2)
-  %573 = addrspacecast ptr addrspace(2) %572 to ptr addrspace(1)
-  %574 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"Z!", i16 2), !tbaa !2
-  %575 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"Y!", i16 2), !tbaa !2
-  %576 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"YO%", i16 2), !tbaa !2
-  %577 = inttoptr i16 %576 to ptr addrspace(2)
-  %578 = addrspacecast ptr addrspace(2) %577 to ptr addrspace(1)
-  %579 = sitofp i16 %546 to float
-  %580 = sitofp i16 %556 to float
-  %581 = sitofp i16 %566 to float
-  %582 = getelementptr i8, ptr addrspace(1) %573, i16 %484
-  %583 = getelementptr i8, ptr addrspace(1) %578, i16 %484
-  %584 = getelementptr i8, ptr addrspace(1) %570, i16 %484
+b99:
+  %477 = tail call float @llvm.cos.f32(float %466)
+  %478 = fpround float %477 to float
+  %479 = tail call float @llvm.sin.f32(float %446)
+  %480 = fpround float %479 to float
+  %481 = tail call float @llvm.sin.f32(float %456)
+  %482 = fpround float %481 to float
+  %483 = tail call float @llvm.sin.f32(float %466)
+  %484 = fpround float %483 to float
+  %485 = tail call cc 1000 addrspace(1) ptr @llrm.qb.B$RND0()
+  %486 = load float, ptr %485
+  %487 = fmul float %486, 1.024000e+03
+  %488 = fadd float %487, -5.120000e+02
+  %489 = tail call float @llvm.rint.f32(float %488)
+  %490 = fcmp olt float %488, %489
+  %491 = sitofp i1 %490 to float
+  %492 = fadd float %489, %491
+  %493 = tail call i16 @llvm.lrint.i16.f32(float %492)
+  %494 = tail call cc 1000 addrspace(1) ptr @llrm.qb.B$RND0()
+  %495 = load float, ptr %494
+  %496 = fmul float %495, 1.024000e+03
+  %497 = fadd float %496, -5.120000e+02
+  %498 = tail call float @llvm.rint.f32(float %497)
+  %499 = fcmp olt float %497, %498
+  %500 = sitofp i1 %499 to float
+  %501 = fadd float %498, %500
+  %502 = tail call i16 @llvm.lrint.i16.f32(float %501)
+  %503 = tail call cc 1000 addrspace(1) ptr @llrm.qb.B$RND0()
+  %504 = load float, ptr %503
+  %505 = fmul float %504, 1.024000e+03
+  %506 = fadd float %505, -5.120000e+02
+  %507 = tail call float @llvm.rint.f32(float %506)
+  %508 = fcmp olt float %506, %507
+  %509 = sitofp i1 %508 to float
+  %510 = fadd float %507, %509
+  %511 = tail call i16 @llvm.lrint.i16.f32(float %510)
+  %512 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"X!", i16 2), !tbaa !2
+  %513 = inttoptr i16 %512 to ptr addrspace(2), !llrm.descriptor !89
+  %514 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"XO%", i16 2), !tbaa !2
+  %515 = inttoptr i16 %514 to ptr addrspace(2), !llrm.descriptor !89
+  %516 = addrspacecast ptr addrspace(2) %515 to ptr addrspace(1)
+  %517 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"ZO%", i16 2), !tbaa !2
+  %518 = inttoptr i16 %517 to ptr addrspace(2), !llrm.descriptor !89
+  %519 = addrspacecast ptr addrspace(2) %518 to ptr addrspace(1)
+  %520 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"Z!", i16 2), !tbaa !2
+  %521 = inttoptr i16 %520 to ptr addrspace(2), !llrm.descriptor !89
+  %522 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"Y!", i16 2), !tbaa !2
+  %523 = inttoptr i16 %522 to ptr addrspace(2), !llrm.descriptor !89
+  %524 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"YO%", i16 2), !tbaa !2
+  %525 = inttoptr i16 %524 to ptr addrspace(2), !llrm.descriptor !89
+  %526 = addrspacecast ptr addrspace(2) %525 to ptr addrspace(1)
+  %527 = sitofp i16 %493 to float
+  %528 = sitofp i16 %502 to float
+  %529 = sitofp i16 %511 to float
+  %530 = getelementptr i8, ptr addrspace(1) %519, i16 %435
+  %531 = getelementptr i8, ptr addrspace(1) %526, i16 %435
+  %532 = getelementptr i8, ptr addrspace(1) %516, i16 %435
   br label %b109
 
 b109:
-  %585 = phi i16 [ %646, %b109 ], [ 0, %b105 ]
-  %586 = inttoptr i16 %576 to ptr addrspace(2)
-  %587 = inttoptr i16 %575 to ptr addrspace(2)
-  %588 = inttoptr i16 %574 to ptr addrspace(2)
-  %589 = inttoptr i16 %571 to ptr addrspace(2)
-  %590 = inttoptr i16 %568 to ptr addrspace(2)
-  %591 = inttoptr i16 %567 to ptr addrspace(2)
-  %592 = addrspacecast ptr addrspace(2) %586 to ptr addrspace(1)
-  %593 = addrspacecast ptr addrspace(2) %587 to ptr addrspace(1)
-  %594 = addrspacecast ptr addrspace(2) %588 to ptr addrspace(1)
-  %595 = addrspacecast ptr addrspace(2) %589 to ptr addrspace(1)
-  %596 = addrspacecast ptr addrspace(2) %590 to ptr addrspace(1)
-  %597 = addrspacecast ptr addrspace(2) %591 to ptr addrspace(1)
-  %598 = shl nuw nsw i16 %585, 1
-  %599 = getelementptr i8, ptr addrspace(1) %597, i16 %598
-  %600 = getelementptr i8, ptr addrspace(1) %596, i16 %585
-  %601 = load i16, ptr addrspace(1) %600, !tbaa !16
-  %602 = sitofp i16 %601 to float
-  %603 = fmul float %526, %602
-  %604 = getelementptr i8, ptr addrspace(1) %595, i16 %585
-  %605 = load i16, ptr addrspace(1) %604, !tbaa !18
-  %606 = sitofp i16 %605 to float
-  %607 = fmul float %534, %606
-  %608 = fsub float %603, %607
-  %609 = fpround float %608 to float
-  %610 = shl nuw nsw i16 %585, 1
-  %611 = getelementptr i8, ptr addrspace(1) %594, i16 %610
-  %612 = fmul float %534, %602
-  %613 = fmul float %526, %606
-  %614 = fadd float %612, %613
-  %615 = fpround float %614 to float
-  %616 = shl nuw nsw i16 %585, 1
-  %617 = getelementptr i8, ptr addrspace(1) %593, i16 %616
-  %618 = getelementptr i8, ptr addrspace(1) %592, i16 %585
-  %619 = load i16, ptr addrspace(1) %618, !tbaa !20
-  %620 = sitofp i16 %619 to float
-  %621 = fmul float %522, %620
-  %622 = fmul float %532, %615
-  %623 = fsub float %621, %622
-  %624 = fpround float %623 to float
-  %625 = fmul float %532, %620
-  %626 = fmul float %522, %615
-  %627 = fadd float %626, %625
-  %628 = fpround float %627 to float
-  store float %628, ptr addrspace(1) %611, !tbaa !56
-  %629 = fmul float %530, %609
-  %630 = fmul float %536, %624
-  %631 = fsub float %629, %630
-  %632 = fpround float %631 to float
-  store float %632, ptr addrspace(1) %599, !tbaa !54
-  %633 = fmul float %536, %609
-  %634 = fmul float %530, %624
-  %635 = fadd float %633, %634
-  %636 = fpround float %635 to float
-  store float %636, ptr addrspace(1) %617, !tbaa !58
-  %637 = getelementptr i8, ptr addrspace(1) %584, i16 %585
-  %638 = fadd float %579, %632
-  %639 = tail call i16 @llvm.lrint.i16.f32(float %638)
-  store i16 %639, ptr addrspace(1) %637, !tbaa !16
-  %640 = getelementptr i8, ptr addrspace(1) %583, i16 %585
-  %641 = fadd float %580, %636
-  %642 = tail call i16 @llvm.lrint.i16.f32(float %641)
-  store i16 %642, ptr addrspace(1) %640, !tbaa !20
-  %643 = getelementptr i8, ptr addrspace(1) %582, i16 %585
-  %644 = fadd float %581, %628
-  %645 = tail call i16 @llvm.lrint.i16.f32(float %644)
-  store i16 %645, ptr addrspace(1) %643, !tbaa !18
-  %646 = add nuw nsw i16 %585, 2
-  %exitcond9 = icmp eq i16 %646, 1024
-  br i1 %exitcond9, label %b110, label %b109
+  %533 = phi i16 [ %588, %b109 ], [ 0, %b99 ]
+  %534 = addrspacecast ptr addrspace(2) %525 to ptr addrspace(1)
+  %535 = addrspacecast ptr addrspace(2) %523 to ptr addrspace(1)
+  %536 = addrspacecast ptr addrspace(2) %521 to ptr addrspace(1)
+  %537 = addrspacecast ptr addrspace(2) %518 to ptr addrspace(1)
+  %538 = addrspacecast ptr addrspace(2) %515 to ptr addrspace(1)
+  %539 = addrspacecast ptr addrspace(2) %513 to ptr addrspace(1)
+  %540 = shl nuw nsw i16 %533, 1
+  %541 = getelementptr i8, ptr addrspace(1) %539, i16 %540
+  %542 = getelementptr i8, ptr addrspace(1) %538, i16 %533
+  %543 = load i16, ptr addrspace(1) %542, !tbaa !20
+  %544 = sitofp i16 %543 to float
+  %545 = fmul float %474, %544
+  %546 = getelementptr i8, ptr addrspace(1) %537, i16 %533
+  %547 = load i16, ptr addrspace(1) %546, !tbaa !22
+  %548 = sitofp i16 %547 to float
+  %549 = fmul float %482, %548
+  %550 = fsub float %545, %549
+  %551 = fpround float %550 to float
+  %552 = shl nuw nsw i16 %533, 1
+  %553 = getelementptr i8, ptr addrspace(1) %536, i16 %552
+  %554 = fmul float %482, %544
+  %555 = fmul float %474, %548
+  %556 = fadd float %554, %555
+  %557 = fpround float %556 to float
+  %558 = shl nuw nsw i16 %533, 1
+  %559 = getelementptr i8, ptr addrspace(1) %535, i16 %558
+  %560 = getelementptr i8, ptr addrspace(1) %534, i16 %533
+  %561 = load i16, ptr addrspace(1) %560, !tbaa !24
+  %562 = sitofp i16 %561 to float
+  %563 = fmul float %470, %562
+  %564 = fmul float %480, %557
+  %565 = fsub float %563, %564
+  %566 = fpround float %565 to float
+  %567 = fmul float %480, %562
+  %568 = fmul float %470, %557
+  %569 = fadd float %568, %567
+  %570 = fpround float %569 to float
+  store float %570, ptr addrspace(1) %553, !tbaa !60
+  %571 = fmul float %478, %551
+  %572 = fmul float %484, %566
+  %573 = fsub float %571, %572
+  %574 = fpround float %573 to float
+  store float %574, ptr addrspace(1) %541, !tbaa !58
+  %575 = fmul float %484, %551
+  %576 = fmul float %478, %566
+  %577 = fadd float %575, %576
+  %578 = fpround float %577 to float
+  store float %578, ptr addrspace(1) %559, !tbaa !62
+  %579 = getelementptr i8, ptr addrspace(1) %532, i16 %533
+  %580 = fadd float %527, %574
+  %581 = tail call i16 @llvm.lrint.i16.f32(float %580)
+  store i16 %581, ptr addrspace(1) %579, !tbaa !20
+  %582 = getelementptr i8, ptr addrspace(1) %531, i16 %533
+  %583 = fadd float %528, %578
+  %584 = tail call i16 @llvm.lrint.i16.f32(float %583)
+  store i16 %584, ptr addrspace(1) %582, !tbaa !24
+  %585 = getelementptr i8, ptr addrspace(1) %530, i16 %533
+  %586 = fadd float %529, %570
+  %587 = tail call i16 @llvm.lrint.i16.f32(float %586)
+  store i16 %587, ptr addrspace(1) %585, !tbaa !22
+  %588 = add nuw nsw i16 %533, 2
+  %exitcond5 = icmp eq i16 %588, 1024
+  br i1 %exitcond5, label %b110, label %b109
 
 b110:
-  %647 = add nuw nsw i16 %485, 1
-  %exitcond10 = icmp eq i16 %647, 8
-  %648 = add nuw nsw i16 %484, 1024
-  br i1 %exitcond10, label %b2, label %b92
+  %589 = add nuw nsw i16 %436, 1
+  %590 = add nuw nsw i16 %435, 1024
+  %exitcond6 = icmp eq i16 %589, 8
+  br i1 %exitcond6, label %b2, label %b92
 }
 
-define cc 1000 void @CROSFADE(ptr dereferenceable(18) nocapture readonly %0, ptr dereferenceable(18) nocapture readonly %1, ptr dereferenceable(18) nocapture readonly %2, ptr dereferenceable(18) nocapture readonly %3, ptr dereferenceable(18) nocapture readonly %4, ptr dereferenceable(18) nocapture readonly %5) addrspace(1) "llrm-fp-eval"="x87-extended" nounwind nofree norecurse {
+define cc 1000 void @CROSFADE(ptr dereferenceable(18) nonnull noundef nocapture nofree readonly "llrm.reads"="2:4,10:12" "llrm.writes"="" %0, ptr dereferenceable(18) nonnull noundef nocapture nofree readonly "llrm.reads"="2:4,10:12" "llrm.writes"="" %1, ptr dereferenceable(18) nonnull noundef nocapture nofree readonly "llrm.reads"="2:4,10:12" "llrm.writes"="" %2, ptr dereferenceable(18) nonnull noundef nocapture nofree readonly "llrm.reads"="2:4,10:12" "llrm.writes"="" %3, ptr dereferenceable(18) nonnull noundef nocapture nofree readonly "llrm.reads"="2:4,10:12" "llrm.writes"="" %4, ptr dereferenceable(18) nonnull noundef nocapture nofree readonly "llrm.reads"="2:4,10:12" "llrm.writes"="" %5) addrspace(1) "llrm-fp-eval"="x87-extended" nounwind nofree norecurse llrm-end-biased {
 b1:
+  %6 = load i16, ptr @"XIT%", !tbaa !2
+  %7 = getelementptr inbounds nuw i8, ptr %0, i16 2
+  %8 = load i16, ptr %7, !tbaa !2
+  %9 = getelementptr inbounds nuw i8, ptr %0, i16 10
+  %10 = load i16, ptr %9, !tbaa !2
+  %11 = inttoptr i16 %8 to ptr addrspace(2), !llrm.descriptor !90
+  %12 = addrspacecast ptr addrspace(2) %11 to ptr addrspace(1)
+  %13 = getelementptr i8, ptr addrspace(1) %12, i16 %10
+  %14 = getelementptr inbounds nuw i8, ptr %1, i16 2
+  %15 = load i16, ptr %14, !tbaa !2
+  %16 = getelementptr inbounds nuw i8, ptr %1, i16 10
+  %17 = load i16, ptr %16, !tbaa !2
+  %18 = inttoptr i16 %15 to ptr addrspace(2), !llrm.descriptor !90
+  %19 = addrspacecast ptr addrspace(2) %18 to ptr addrspace(1)
+  %20 = getelementptr i8, ptr addrspace(1) %19, i16 %17
+  %21 = getelementptr inbounds nuw i8, ptr %2, i16 2
+  %22 = load i16, ptr %21, !tbaa !2
+  %23 = getelementptr inbounds nuw i8, ptr %2, i16 10
+  %24 = load i16, ptr %23, !tbaa !2
+  %25 = inttoptr i16 %22 to ptr addrspace(2), !llrm.descriptor !90
+  %26 = addrspacecast ptr addrspace(2) %25 to ptr addrspace(1)
+  %27 = getelementptr i8, ptr addrspace(1) %26, i16 %24
+  %28 = getelementptr inbounds nuw i8, ptr %3, i16 2
+  %29 = load i16, ptr %28, !tbaa !2
+  %30 = getelementptr inbounds nuw i8, ptr %3, i16 10
+  %31 = load i16, ptr %30, !tbaa !2
+  %32 = inttoptr i16 %29 to ptr addrspace(2), !llrm.descriptor !90
+  %33 = addrspacecast ptr addrspace(2) %32 to ptr addrspace(1)
+  %34 = getelementptr i8, ptr addrspace(1) %33, i16 %31
+  %35 = getelementptr inbounds nuw i8, ptr %4, i16 2
+  %36 = load i16, ptr %35, !tbaa !2
+  %37 = getelementptr inbounds nuw i8, ptr %4, i16 10
+  %38 = load i16, ptr %37, !tbaa !2
+  %39 = inttoptr i16 %36 to ptr addrspace(2), !llrm.descriptor !90
+  %40 = addrspacecast ptr addrspace(2) %39 to ptr addrspace(1)
+  %41 = getelementptr i8, ptr addrspace(1) %40, i16 %38
+  %42 = getelementptr inbounds nuw i8, ptr %5, i16 2
+  %43 = load i16, ptr %42, !tbaa !2
+  %44 = getelementptr inbounds nuw i8, ptr %5, i16 10
+  %45 = load i16, ptr %44, !tbaa !2
+  %46 = inttoptr i16 %43 to ptr addrspace(2), !llrm.descriptor !90
+  %47 = addrspacecast ptr addrspace(2) %46 to ptr addrspace(1)
+  %48 = getelementptr i8, ptr addrspace(1) %47, i16 %45
   br label %b6
 
 b2:
   ret void
 
 b6:
-  %6 = phi i16 [ 0, %b1 ], [ %36, %b19 ]
-  %7 = load i16, ptr @"XIT%", !tbaa !2
-  %8 = icmp eq i16 %7, 1
-  br i1 %8, label %b2, label %9
+  %49 = phi i16 [ 0, %b1 ], [ %58, %b19 ]
+  switch i16 %6, label %b13 [
+    i16 0, label %b8
+    i16 1, label %b2
+  ]
 
-9:
-  %10 = icmp eq i16 %7, 0
-  br i1 %10, label %11, label %b13
-
-11:
-  %12 = tail call i8 @llrm.ia16.in.i8(i16 96) memory(inaccessiblemem: readwrite)
-  %13 = icmp eq i8 %12, 1
-  br i1 %13, label %b10.thread, label %b13
+b8:
+  %50 = tail call i8 @llrm.ia16.in.i8(i16 96) memory(inaccessiblemem: readwrite)
+  %51 = icmp eq i8 %50, 1
+  br i1 %51, label %b10.thread, label %b13
 
 b10.thread:
   store i16 1, ptr @"XIT%", !tbaa !2
@@ -5696,251 +4583,171 @@ b10.thread:
 
 b13:
   tail call void @llrm.ia16.out.i8(i16 968, i8 0) memory(inaccessiblemem: readwrite)
-  %14 = getelementptr i8, ptr %0, i16 2
-  %15 = load i16, ptr %14
-  %16 = getelementptr i8, ptr %0, i16 10
-  %17 = load i16, ptr %16
   br label %b18
 
 b18:
-  %18 = phi i16 [ %114, %b34 ], [ 0, %b13 ]
-  %19 = phi i16 [ %17, %b13 ], [ %87, %b34 ]
-  %20 = phi i16 [ %15, %b13 ], [ %85, %b34 ]
-  %21 = inttoptr i16 %20 to ptr addrspace(2)
-  %22 = addrspacecast ptr addrspace(2) %21 to ptr addrspace(1)
-  %23 = getelementptr i8, ptr addrspace(1) %22, i16 %19
-  %24 = getelementptr i8, ptr addrspace(1) %23, i16 %18
-  %25 = load i16, ptr addrspace(1) %24
-  %26 = getelementptr i8, ptr %1, i16 2
-  %27 = load i16, ptr %26
-  %28 = getelementptr i8, ptr %1, i16 10
-  %29 = load i16, ptr %28
-  %30 = inttoptr i16 %27 to ptr addrspace(2)
-  %31 = addrspacecast ptr addrspace(2) %30 to ptr addrspace(1)
-  %32 = getelementptr i8, ptr addrspace(1) %31, i16 %29
-  %33 = getelementptr i8, ptr addrspace(1) %32, i16 %18
-  %34 = load i16, ptr addrspace(1) %33
-  %35 = icmp slt i16 %25, %34
-  br i1 %35, label %38, label %b21
+  %52 = phi i16 [ %84, %b34 ], [ 0, %b13 ]
+  %53 = getelementptr i8, ptr addrspace(1) %13, i16 %52
+  %54 = load i16, ptr addrspace(1) %53, !tbaa !4
+  %55 = getelementptr i8, ptr addrspace(1) %20, i16 %52
+  %56 = load i16, ptr addrspace(1) %55, !tbaa !4
+  %57 = icmp slt i16 %54, %56
+  br i1 %57, label %60, label %b21
 
 b19:
-  %36 = add nuw nsw i16 %6, 1
-  %exitcond1 = icmp eq i16 %36, 64
+  %58 = add nuw nsw i16 %49, 1
+  %exitcond1 = icmp eq i16 %58, 64
   br i1 %exitcond1, label %b2, label %b6
 
 b21:
-  %37 = icmp sgt i16 %25, %34
-  br i1 %37, label %38, label %b22
+  %59 = icmp sgt i16 %54, %56
+  br i1 %59, label %60, label %b22
 
-38:
+60:
   %sink1 = phi i16 [ -1, %b21 ], [ 1, %b18 ]
-  %39 = add nsw i16 %25, %sink1
-  store i16 %39, ptr addrspace(1) %24
+  %61 = add nsw i16 %54, %sink1
+  store i16 %61, ptr addrspace(1) %53, !tbaa !4
   br label %b22
 
 b22:
-  %40 = getelementptr i8, ptr %2, i16 2
-  %41 = load i16, ptr %40
-  %42 = getelementptr i8, ptr %2, i16 10
-  %43 = load i16, ptr %42
-  %44 = inttoptr i16 %41 to ptr addrspace(2)
-  %45 = addrspacecast ptr addrspace(2) %44 to ptr addrspace(1)
-  %46 = getelementptr i8, ptr addrspace(1) %45, i16 %43
-  %47 = getelementptr i8, ptr addrspace(1) %46, i16 %18
-  %48 = load i16, ptr addrspace(1) %47
-  %49 = getelementptr i8, ptr %3, i16 2
-  %50 = load i16, ptr %49
-  %51 = getelementptr i8, ptr %3, i16 10
-  %52 = load i16, ptr %51
-  %53 = inttoptr i16 %50 to ptr addrspace(2)
-  %54 = addrspacecast ptr addrspace(2) %53 to ptr addrspace(1)
-  %55 = getelementptr i8, ptr addrspace(1) %54, i16 %52
-  %56 = getelementptr i8, ptr addrspace(1) %55, i16 %18
-  %57 = load i16, ptr addrspace(1) %56
-  %58 = icmp slt i16 %48, %57
-  br i1 %58, label %60, label %b27
+  %62 = getelementptr i8, ptr addrspace(1) %27, i16 %52
+  %63 = load i16, ptr addrspace(1) %62, !tbaa !4
+  %64 = getelementptr i8, ptr addrspace(1) %34, i16 %52
+  %65 = load i16, ptr addrspace(1) %64, !tbaa !4
+  %66 = icmp slt i16 %63, %65
+  br i1 %66, label %68, label %b27
 
 b27:
-  %59 = icmp sgt i16 %48, %57
-  br i1 %59, label %60, label %b28
+  %67 = icmp sgt i16 %63, %65
+  br i1 %67, label %68, label %b28
 
-60:
+68:
   %sink3 = phi i16 [ -1, %b27 ], [ 1, %b22 ]
-  %61 = add nsw i16 %48, %sink3
-  store i16 %61, ptr addrspace(1) %47
+  %69 = add nsw i16 %63, %sink3
+  store i16 %69, ptr addrspace(1) %62, !tbaa !4
   br label %b28
 
 b28:
-  %62 = getelementptr i8, ptr %4, i16 2
-  %63 = load i16, ptr %62
-  %64 = getelementptr i8, ptr %4, i16 10
-  %65 = load i16, ptr %64
-  %66 = inttoptr i16 %63 to ptr addrspace(2)
-  %67 = addrspacecast ptr addrspace(2) %66 to ptr addrspace(1)
-  %68 = getelementptr i8, ptr addrspace(1) %67, i16 %65
-  %69 = getelementptr i8, ptr addrspace(1) %68, i16 %18
-  %70 = load i16, ptr addrspace(1) %69
-  %71 = getelementptr i8, ptr %5, i16 2
-  %72 = load i16, ptr %71
-  %73 = getelementptr i8, ptr %5, i16 10
-  %74 = load i16, ptr %73
-  %75 = inttoptr i16 %72 to ptr addrspace(2)
-  %76 = addrspacecast ptr addrspace(2) %75 to ptr addrspace(1)
-  %77 = getelementptr i8, ptr addrspace(1) %76, i16 %74
-  %78 = getelementptr i8, ptr addrspace(1) %77, i16 %18
-  %79 = load i16, ptr addrspace(1) %78
-  %80 = icmp slt i16 %70, %79
-  br i1 %80, label %82, label %b33
+  %70 = getelementptr i8, ptr addrspace(1) %41, i16 %52
+  %71 = load i16, ptr addrspace(1) %70, !tbaa !4
+  %72 = getelementptr i8, ptr addrspace(1) %48, i16 %52
+  %73 = load i16, ptr addrspace(1) %72, !tbaa !4
+  %74 = icmp slt i16 %71, %73
+  br i1 %74, label %76, label %b33
 
 b33:
-  %81 = icmp sgt i16 %70, %79
-  br i1 %81, label %82, label %b34
+  %75 = icmp sgt i16 %71, %73
+  br i1 %75, label %76, label %b34
 
-82:
+76:
   %sink5 = phi i16 [ -1, %b33 ], [ 1, %b28 ]
-  %83 = add nsw i16 %70, %sink5
-  store i16 %83, ptr addrspace(1) %69
+  %77 = add nsw i16 %71, %sink5
+  store i16 %77, ptr addrspace(1) %70, !tbaa !4
   br label %b34
 
 b34:
-  %84 = getelementptr i8, ptr %0, i16 2
-  %85 = load i16, ptr %84
-  %86 = getelementptr i8, ptr %0, i16 10
-  %87 = load i16, ptr %86
-  %88 = inttoptr i16 %85 to ptr addrspace(2)
-  %89 = addrspacecast ptr addrspace(2) %88 to ptr addrspace(1)
-  %90 = getelementptr i8, ptr addrspace(1) %89, i16 %87
-  %91 = getelementptr i8, ptr addrspace(1) %90, i16 %18
-  %92 = load i16, ptr addrspace(1) %91
-  %93 = trunc i16 %92 to i8
-  tail call void @llrm.ia16.out.i8(i16 969, i8 %93) memory(inaccessiblemem: readwrite)
-  %94 = getelementptr i8, ptr %2, i16 2
-  %95 = load i16, ptr %94
-  %96 = getelementptr i8, ptr %2, i16 10
-  %97 = load i16, ptr %96
-  %98 = inttoptr i16 %95 to ptr addrspace(2)
-  %99 = addrspacecast ptr addrspace(2) %98 to ptr addrspace(1)
-  %100 = getelementptr i8, ptr addrspace(1) %99, i16 %97
-  %101 = getelementptr i8, ptr addrspace(1) %100, i16 %18
-  %102 = load i16, ptr addrspace(1) %101
-  %103 = trunc i16 %102 to i8
-  tail call void @llrm.ia16.out.i8(i16 969, i8 %103) memory(inaccessiblemem: readwrite)
-  %104 = getelementptr i8, ptr %4, i16 2
-  %105 = load i16, ptr %104
-  %106 = getelementptr i8, ptr %4, i16 10
-  %107 = load i16, ptr %106
-  %108 = inttoptr i16 %105 to ptr addrspace(2)
-  %109 = addrspacecast ptr addrspace(2) %108 to ptr addrspace(1)
-  %110 = getelementptr i8, ptr addrspace(1) %109, i16 %107
-  %111 = getelementptr i8, ptr addrspace(1) %110, i16 %18
-  %112 = load i16, ptr addrspace(1) %111
-  %113 = trunc i16 %112 to i8
-  tail call void @llrm.ia16.out.i8(i16 969, i8 %113) memory(inaccessiblemem: readwrite)
-  %114 = add nuw nsw i16 %18, 2
-  %exitcond = icmp eq i16 %114, 512
+  %78 = phi i16 [ %71, %b33 ], [ %77, %76 ]
+  %79 = load i16, ptr addrspace(1) %53, !tbaa !4
+  %80 = trunc i16 %79 to i8
+  tail call void @llrm.ia16.out.i8(i16 969, i8 %80) memory(inaccessiblemem: readwrite)
+  %81 = load i16, ptr addrspace(1) %62, !tbaa !4
+  %82 = trunc i16 %81 to i8
+  tail call void @llrm.ia16.out.i8(i16 969, i8 %82) memory(inaccessiblemem: readwrite)
+  %83 = trunc i16 %78 to i8
+  tail call void @llrm.ia16.out.i8(i16 969, i8 %83) memory(inaccessiblemem: readwrite)
+  %84 = add nuw nsw i16 %52, 2
+  %exitcond = icmp eq i16 %84, 512
   br i1 %exitcond, label %b19, label %b18
 }
 
-define cc 1000 void @CYCLEBLOBS() addrspace(1) "llrm-fp-eval"="x87-extended" norecurse {
+define cc 1000 void @CYCLEBLOBS() addrspace(1) "llrm-fp-eval"="x87-extended" norecurse llrm-end-biased {
 b1:
   br label %b6
 
 b2:
   ret void
 
+0:
+  %1 = tail call i32 @llvm.lrint.i32.f32(float 1.500000e+00)
+  %2 = sitofp i32 %1 to float
+  br label %5
+
 b6:
-  %0 = phi i16 [ 0, %b1 ], [ %1, %b6 ]
-  %tmp1 = trunc i16 %0 to i8
+  %3 = phi i16 [ 0, %b1 ], [ %4, %b6 ]
+  %tmp1 = trunc i16 %3 to i8
   tail call void @llrm.ia16.out.i8(i16 968, i8 %tmp1) memory(inaccessiblemem: readwrite)
   tail call void @llrm.ia16.out.i8(i16 969, i8 0) memory(inaccessiblemem: readwrite)
   tail call void @llrm.ia16.out.i8(i16 969, i8 0) memory(inaccessiblemem: readwrite)
   tail call void @llrm.ia16.out.i8(i16 969, i8 0) memory(inaccessiblemem: readwrite)
-  %1 = add nuw nsw i16 %0, 1
-  %exitcond10 = icmp eq i16 %1, 128
-  br i1 %exitcond10, label %b7, label %b6
+  %4 = add nuw nsw i16 %3, 1
+  %exitcond = icmp eq i16 %4, 128
+  br i1 %exitcond, label %0, label %b6
 
-b7:
-  %2 = tail call i32 @llvm.lrint.i32.f32(float 1.500000e+00)
-  %3 = sitofp i32 %2 to float
-  br label %b11
-
-b11:
-  %4 = phi i16 [ 0, %b7 ], [ %24, %b17 ]
-  %5 = phi i16 [ 0, %b7 ], [ %23, %b17 ]
-  %6 = sub nuw nsw i16 100, %5
-  %7 = uitofp nneg i16 %6 to float
-  %8 = fpround float %7 to float
-  %9 = fmul float %8, %8
-  %10 = mul i16 %4, -1
-  %11 = shl i16 %4, 1
-  %12 = getelementptr i8, ptr @"SP%", i16 %11
+5:
+  %6 = phi i16 [ 0, %0 ], [ %45, %b17 ]
+  %7 = phi i16 [ 0, %0 ], [ %19, %b17 ]
+  %8 = sub nuw nsw i16 100, %7
+  %9 = mul nuw nsw i16 %8, %8
   br label %b16
 
 b16:
-  %13 = phi i16 [ %51, %b34 ], [ 160, %b11 ]
-  %14 = phi ptr [ %50, %b34 ], [ %12, %b11 ]
-  %15 = phi i16 [ %49, %b34 ], [ %10, %b11 ]
-  %16 = uitofp nneg i16 %13 to float
+  %10 = phi i16 [ %6, %5 ], [ %45, %b34 ]
+  %11 = phi i16 [ 0, %5 ], [ %46, %b34 ]
+  %12 = sub nuw nsw i16 160, %11
+  %13 = mul nuw nsw i16 %12, %12
+  %14 = add nuw i16 %9, %13
+  %15 = uitofp i16 %14 to float
+  %16 = tail call float @llvm.sqrt.f32(float %15)
   %17 = fpround float %16 to float
-  %18 = fmul float %17, %17
-  %19 = fadd float %9, %18
-  %20 = tail call float @llvm.sqrt.f32(float %19)
-  %21 = fpround float %20 to float
-  %22 = fcmp ogt float %21, 0.000000e+00
-  br i1 %22, label %b18, label %b19
+  %18 = fcmp ogt float %17, 0.000000e+00
+  br i1 %18, label %b18, label %b19
 
 b17:
-  %23 = add nuw nsw i16 %5, 1
-  %exitcond9 = icmp eq i16 %23, 100
-  %24 = mul i16 %49, -1
-  br i1 %exitcond9, label %25, label %b11
+  %19 = add nuw nsw i16 %7, 1
+  %exitcond2 = icmp eq i16 %19, 100
+  br i1 %exitcond2, label %20, label %5
 
-25:
+20:
   br label %b41
 
 b18:
-  %26 = tail call float @llvm.log2.f32(float %21)
-  %27 = fmul float %26, 1.500000e+00
-  %28 = fcmp oge float %27, 3.276750e+04
-  br i1 %28, label %b27, label %b28
+  %21 = tail call float @llvm.log2.f32(float %17)
+  %22 = fmul float %21, 1.500000e+00
+  %23 = fcmp ult float %22, 3.276750e+04
+  br i1 %23, label %b28, label %b27, !prof !108
 
 b19:
-  %29 = fcmp oeq float %21, 0.000000e+00
-  br i1 %29, label %b26, label %b22
+  %24 = fcmp oeq float %17, 0.000000e+00
+  br i1 %24, label %b26, label %b22
 
 b22:
-  %30 = fcmp oeq float %3, 1.500000e+00
-  br i1 %30, label %b23, label %b25
+  %25 = fcmp oeq float %2, 1.500000e+00
+  br i1 %25, label %b23, label %b25, !prof !84
 
 b23:
-  %31 = fneg float %21
-  %32 = tail call float @llvm.log2.f32(float %31)
-  %33 = fmul float %32, 1.500000e+00
-  %34 = fcmp oge float %33, 3.276750e+04
-  br i1 %34, label %b31, label %b32
-
-b24:
-  %35 = fneg float %45
-  %36 = fpround float %35 to float
-  br label %b26
+  %26 = fneg float %17
+  %27 = tail call float @llvm.log2.f32(float %26)
+  %28 = fmul float %27, 1.500000e+00
+  %29 = fcmp ult float %28, 3.276750e+04
+  br i1 %29, label %b32, label %b31, !prof !107
 
 b25:
   tail call cc 1000 addrspace(1) void @llrm.qb.B$SERR(i16 5) cold
   unreachable
 
 b26:
-  %37 = phi float [ %41, %b28 ], [ %45, %b32 ], [ %36, %b24 ], [ 0.000000e+00, %b19 ]
-  %38 = tail call i32 @llvm.lrint.i32.f32(float %37)
-  %39 = icmp eq i32 %38, 0
-  br i1 %39, label %b33, label %b34
+  %30 = phi float [ %34, %b28 ], [ %40, %b32 ], [ 0.000000e+00, %b19 ]
+  %31 = tail call i32 @llvm.lrint.i32.f32(float %30)
+  %32 = icmp eq i32 %31, 0
+  br i1 %32, label %b33, label %b34, !prof !83
 
 b27:
   tail call cc 1000 addrspace(1) void @llrm.qb.B$SERR(i16 6) cold
   unreachable
 
 b28:
-  %40 = tail call float @llvm.exp2.f32(float %27)
-  %41 = fpround float %40 to float
+  %33 = tail call float @llvm.exp2.f32(float %22)
+  %34 = fpround float %33 to float
   br label %b26
 
 b31:
@@ -5948,647 +4755,639 @@ b31:
   unreachable
 
 b32:
-  %42 = and i32 %2, 1
-  %43 = icmp eq i32 %42, 0
-  %44 = tail call float @llvm.exp2.f32(float %33)
-  %45 = fpround float %44 to float
-  br i1 %43, label %b26, label %b24
+  %35 = and i32 %1, 1
+  %36 = icmp eq i32 %35, 0
+  %37 = tail call float @llvm.exp2.f32(float %28)
+  %38 = fpround float %37 to float
+  %39 = fneg float %38
+  %40 = select i1 %36, float %38, float %39
+  br label %b26
 
 b33:
   tail call cc 1000 addrspace(1) void @llrm.qb.B$SERR(i16 11) cold
   unreachable
 
 b34:
-  %46 = sdiv i32 16384, %38
-  %47 = trunc nsw i32 %46 to i16
-  %48 = icmp sgt i32 %46, 255
-  %spec.store.select3 = select i1 %48, i16 255, i16 %47
-  store i16 %spec.store.select3, ptr %14
-  %49 = add i16 %15, -1
-  %50 = getelementptr i8, ptr %14, i16 2
-  %51 = add nsw i16 %13, -1
-  %exitcond8 = icmp eq i16 %51, 0
-  br i1 %exitcond8, label %b17, label %b16
+  %41 = sdiv i32 16384, %31
+  %42 = getelementptr inbounds [2 x i8], ptr @"SP%", i16 %10
+  %43 = tail call i32 @llvm.smin.i32(i32 %41, i32 255)
+  %44 = trunc nsw i32 %43 to i16
+  store i16 %44, ptr %42, !tbaa !4
+  %45 = add i16 %10, 1
+  %46 = add nuw nsw i16 %11, 1
+  %exitcond1 = icmp eq i16 %46, 160
+  br i1 %exitcond1, label %b17, label %b16
 
 b41:
-  %52 = phi i16 [ 319, %25 ], [ %61, %b41 ]
-  %53 = phi i16 [ -640, %25 ], [ %60, %b41 ]
-  %54 = phi i16 [ %59, %b41 ], [ 0, %25 ]
-  %55 = icmp samesign ult i16 %54, 160
-  %56 = select i1 %55, i16 %54, i16 %52
-  %57 = getelementptr i8, ptr @"FSIN2%", i16 %53
-  %58 = getelementptr i8, ptr %57, i16 1920
-  store i16 %56, ptr %58, !tbaa !2
-  %59 = add nuw nsw i16 %54, 1
-  %60 = add nsw i16 %53, 2
-  %61 = add nsw i16 %52, -1
-  %exitcond7 = icmp eq i16 %60, 0
-  br i1 %exitcond7, label %62, label %b41
+  %47 = phi i16 [ 319, %20 ], [ %56, %b41 ]
+  %48 = phi i16 [ -640, %20 ], [ %55, %b41 ]
+  %49 = phi i16 [ %54, %b41 ], [ 0, %20 ]
+  %50 = icmp samesign ult i16 %49, 160
+  %51 = select i1 %50, i16 %49, i16 %47
+  %52 = getelementptr i8, ptr @"FSIN2%", i16 %48
+  %53 = getelementptr i8, ptr %52, i16 1920
+  store i16 %51, ptr %53, !tbaa !4
+  %54 = add nuw nsw i16 %49, 1
+  %55 = add nsw i16 %48, 2
+  %56 = add nsw i16 %47, -1
+  %exitcond3 = icmp eq i16 %55, 0
+  br i1 %exitcond3, label %57, label %b41
 
-62:
+57:
   br label %b49
 
 b49:
-  %63 = phi i16 [ 199, %62 ], [ %73, %b49 ]
-  %64 = phi i16 [ -400, %62 ], [ %72, %b49 ]
-  %65 = phi i16 [ %71, %b49 ], [ 0, %62 ]
-  %66 = icmp samesign ugt i16 %65, 99
-  %67 = select i1 %66, i16 %63, i16 %65
-  %68 = mul nuw nsw i16 %67, 160
-  %69 = getelementptr i8, ptr @"FSIN3%", i16 %64
-  %70 = getelementptr i8, ptr %69, i16 1680
-  store i16 %68, ptr %70, !tbaa !2
-  %71 = add nuw nsw i16 %65, 1
-  %72 = add nsw i16 %64, 2
-  %73 = add nsw i16 %63, -1
-  %exitcond6 = icmp eq i16 %72, 0
-  br i1 %exitcond6, label %74, label %b49
+  %58 = phi i16 [ 199, %57 ], [ %68, %b49 ]
+  %59 = phi i16 [ -400, %57 ], [ %67, %b49 ]
+  %60 = phi i16 [ %66, %b49 ], [ 0, %57 ]
+  %61 = icmp samesign ugt i16 %60, 99
+  %62 = select i1 %61, i16 %58, i16 %60
+  %63 = mul nuw nsw i16 %62, 160
+  %64 = getelementptr i8, ptr @"FSIN3%", i16 %59
+  %65 = getelementptr i8, ptr %64, i16 1680
+  store i16 %63, ptr %65, !tbaa !4
+  %66 = add nuw nsw i16 %60, 1
+  %67 = add nsw i16 %59, 2
+  %68 = add nsw i16 %58, -1
+  %exitcond4 = icmp eq i16 %67, 0
+  br i1 %exitcond4, label %69, label %b49
 
-74:
+69:
   br label %b57
 
 b57:
-  %75 = phi i16 [ -1793, %74 ], [ %82, %b57 ]
-  %76 = phi i16 [ -3586, %74 ], [ %81, %b57 ]
-  %77 = add i16 %75, 1793
-  %78 = getelementptr i8, ptr @"CD%", i16 %76
-  %79 = getelementptr i8, ptr %78, i16 3586
-  %80 = tail call i16 @llvm.umin.i16(i16 %77, i16 255)
-  store i16 %80, ptr %79, !tbaa !2
-  %81 = add nsw i16 %76, 2
-  %82 = add nsw i16 %75, 1
-  %exitcond5 = icmp eq i16 %81, 0
-  br i1 %exitcond5, label %83, label %b57
+  %70 = phi i16 [ -3586, %69 ], [ %76, %b57 ]
+  %71 = phi i16 [ %75, %b57 ], [ 0, %69 ]
+  %72 = tail call i16 @llvm.umin.i16(i16 %71, i16 255)
+  %73 = getelementptr i8, ptr @"CD%", i16 %70
+  %74 = getelementptr i8, ptr %73, i16 3586
+  store i16 %72, ptr %74, !tbaa !4
+  %75 = add nuw nsw i16 %71, 1
+  %76 = add nsw i16 %70, 2
+  %exitcond5 = icmp eq i16 %76, 0
+  br i1 %exitcond5, label %77, label %b57
 
-83:
+77:
   br label %b65
 
 b65:
-  %84 = phi i16 [ -14, %83 ], [ %133, %b65 ]
-  %85 = tail call cc 1000 addrspace(1) ptr @llrm.qb.B$RND0()
-  %86 = load float, ptr %85
-  %87 = fmul float %86, 3.500000e+01
-  %88 = fadd float %87, 2.500000e+01
-  %89 = tail call float @llvm.rint.f32(float %88)
-  %90 = fcmp olt float %88, %89
-  %91 = sext i1 %90 to i16
-  %92 = sitofp i16 %91 to float
-  %93 = fadd float %89, %92
-  %94 = tail call i16 @llvm.lrint.i16.f32(float %93)
-  %95 = getelementptr i8, ptr @"DSX%", i16 %84
-  %96 = getelementptr i8, ptr %95, i16 16
-  store i16 %94, ptr %96, !tbaa !2
-  %97 = tail call cc 1000 addrspace(1) ptr @llrm.qb.B$RND0()
-  %98 = load float, ptr %97
-  %99 = fmul float %98, 3.500000e+01
-  %100 = fadd float %99, 2.500000e+01
-  %101 = tail call float @llvm.rint.f32(float %100)
-  %102 = fcmp olt float %100, %101
-  %103 = sext i1 %102 to i16
-  %104 = sitofp i16 %103 to float
-  %105 = fadd float %101, %104
-  %106 = tail call i16 @llvm.lrint.i16.f32(float %105)
-  %107 = getelementptr i8, ptr @"DSY%", i16 %84
-  %108 = getelementptr i8, ptr %107, i16 16
-  store i16 %106, ptr %108, !tbaa !2
-  %109 = tail call cc 1000 addrspace(1) ptr @llrm.qb.B$RND0()
-  %110 = load float, ptr %109
-  %111 = fmul float %110, 6.400000e+01
-  %112 = fadd float %111, 6.400000e+01
-  %113 = tail call float @llvm.rint.f32(float %112)
-  %114 = fcmp olt float %112, %113
-  %115 = sext i1 %114 to i16
-  %116 = sitofp i16 %115 to float
-  %117 = fadd float %113, %116
-  %118 = tail call i16 @llvm.lrint.i16.f32(float %117)
-  %119 = getelementptr i8, ptr @"PSX%", i16 %84
-  %120 = getelementptr i8, ptr %119, i16 16
-  store i16 %118, ptr %120, !tbaa !2
-  %121 = tail call cc 1000 addrspace(1) ptr @llrm.qb.B$RND0()
-  %122 = load float, ptr %121
-  %123 = fmul float %122, 5.000000e+01
-  %124 = fadd float %123, 5.000000e+01
-  %125 = tail call float @llvm.rint.f32(float %124)
-  %126 = fcmp olt float %124, %125
-  %127 = sext i1 %126 to i16
-  %128 = sitofp i16 %127 to float
-  %129 = fadd float %125, %128
-  %130 = tail call i16 @llvm.lrint.i16.f32(float %129)
-  %131 = getelementptr i8, ptr @"PSY%", i16 %84
-  %132 = getelementptr i8, ptr %131, i16 16
-  store i16 %130, ptr %132, !tbaa !2
-  %133 = add nsw i16 %84, 2
-  %exitcond4 = icmp eq i16 %133, 0
-  br i1 %exitcond4, label %b66, label %b65
+  %78 = phi i16 [ -14, %77 ], [ %123, %b65 ]
+  %79 = tail call cc 1000 addrspace(1) ptr @llrm.qb.B$RND0()
+  %80 = load float, ptr %79
+  %81 = fmul float %80, 3.500000e+01
+  %82 = fadd float %81, 2.500000e+01
+  %83 = tail call float @llvm.rint.f32(float %82)
+  %84 = fcmp olt float %82, %83
+  %85 = sitofp i1 %84 to float
+  %86 = fadd float %83, %85
+  %87 = tail call i16 @llvm.lrint.i16.f32(float %86)
+  %88 = getelementptr i8, ptr @"DSX%", i16 %78
+  %89 = getelementptr i8, ptr %88, i16 16
+  store i16 %87, ptr %89, !tbaa !4
+  %90 = tail call cc 1000 addrspace(1) ptr @llrm.qb.B$RND0()
+  %91 = load float, ptr %90
+  %92 = fmul float %91, 3.500000e+01
+  %93 = fadd float %92, 2.500000e+01
+  %94 = tail call float @llvm.rint.f32(float %93)
+  %95 = fcmp olt float %93, %94
+  %96 = sitofp i1 %95 to float
+  %97 = fadd float %94, %96
+  %98 = tail call i16 @llvm.lrint.i16.f32(float %97)
+  %99 = getelementptr i8, ptr @"DSY%", i16 %78
+  %100 = getelementptr i8, ptr %99, i16 16
+  store i16 %98, ptr %100, !tbaa !4
+  %101 = tail call cc 1000 addrspace(1) ptr @llrm.qb.B$RND0()
+  %102 = load float, ptr %101
+  %103 = fmul float %102, 6.400000e+01
+  %104 = fadd float %103, 6.400000e+01
+  %105 = tail call float @llvm.rint.f32(float %104)
+  %106 = fcmp olt float %104, %105
+  %107 = sitofp i1 %106 to float
+  %108 = fadd float %105, %107
+  %109 = tail call i16 @llvm.lrint.i16.f32(float %108)
+  %110 = getelementptr i8, ptr @"PSX%", i16 %78
+  %111 = getelementptr i8, ptr %110, i16 16
+  store i16 %109, ptr %111, !tbaa !4
+  %112 = tail call cc 1000 addrspace(1) ptr @llrm.qb.B$RND0()
+  %113 = load float, ptr %112
+  %114 = fmul float %113, 5.000000e+01
+  %115 = fadd float %114, 5.000000e+01
+  %116 = tail call float @llvm.rint.f32(float %115)
+  %117 = fcmp olt float %115, %116
+  %118 = sitofp i1 %117 to float
+  %119 = fadd float %116, %118
+  %120 = tail call i16 @llvm.lrint.i16.f32(float %119)
+  %121 = getelementptr i8, ptr @"PSY%", i16 %78
+  %122 = getelementptr i8, ptr %121, i16 16
+  store i16 %120, ptr %122, !tbaa !4
+  %123 = add nsw i16 %78, 2
+  %exitcond6 = icmp eq i16 %123, 0
+  br i1 %exitcond6, label %b66, label %b65
 
 b66:
-  %134 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"R%", i16 2), !tbaa !2
-  %135 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"R%", i16 10), !tbaa !2
-  %136 = inttoptr i16 %134 to ptr addrspace(2)
-  %137 = addrspacecast ptr addrspace(2) %136 to ptr addrspace(1)
-  %138 = getelementptr i8, ptr addrspace(1) %137, i16 %135
-  %139 = getelementptr i8, ptr addrspace(1) %138, i16 2
-  store i16 1, ptr addrspace(1) %139, !tbaa !60
-  %140 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"G%", i16 2), !tbaa !2
-  %141 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"G%", i16 10), !tbaa !2
-  %142 = inttoptr i16 %140 to ptr addrspace(2)
-  %143 = addrspacecast ptr addrspace(2) %142 to ptr addrspace(1)
-  %144 = getelementptr i8, ptr addrspace(1) %143, i16 %141
-  %145 = getelementptr i8, ptr addrspace(1) %144, i16 2
-  store i16 1, ptr addrspace(1) %145, !tbaa !62
-  %146 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"B%", i16 2), !tbaa !2
-  %147 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"B%", i16 10), !tbaa !2
-  %148 = inttoptr i16 %146 to ptr addrspace(2)
-  %149 = addrspacecast ptr addrspace(2) %148 to ptr addrspace(1)
-  %150 = getelementptr i8, ptr addrspace(1) %149, i16 %147
-  %151 = getelementptr i8, ptr addrspace(1) %150, i16 2
-  store i16 1, ptr addrspace(1) %151, !tbaa !64
+  %124 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"R%", i16 2), !tbaa !2
+  %125 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"R%", i16 10), !tbaa !2
+  %126 = inttoptr i16 %124 to ptr addrspace(2), !llrm.descriptor !91
+  %127 = addrspacecast ptr addrspace(2) %126 to ptr addrspace(1)
+  %128 = getelementptr i8, ptr addrspace(1) %127, i16 %125
+  %129 = getelementptr i8, ptr addrspace(1) %128, i16 2
+  store i16 1, ptr addrspace(1) %129, !tbaa !64
+  %130 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"G%", i16 2), !tbaa !2
+  %131 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"G%", i16 10), !tbaa !2
+  %132 = inttoptr i16 %130 to ptr addrspace(2), !llrm.descriptor !91
+  %133 = addrspacecast ptr addrspace(2) %132 to ptr addrspace(1)
+  %134 = getelementptr i8, ptr addrspace(1) %133, i16 %131
+  %135 = getelementptr i8, ptr addrspace(1) %134, i16 2
+  store i16 1, ptr addrspace(1) %135, !tbaa !66
+  %136 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"B%", i16 2), !tbaa !2
+  %137 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"B%", i16 10), !tbaa !2
+  %138 = inttoptr i16 %136 to ptr addrspace(2), !llrm.descriptor !91
+  %139 = addrspacecast ptr addrspace(2) %138 to ptr addrspace(1)
+  %140 = getelementptr i8, ptr addrspace(1) %139, i16 %137
+  %141 = getelementptr i8, ptr addrspace(1) %140, i16 2
+  store i16 1, ptr addrspace(1) %141, !tbaa !68
   br label %b68
 
 b68:
-  %152 = phi i16 [ 0, %b66 ], [ %156, %b122 ], [ %156, %434 ]
-  %153 = phi i16 [ 3, %b66 ], [ %266, %b122 ], [ %266, %434 ]
-  %154 = phi i16 [ 0, %b66 ], [ %267, %b122 ], [ %267, %434 ]
-  %155 = phi i16 [ 0, %b66 ], [ %268, %b122 ], [ %268, %434 ]
-  %156 = add nuw nsw i16 %152, 1
-  %157 = add i16 %154, 1
-  %158 = icmp ult i16 %152, 159
-  %159 = icmp eq i16 %157, %153
-  %160 = and i1 %158, %159
-  br i1 %160, label %b72.thread, label %b72
+  %142 = phi i16 [ 0, %b66 ], [ %146, %b122 ], [ %146, %b114 ]
+  %143 = phi i16 [ 3, %b66 ], [ %251, %b122 ], [ %251, %b114 ]
+  %144 = phi i16 [ 0, %b66 ], [ %252, %b122 ], [ %252, %b114 ]
+  %145 = phi i16 [ 0, %b66 ], [ %253, %b122 ], [ %253, %b114 ]
+  %146 = add nuw nsw i16 %142, 1
+  %147 = add i16 %144, 1
+  %148 = icmp samesign ult i16 %142, 159
+  %149 = icmp eq i16 %147, %143
+  %150 = and i1 %148, %149
+  br i1 %150, label %b72.thread, label %b72
 
 b72.thread:
-  %161 = tail call cc 1000 addrspace(1) ptr @llrm.qb.B$RND0()
-  %162 = load float, ptr %161
-  %163 = fmul float %162, 2.500000e+01
-  %164 = fadd float %163, 1.000000e+00
-  %165 = tail call float @llvm.rint.f32(float %164)
-  %166 = fcmp olt float %164, %165
-  %167 = sext i1 %166 to i16
-  %168 = sitofp i16 %167 to float
-  %169 = fadd float %165, %168
-  %170 = tail call i16 @llvm.lrint.i16.f32(float %169)
-  %171 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"R%", i16 2), !tbaa !2
-  %172 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"R%", i16 10), !tbaa !2
-  %173 = inttoptr i16 %171 to ptr addrspace(2)
-  %174 = addrspacecast ptr addrspace(2) %173 to ptr addrspace(1)
-  %175 = getelementptr i8, ptr addrspace(1) %174, i16 %172
-  %176 = getelementptr i8, ptr addrspace(1) %175, i16 2
-  %177 = getelementptr i8, ptr addrspace(1) %175, i16 4
-  %178 = load i16, ptr addrspace(1) %177, !tbaa !60
-  store i16 %178, ptr addrspace(1) %176, !tbaa !60
-  %179 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"G%", i16 2), !tbaa !2
-  %180 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"G%", i16 10), !tbaa !2
-  %181 = inttoptr i16 %179 to ptr addrspace(2)
-  %182 = addrspacecast ptr addrspace(2) %181 to ptr addrspace(1)
-  %183 = getelementptr i8, ptr addrspace(1) %182, i16 %180
-  %184 = getelementptr i8, ptr addrspace(1) %183, i16 2
-  %185 = getelementptr i8, ptr addrspace(1) %183, i16 4
-  %186 = load i16, ptr addrspace(1) %185, !tbaa !62
-  store i16 %186, ptr addrspace(1) %184, !tbaa !62
-  %187 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"B%", i16 2), !tbaa !2
-  %188 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"B%", i16 10), !tbaa !2
-  %189 = inttoptr i16 %187 to ptr addrspace(2)
-  %190 = addrspacecast ptr addrspace(2) %189 to ptr addrspace(1)
-  %191 = getelementptr i8, ptr addrspace(1) %190, i16 %188
-  %192 = getelementptr i8, ptr addrspace(1) %191, i16 2
-  %193 = getelementptr i8, ptr addrspace(1) %191, i16 4
-  %194 = load i16, ptr addrspace(1) %193, !tbaa !64
-  store i16 %194, ptr addrspace(1) %192, !tbaa !64
-  %195 = tail call cc 1000 addrspace(1) ptr @llrm.qb.B$RND0()
-  %196 = load float, ptr %195
-  %197 = fmul float %196, 6.300000e+01
-  %198 = tail call float @llvm.rint.f32(float %197)
-  %199 = fcmp olt float %197, %198
-  %200 = sext i1 %199 to i16
-  %201 = sitofp i16 %200 to float
-  %202 = fadd float %198, %201
-  %203 = fadd float %202, 1.000000e+00
-  %204 = tail call i16 @llvm.lrint.i16.f32(float %203)
-  store i16 %204, ptr addrspace(1) %177, !tbaa !60
-  %205 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"G%", i16 2), !tbaa !2
-  %206 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"G%", i16 10), !tbaa !2
-  %207 = inttoptr i16 %205 to ptr addrspace(2)
-  %208 = addrspacecast ptr addrspace(2) %207 to ptr addrspace(1)
-  %209 = getelementptr i8, ptr addrspace(1) %208, i16 %206
-  %210 = getelementptr i8, ptr addrspace(1) %209, i16 4
-  %211 = tail call cc 1000 addrspace(1) ptr @llrm.qb.B$RND0()
-  %212 = load float, ptr %211
-  %213 = fmul float %212, 6.300000e+01
-  %214 = tail call float @llvm.rint.f32(float %213)
-  %215 = fcmp olt float %213, %214
-  %216 = sext i1 %215 to i16
-  %217 = sitofp i16 %216 to float
-  %218 = fadd float %214, %217
-  %219 = fadd float %218, 1.000000e+00
-  %220 = tail call i16 @llvm.lrint.i16.f32(float %219)
-  store i16 %220, ptr addrspace(1) %210, !tbaa !62
-  %221 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"B%", i16 2), !tbaa !2
-  %222 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"B%", i16 10), !tbaa !2
-  %223 = inttoptr i16 %221 to ptr addrspace(2)
-  %224 = addrspacecast ptr addrspace(2) %223 to ptr addrspace(1)
-  %225 = getelementptr i8, ptr addrspace(1) %224, i16 %222
-  %226 = getelementptr i8, ptr addrspace(1) %225, i16 4
-  %227 = tail call cc 1000 addrspace(1) ptr @llrm.qb.B$RND0()
-  %228 = load float, ptr %227
-  %229 = fmul float %228, 6.300000e+01
-  %230 = tail call float @llvm.rint.f32(float %229)
-  %231 = fcmp olt float %229, %230
-  %232 = sext i1 %231 to i16
-  %233 = sitofp i16 %232 to float
-  %234 = fadd float %230, %233
-  %235 = fadd float %234, 1.000000e+00
-  %236 = tail call i16 @llvm.lrint.i16.f32(float %235)
-  store i16 %236, ptr addrspace(1) %226, !tbaa !64
+  %151 = tail call cc 1000 addrspace(1) ptr @llrm.qb.B$RND0()
+  %152 = load float, ptr %151
+  %153 = fmul float %152, 2.500000e+01
+  %154 = fadd float %153, 1.000000e+00
+  %155 = tail call float @llvm.rint.f32(float %154)
+  %156 = fcmp olt float %154, %155
+  %157 = sitofp i1 %156 to float
+  %158 = fadd float %155, %157
+  %159 = tail call i16 @llvm.lrint.i16.f32(float %158)
+  %160 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"R%", i16 2), !tbaa !2
+  %161 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"R%", i16 10), !tbaa !2
+  %162 = inttoptr i16 %160 to ptr addrspace(2), !llrm.descriptor !91
+  %163 = addrspacecast ptr addrspace(2) %162 to ptr addrspace(1)
+  %164 = getelementptr i8, ptr addrspace(1) %163, i16 %161
+  %165 = getelementptr i8, ptr addrspace(1) %164, i16 2
+  %166 = getelementptr i8, ptr addrspace(1) %164, i16 4
+  %167 = load i16, ptr addrspace(1) %166, !tbaa !64
+  store i16 %167, ptr addrspace(1) %165, !tbaa !64
+  %168 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"G%", i16 2), !tbaa !2
+  %169 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"G%", i16 10), !tbaa !2
+  %170 = inttoptr i16 %168 to ptr addrspace(2), !llrm.descriptor !91
+  %171 = addrspacecast ptr addrspace(2) %170 to ptr addrspace(1)
+  %172 = getelementptr i8, ptr addrspace(1) %171, i16 %169
+  %173 = getelementptr i8, ptr addrspace(1) %172, i16 2
+  %174 = getelementptr i8, ptr addrspace(1) %172, i16 4
+  %175 = load i16, ptr addrspace(1) %174, !tbaa !66
+  store i16 %175, ptr addrspace(1) %173, !tbaa !66
+  %176 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"B%", i16 2), !tbaa !2
+  %177 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"B%", i16 10), !tbaa !2
+  %178 = inttoptr i16 %176 to ptr addrspace(2), !llrm.descriptor !91
+  %179 = addrspacecast ptr addrspace(2) %178 to ptr addrspace(1)
+  %180 = getelementptr i8, ptr addrspace(1) %179, i16 %177
+  %181 = getelementptr i8, ptr addrspace(1) %180, i16 2
+  %182 = getelementptr i8, ptr addrspace(1) %180, i16 4
+  %183 = load i16, ptr addrspace(1) %182, !tbaa !68
+  store i16 %183, ptr addrspace(1) %181, !tbaa !68
+  %184 = tail call cc 1000 addrspace(1) ptr @llrm.qb.B$RND0()
+  %185 = load float, ptr %184
+  %186 = fmul float %185, 6.300000e+01
+  %187 = tail call float @llvm.rint.f32(float %186)
+  %188 = fcmp olt float %186, %187
+  %189 = sitofp i1 %188 to float
+  %190 = fadd float %187, %189
+  %191 = fadd float %190, 1.000000e+00
+  %192 = tail call i16 @llvm.lrint.i16.f32(float %191)
+  store i16 %192, ptr addrspace(1) %166, !tbaa !64
+  %193 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"G%", i16 2), !tbaa !2
+  %194 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"G%", i16 10), !tbaa !2
+  %195 = inttoptr i16 %193 to ptr addrspace(2), !llrm.descriptor !91
+  %196 = addrspacecast ptr addrspace(2) %195 to ptr addrspace(1)
+  %197 = getelementptr i8, ptr addrspace(1) %196, i16 %194
+  %198 = getelementptr i8, ptr addrspace(1) %197, i16 4
+  %199 = tail call cc 1000 addrspace(1) ptr @llrm.qb.B$RND0()
+  %200 = load float, ptr %199
+  %201 = fmul float %200, 6.300000e+01
+  %202 = tail call float @llvm.rint.f32(float %201)
+  %203 = fcmp olt float %201, %202
+  %204 = sitofp i1 %203 to float
+  %205 = fadd float %202, %204
+  %206 = fadd float %205, 1.000000e+00
+  %207 = tail call i16 @llvm.lrint.i16.f32(float %206)
+  store i16 %207, ptr addrspace(1) %198, !tbaa !66
+  %208 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"B%", i16 2), !tbaa !2
+  %209 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"B%", i16 10), !tbaa !2
+  %210 = inttoptr i16 %208 to ptr addrspace(2), !llrm.descriptor !91
+  %211 = addrspacecast ptr addrspace(2) %210 to ptr addrspace(1)
+  %212 = getelementptr i8, ptr addrspace(1) %211, i16 %209
+  %213 = getelementptr i8, ptr addrspace(1) %212, i16 4
+  %214 = tail call cc 1000 addrspace(1) ptr @llrm.qb.B$RND0()
+  %215 = load float, ptr %214
+  %216 = fmul float %215, 6.300000e+01
+  %217 = tail call float @llvm.rint.f32(float %216)
+  %218 = fcmp olt float %216, %217
+  %219 = sitofp i1 %218 to float
+  %220 = fadd float %217, %219
+  %221 = fadd float %220, 1.000000e+00
+  %222 = tail call i16 @llvm.lrint.i16.f32(float %221)
+  store i16 %222, ptr addrspace(1) %213, !tbaa !68
   br label %b75
 
 b72:
-  %237 = icmp eq i16 %157, %153
-  %238 = icmp ugt i16 %152, 159
-  %239 = icmp ult i16 %152, 184
-  %240 = and i1 %238, %239
-  %241 = and i1 %240, %237
-  br i1 %241, label %b73, label %b75
+  %223 = icmp eq i16 %147, %143
+  %224 = add nsw i16 %142, -160
+  %225 = icmp ult i16 %224, 24
+  %226 = and i1 %225, %223
+  br i1 %226, label %b73, label %b75
 
 b73:
-  %242 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"R%", i16 2), !tbaa !2
-  %243 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"R%", i16 10), !tbaa !2
-  %244 = inttoptr i16 %242 to ptr addrspace(2)
-  %245 = addrspacecast ptr addrspace(2) %244 to ptr addrspace(1)
-  %246 = getelementptr i8, ptr addrspace(1) %245, i16 %243
-  %247 = getelementptr i8, ptr addrspace(1) %246, i16 2
-  %248 = getelementptr i8, ptr addrspace(1) %246, i16 4
-  %249 = load i16, ptr addrspace(1) %248, !tbaa !60
-  store i16 %249, ptr addrspace(1) %247, !tbaa !60
-  %250 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"G%", i16 2), !tbaa !2
-  %251 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"G%", i16 10), !tbaa !2
-  %252 = inttoptr i16 %250 to ptr addrspace(2)
-  %253 = addrspacecast ptr addrspace(2) %252 to ptr addrspace(1)
-  %254 = getelementptr i8, ptr addrspace(1) %253, i16 %251
-  %255 = getelementptr i8, ptr addrspace(1) %254, i16 2
-  %256 = getelementptr i8, ptr addrspace(1) %254, i16 4
-  %257 = load i16, ptr addrspace(1) %256, !tbaa !62
-  store i16 %257, ptr addrspace(1) %255, !tbaa !62
-  %258 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"B%", i16 2), !tbaa !2
-  %259 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"B%", i16 10), !tbaa !2
-  %260 = inttoptr i16 %258 to ptr addrspace(2)
-  %261 = addrspacecast ptr addrspace(2) %260 to ptr addrspace(1)
-  %262 = getelementptr i8, ptr addrspace(1) %261, i16 %259
-  %263 = getelementptr i8, ptr addrspace(1) %262, i16 2
-  %264 = getelementptr i8, ptr addrspace(1) %262, i16 4
-  %265 = load i16, ptr addrspace(1) %264, !tbaa !64
-  store i16 %265, ptr addrspace(1) %263, !tbaa !64
-  store i16 0, ptr addrspace(1) %248, !tbaa !60
-  store i16 0, ptr addrspace(1) %256, !tbaa !62
-  store i16 0, ptr addrspace(1) %264, !tbaa !64
+  %227 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"R%", i16 2), !tbaa !2
+  %228 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"R%", i16 10), !tbaa !2
+  %229 = inttoptr i16 %227 to ptr addrspace(2), !llrm.descriptor !91
+  %230 = addrspacecast ptr addrspace(2) %229 to ptr addrspace(1)
+  %231 = getelementptr i8, ptr addrspace(1) %230, i16 %228
+  %232 = getelementptr i8, ptr addrspace(1) %231, i16 2
+  %233 = getelementptr i8, ptr addrspace(1) %231, i16 4
+  %234 = load i16, ptr addrspace(1) %233, !tbaa !64
+  store i16 %234, ptr addrspace(1) %232, !tbaa !64
+  %235 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"G%", i16 2), !tbaa !2
+  %236 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"G%", i16 10), !tbaa !2
+  %237 = inttoptr i16 %235 to ptr addrspace(2), !llrm.descriptor !91
+  %238 = addrspacecast ptr addrspace(2) %237 to ptr addrspace(1)
+  %239 = getelementptr i8, ptr addrspace(1) %238, i16 %236
+  %240 = getelementptr i8, ptr addrspace(1) %239, i16 2
+  %241 = getelementptr i8, ptr addrspace(1) %239, i16 4
+  %242 = load i16, ptr addrspace(1) %241, !tbaa !66
+  store i16 %242, ptr addrspace(1) %240, !tbaa !66
+  %243 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"B%", i16 2), !tbaa !2
+  %244 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"B%", i16 10), !tbaa !2
+  %245 = inttoptr i16 %243 to ptr addrspace(2), !llrm.descriptor !91
+  %246 = addrspacecast ptr addrspace(2) %245 to ptr addrspace(1)
+  %247 = getelementptr i8, ptr addrspace(1) %246, i16 %244
+  %248 = getelementptr i8, ptr addrspace(1) %247, i16 2
+  %249 = getelementptr i8, ptr addrspace(1) %247, i16 4
+  %250 = load i16, ptr addrspace(1) %249, !tbaa !68
+  store i16 %250, ptr addrspace(1) %248, !tbaa !68
+  store i16 0, ptr addrspace(1) %233, !tbaa !64
+  store i16 0, ptr addrspace(1) %241, !tbaa !66
+  store i16 0, ptr addrspace(1) %249, !tbaa !68
   br label %b75
 
 b75:
-  %266 = phi i16 [ 25, %b73 ], [ %153, %b72 ], [ %170, %b72.thread ]
-  %267 = phi i16 [ 0, %b73 ], [ %157, %b72 ], [ 0, %b72.thread ]
-  %268 = phi i16 [ 1, %b73 ], [ %155, %b72 ], [ %155, %b72.thread ]
-  %269 = icmp ugt i16 %152, 184
-  %270 = sub nsw i16 0, %268
-  %271 = icmp slt i16 %267, %266
-  %272 = xor i1 %269, true
-  %273 = or i1 %271, %272
-  %274 = select i1 %273, i16 0, i16 %270
-  %275 = icmp ne i16 %274, 0
-  %276 = icmp ugt i16 %152, 209
-  %or.cond = or i1 %276, %275
-  br i1 %or.cond, label %b2, label %b82
+  %251 = phi i16 [ 25, %b73 ], [ %143, %b72 ], [ %159, %b72.thread ]
+  %252 = phi i16 [ 0, %b73 ], [ %147, %b72 ], [ 0, %b72.thread ]
+  %253 = phi i16 [ 1, %b73 ], [ %145, %b72 ], [ %145, %b72.thread ]
+  %254 = icmp samesign ugt i16 %142, 184
+  %255 = icmp sge i16 %252, %251
+  %256 = and i1 %254, %255
+  %257 = icmp ne i16 %253, 0
+  %258 = select i1 %256, i1 %257, i1 false
+  %259 = icmp samesign ugt i16 %142, 209
+  %260 = or i1 %259, %258
+  br i1 %260, label %b2, label %b82
 
 b82:
-  %277 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"R%", i16 2), !tbaa !2
-  %278 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"R%", i16 10), !tbaa !2
-  %279 = inttoptr i16 %277 to ptr addrspace(2)
-  %280 = addrspacecast ptr addrspace(2) %279 to ptr addrspace(1)
-  %281 = getelementptr i8, ptr addrspace(1) %280, i16 %278
-  %282 = getelementptr i8, ptr addrspace(1) %281, i16 2
-  %283 = load i16, ptr addrspace(1) %282, !tbaa !60
-  %284 = getelementptr i8, ptr addrspace(1) %281, i16 4
-  %285 = load i16, ptr addrspace(1) %284, !tbaa !60
-  %286 = sub i16 %285, %283
-  %287 = sitofp i16 %286 to float
-  %288 = sitofp i16 %266 to float
-  %289 = fdiv float %287, %288
-  %290 = sitofp i16 %267 to float
-  %291 = fmul float %289, %290
-  %292 = sitofp i16 %283 to float
+  %261 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"R%", i16 2), !tbaa !2
+  %262 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"R%", i16 10), !tbaa !2
+  %263 = inttoptr i16 %261 to ptr addrspace(2), !llrm.descriptor !91
+  %264 = addrspacecast ptr addrspace(2) %263 to ptr addrspace(1)
+  %265 = getelementptr i8, ptr addrspace(1) %264, i16 %262
+  %266 = getelementptr i8, ptr addrspace(1) %265, i16 2
+  %267 = load i16, ptr addrspace(1) %266, !tbaa !64
+  %268 = getelementptr i8, ptr addrspace(1) %265, i16 4
+  %269 = load i16, ptr addrspace(1) %268, !tbaa !64
+  %270 = sub i16 %269, %267
+  %271 = sitofp i16 %270 to float
+  %272 = sitofp i16 %251 to float
+  %273 = fdiv float %271, %272
+  %274 = sitofp i16 %252 to float
+  %275 = fmul float %273, %274
+  %276 = sitofp i16 %267 to float
+  %277 = fadd float %275, %276
+  %278 = tail call i16 @llvm.lrint.i16.f32(float %277)
+  %279 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"G%", i16 2), !tbaa !2
+  %280 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"G%", i16 10), !tbaa !2
+  %281 = inttoptr i16 %279 to ptr addrspace(2), !llrm.descriptor !91
+  %282 = addrspacecast ptr addrspace(2) %281 to ptr addrspace(1)
+  %283 = getelementptr i8, ptr addrspace(1) %282, i16 %280
+  %284 = getelementptr i8, ptr addrspace(1) %283, i16 2
+  %285 = load i16, ptr addrspace(1) %284, !tbaa !66
+  %286 = getelementptr i8, ptr addrspace(1) %283, i16 4
+  %287 = load i16, ptr addrspace(1) %286, !tbaa !66
+  %288 = sub i16 %287, %285
+  %289 = sitofp i16 %288 to float
+  %290 = fdiv float %289, %272
+  %291 = fmul float %290, %274
+  %292 = sitofp i16 %285 to float
   %293 = fadd float %291, %292
   %294 = tail call i16 @llvm.lrint.i16.f32(float %293)
-  %295 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"G%", i16 2), !tbaa !2
-  %296 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"G%", i16 10), !tbaa !2
-  %297 = inttoptr i16 %295 to ptr addrspace(2)
+  %295 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"B%", i16 2), !tbaa !2
+  %296 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"B%", i16 10), !tbaa !2
+  %297 = inttoptr i16 %295 to ptr addrspace(2), !llrm.descriptor !91
   %298 = addrspacecast ptr addrspace(2) %297 to ptr addrspace(1)
   %299 = getelementptr i8, ptr addrspace(1) %298, i16 %296
   %300 = getelementptr i8, ptr addrspace(1) %299, i16 2
-  %301 = load i16, ptr addrspace(1) %300, !tbaa !62
+  %301 = load i16, ptr addrspace(1) %300, !tbaa !68
   %302 = getelementptr i8, ptr addrspace(1) %299, i16 4
-  %303 = load i16, ptr addrspace(1) %302, !tbaa !62
+  %303 = load i16, ptr addrspace(1) %302, !tbaa !68
   %304 = sub i16 %303, %301
   %305 = sitofp i16 %304 to float
-  %306 = fdiv float %305, %288
-  %307 = fmul float %306, %290
+  %306 = fdiv float %305, %272
+  %307 = fmul float %306, %274
   %308 = sitofp i16 %301 to float
   %309 = fadd float %307, %308
   %310 = tail call i16 @llvm.lrint.i16.f32(float %309)
-  %311 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"B%", i16 2), !tbaa !2
-  %312 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"B%", i16 10), !tbaa !2
-  %313 = inttoptr i16 %311 to ptr addrspace(2)
-  %314 = addrspacecast ptr addrspace(2) %313 to ptr addrspace(1)
-  %315 = getelementptr i8, ptr addrspace(1) %314, i16 %312
-  %316 = getelementptr i8, ptr addrspace(1) %315, i16 2
-  %317 = load i16, ptr addrspace(1) %316, !tbaa !64
-  %318 = getelementptr i8, ptr addrspace(1) %315, i16 4
-  %319 = load i16, ptr addrspace(1) %318, !tbaa !64
-  %320 = sub i16 %319, %317
-  %321 = sitofp i16 %320 to float
-  %322 = fdiv float %321, %288
-  %323 = fmul float %322, %290
-  %324 = sitofp i16 %317 to float
-  %325 = fadd float %323, %324
-  %326 = tail call i16 @llvm.lrint.i16.f32(float %325)
-  %327 = icmp eq i16 %294, 0
-  %spec.store.select = select i1 %327, i16 1, i16 %294
-  %328 = icmp eq i16 %310, 0
-  %spec.store.select1 = select i1 %328, i16 1, i16 %310
-  %329 = icmp eq i16 %326, 0
-  %spec.store.select2 = select i1 %329, i16 1, i16 %326
-  %330 = sitofp i16 %spec.store.select to float
-  %331 = fdiv float 6.300000e+01, %330
-  %332 = sitofp i16 %spec.store.select1 to float
-  %333 = fdiv float 6.300000e+01, %332
-  %334 = sitofp i16 %spec.store.select2 to float
-  %335 = fdiv float 6.300000e+01, %334
+  %311 = tail call i16 @llvm.umax.i16(i16 %278, i16 1)
+  %312 = tail call i16 @llvm.umax.i16(i16 %294, i16 1)
+  %313 = tail call i16 @llvm.umax.i16(i16 %310, i16 1)
+  %314 = sitofp i16 %311 to float
+  %315 = fdiv float 6.300000e+01, %314
+  %316 = sitofp i16 %312 to float
+  %317 = fdiv float 6.300000e+01, %316
+  %318 = sitofp i16 %313 to float
+  %319 = fdiv float 6.300000e+01, %318
   br label %b96
 
-b96:
-  %336 = phi i16 [ %353, %b100 ], [ 127, %b82 ]
-  %337 = phi i16 [ 128, %b82 ], [ %352, %b100 ]
-  %tmp = trunc i16 %337 to i8
-  tail call void @llrm.ia16.out.i8(i16 968, i8 %tmp) memory(inaccessiblemem: readwrite)
-  %338 = icmp samesign ult i16 %337, 192
-  br i1 %338, label %b98, label %b99
-
-b97:
-  %339 = uitofp nneg i16 %156 to float
+320:
+  %321 = uitofp nneg i16 %146 to float
   br label %b104
 
+b96:
+  %322 = phi i16 [ %338, %b100 ], [ 127, %b82 ]
+  %323 = phi i16 [ 128, %b82 ], [ %337, %b100 ]
+  %tmp = trunc i16 %323 to i8
+  tail call void @llrm.ia16.out.i8(i16 968, i8 %tmp) memory(inaccessiblemem: readwrite)
+  %324 = icmp samesign ult i16 %323, 192
+  br i1 %324, label %b98, label %b99
+
 b98:
-  %340 = add i16 %337, -128
-  %341 = sitofp i16 %340 to float
+  %325 = add i16 %323, -128
+  %326 = sitofp i16 %325 to float
   br label %b100
 
 b99:
-  %342 = uitofp nneg i16 %336 to float
+  %327 = uitofp nneg i16 %322 to float
   br label %b100
 
 b100:
-  %sink19 = phi float [ %341, %b98 ], [ %342, %b99 ]
-  %343 = fdiv float %sink19, %331
-  %344 = tail call i16 @llvm.lrint.i16.f32(float %343)
-  %345 = trunc i16 %344 to i8
-  tail call void @llrm.ia16.out.i8(i16 969, i8 %345) memory(inaccessiblemem: readwrite)
-  %346 = fdiv float %sink19, %333
-  %347 = tail call i16 @llvm.lrint.i16.f32(float %346)
-  %348 = trunc i16 %347 to i8
-  tail call void @llrm.ia16.out.i8(i16 969, i8 %348) memory(inaccessiblemem: readwrite)
-  %349 = fdiv float %sink19, %335
-  %350 = tail call i16 @llvm.lrint.i16.f32(float %349)
-  %351 = trunc i16 %350 to i8
-  tail call void @llrm.ia16.out.i8(i16 969, i8 %351) memory(inaccessiblemem: readwrite)
-  %352 = add nuw nsw i16 %337, 1
-  %353 = add nsw i16 %336, -1
-  %exitcond3 = icmp eq i16 %353, -1
-  br i1 %exitcond3, label %b97, label %b96
+  %sink19 = phi float [ %326, %b98 ], [ %327, %b99 ]
+  %328 = fdiv float %sink19, %315
+  %329 = tail call i16 @llvm.lrint.i16.f32(float %328)
+  %330 = trunc i16 %329 to i8
+  tail call void @llrm.ia16.out.i8(i16 969, i8 %330) memory(inaccessiblemem: readwrite)
+  %331 = fdiv float %sink19, %317
+  %332 = tail call i16 @llvm.lrint.i16.f32(float %331)
+  %333 = trunc i16 %332 to i8
+  tail call void @llrm.ia16.out.i8(i16 969, i8 %333) memory(inaccessiblemem: readwrite)
+  %334 = fdiv float %sink19, %319
+  %335 = tail call i16 @llvm.lrint.i16.f32(float %334)
+  %336 = trunc i16 %335 to i8
+  tail call void @llrm.ia16.out.i8(i16 969, i8 %336) memory(inaccessiblemem: readwrite)
+  %337 = add nuw nsw i16 %323, 1
+  %338 = add nsw i16 %322, -1
+  %exitcond7 = icmp eq i16 %338, -1
+  br i1 %exitcond7, label %320, label %b96
 
 b104:
-  %354 = phi i16 [ %387, %b109 ], [ -14, %b97 ]
-  %355 = getelementptr i8, ptr @"DSX%", i16 %354
-  %356 = getelementptr i8, ptr %355, i16 16
-  %357 = load i16, ptr %356, !tbaa !2
-  %358 = sitofp i16 %357 to float
-  %359 = fdiv float %339, %358
-  %360 = tail call float @llvm.fabs.f32(float %359)
-  %361 = fcmp ogt float %360, 0x41E0000000000000
-  br i1 %361, label %b106, label %b107
+  %339 = phi i16 [ %372, %b109 ], [ -14, %320 ]
+  %340 = getelementptr i8, ptr @"DSX%", i16 %339
+  %341 = getelementptr i8, ptr %340, i16 16
+  %342 = load i16, ptr %341, !tbaa !4
+  %343 = sitofp i16 %342 to float
+  %344 = fdiv float %321, %343
+  %345 = tail call float @llvm.fabs.f32(float %344)
+  %346 = fcmp ogt float %345, 0x41E0000000000000
+  br i1 %346, label %b106, label %b107, !prof !83
 
 b106:
   tail call cc 1000 addrspace(1) void @llrm.qb.B$SERR(i16 5) cold
   unreachable
 
 b107:
-  %362 = tail call float @llvm.sin.f32(float %359)
-  %363 = getelementptr i8, ptr @"PSX%", i16 %354
-  %364 = getelementptr i8, ptr %363, i16 16
-  %365 = load i16, ptr %364, !tbaa !2
-  %366 = sitofp i16 %365 to float
-  %367 = fmul float %362, %366
-  %368 = tail call i16 @llvm.lrint.i16.f32(float %367)
-  %369 = getelementptr i8, ptr @"XP1%", i16 %354
-  %370 = getelementptr i8, ptr %369, i16 16
-  store i16 %368, ptr %370, !tbaa !2
-  %371 = getelementptr i8, ptr @"DSY%", i16 %354
-  %372 = getelementptr i8, ptr %371, i16 16
-  %373 = load i16, ptr %372, !tbaa !2
-  %374 = sitofp i16 %373 to float
-  %375 = fdiv float %339, %374
-  %376 = tail call float @llvm.fabs.f32(float %375)
-  %377 = fcmp ogt float %376, 0x41E0000000000000
-  br i1 %377, label %b108, label %b109
+  %347 = tail call float @llvm.sin.f32(float %344)
+  %348 = getelementptr i8, ptr @"PSX%", i16 %339
+  %349 = getelementptr i8, ptr %348, i16 16
+  %350 = load i16, ptr %349, !tbaa !4
+  %351 = sitofp i16 %350 to float
+  %352 = fmul float %347, %351
+  %353 = tail call i16 @llvm.lrint.i16.f32(float %352)
+  %354 = getelementptr i8, ptr @"XP1%", i16 %339
+  %355 = getelementptr i8, ptr %354, i16 16
+  store i16 %353, ptr %355, !tbaa !4
+  %356 = getelementptr i8, ptr @"DSY%", i16 %339
+  %357 = getelementptr i8, ptr %356, i16 16
+  %358 = load i16, ptr %357, !tbaa !4
+  %359 = sitofp i16 %358 to float
+  %360 = fdiv float %321, %359
+  %361 = tail call float @llvm.fabs.f32(float %360)
+  %362 = fcmp ogt float %361, 0x41E0000000000000
+  br i1 %362, label %b108, label %b109, !prof !83
 
 b108:
   tail call cc 1000 addrspace(1) void @llrm.qb.B$SERR(i16 5) cold
   unreachable
 
 b109:
-  %378 = tail call float @llvm.sin.f32(float %375)
-  %379 = getelementptr i8, ptr @"PSY%", i16 %354
-  %380 = getelementptr i8, ptr %379, i16 16
-  %381 = load i16, ptr %380, !tbaa !2
-  %382 = sitofp i16 %381 to float
-  %383 = fmul float %378, %382
-  %384 = tail call i16 @llvm.lrint.i16.f32(float %383)
-  %385 = getelementptr i8, ptr @"YP1%", i16 %354
-  %386 = getelementptr i8, ptr %385, i16 16
-  store i16 %384, ptr %386, !tbaa !2
-  %387 = add nsw i16 %354, 2
-  %exitcond2 = icmp eq i16 %387, 0
-  br i1 %exitcond2, label %388, label %b104
+  %363 = tail call float @llvm.sin.f32(float %360)
+  %364 = getelementptr i8, ptr @"PSY%", i16 %339
+  %365 = getelementptr i8, ptr %364, i16 16
+  %366 = load i16, ptr %365, !tbaa !4
+  %367 = sitofp i16 %366 to float
+  %368 = fmul float %363, %367
+  %369 = tail call i16 @llvm.lrint.i16.f32(float %368)
+  %370 = getelementptr i8, ptr @"YP1%", i16 %339
+  %371 = getelementptr i8, ptr %370, i16 16
+  store i16 %369, ptr %371, !tbaa !4
+  %372 = add nsw i16 %339, 2
+  %exitcond8 = icmp eq i16 %372, 0
+  br i1 %exitcond8, label %373, label %b104
 
-388:
+373:
   br label %b113
 
 b113:
-  %389 = phi i16 [ %521, %b119 ], [ 0, %388 ]
-  %390 = phi i16 [ %392, %b119 ], [ 0, %388 ]
-  %391 = add nuw nsw i16 %390, -24576
-  store i16 %391, ptr @b$seg, !tbaa !2
-  %392 = add nuw nsw i16 %390, 20
-  %393 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"YP1%", i16 2), !tbaa !2
-  %394 = sub i16 %389, %393
-  %395 = getelementptr [2 x i8], ptr @"FSIN3%", i16 %394
-  %396 = getelementptr i8, ptr %395, i16 1280
-  %397 = load i16, ptr %396, !tbaa !2
-  store i16 %397, ptr @"YY%.0", !tbaa !2
-  %398 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"YP1%", i16 4), !tbaa !2
-  %399 = sub i16 %389, %398
-  %400 = getelementptr [2 x i8], ptr @"FSIN3%", i16 %399
-  %401 = getelementptr i8, ptr %400, i16 1280
-  %402 = load i16, ptr %401, !tbaa !2
-  store i16 %402, ptr @"YY%.1", !tbaa !2
-  %403 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"YP1%", i16 6), !tbaa !2
-  %404 = sub i16 %389, %403
-  %405 = getelementptr [2 x i8], ptr @"FSIN3%", i16 %404
-  %406 = getelementptr i8, ptr %405, i16 1280
-  %407 = load i16, ptr %406, !tbaa !2
-  store i16 %407, ptr @"YY%.2", !tbaa !2
-  %408 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"YP1%", i16 8), !tbaa !2
-  %409 = sub i16 %389, %408
-  %410 = getelementptr [2 x i8], ptr @"FSIN3%", i16 %409
-  %411 = getelementptr i8, ptr %410, i16 1280
-  %412 = load i16, ptr %411, !tbaa !2
-  %413 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"YP1%", i16 10), !tbaa !2
-  %414 = sub i16 %389, %413
-  %415 = getelementptr [2 x i8], ptr @"FSIN3%", i16 %414
-  %416 = getelementptr i8, ptr %415, i16 1280
-  %417 = load i16, ptr %416, !tbaa !2
-  %418 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"YP1%", i16 12), !tbaa !2
-  %419 = sub i16 %389, %418
-  %420 = getelementptr [2 x i8], ptr @"FSIN3%", i16 %419
-  %421 = getelementptr i8, ptr %420, i16 1280
-  %422 = load i16, ptr %421, !tbaa !2
-  %423 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"YP1%", i16 14), !tbaa !2
-  %424 = sub i16 %389, %423
-  %425 = getelementptr [2 x i8], ptr @"FSIN3%", i16 %424
-  %426 = getelementptr i8, ptr %425, i16 1280
-  %427 = load i16, ptr %426, !tbaa !2
-  %428 = getelementptr [2 x i8], ptr @"SP%", i16 %412
-  %429 = getelementptr [2 x i8], ptr @"SP%", i16 %417
-  %430 = getelementptr [2 x i8], ptr @"SP%", i16 %422
-  %431 = getelementptr [2 x i8], ptr @"SP%", i16 %427
+  %374 = phi i16 [ %507, %b119 ], [ 0, %373 ]
+  %375 = phi i16 [ %506, %b119 ], [ 0, %373 ]
+  %376 = add nuw nsw i16 %375, -24576
+  store i16 %376, ptr @b$seg, !tbaa !2
+  %377 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"YP1%", i16 2), !tbaa !4
+  %378 = sub i16 %374, %377
+  %379 = getelementptr [2 x i8], ptr @"FSIN3%", i16 %378
+  %380 = getelementptr i8, ptr %379, i16 1280
+  %381 = load i16, ptr %380, !tbaa !4
+  store i16 %381, ptr getelementptr inbounds nuw (i8, ptr @"YY%", i16 2), !tbaa !4
+  %382 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"YP1%", i16 4), !tbaa !4
+  %383 = sub i16 %374, %382
+  %384 = getelementptr [2 x i8], ptr @"FSIN3%", i16 %383
+  %385 = getelementptr i8, ptr %384, i16 1280
+  %386 = load i16, ptr %385, !tbaa !4
+  store i16 %386, ptr getelementptr inbounds nuw (i8, ptr @"YY%", i16 4), !tbaa !4
+  %387 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"YP1%", i16 6), !tbaa !4
+  %388 = sub i16 %374, %387
+  %389 = getelementptr [2 x i8], ptr @"FSIN3%", i16 %388
+  %390 = getelementptr i8, ptr %389, i16 1280
+  %391 = load i16, ptr %390, !tbaa !4
+  store i16 %391, ptr getelementptr inbounds nuw (i8, ptr @"YY%", i16 6), !tbaa !4
+  %392 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"YP1%", i16 8), !tbaa !4
+  %393 = sub i16 %374, %392
+  %394 = getelementptr [2 x i8], ptr @"FSIN3%", i16 %393
+  %395 = getelementptr i8, ptr %394, i16 1280
+  %396 = load i16, ptr %395, !tbaa !4
+  store i16 %396, ptr getelementptr inbounds nuw (i8, ptr @"YY%", i16 8), !tbaa !4
+  %397 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"YP1%", i16 10), !tbaa !4
+  %398 = sub i16 %374, %397
+  %399 = getelementptr [2 x i8], ptr @"FSIN3%", i16 %398
+  %400 = getelementptr i8, ptr %399, i16 1280
+  %401 = load i16, ptr %400, !tbaa !4
+  store i16 %401, ptr getelementptr inbounds nuw (i8, ptr @"YY%", i16 10), !tbaa !4
+  %402 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"YP1%", i16 12), !tbaa !4
+  %403 = sub i16 %374, %402
+  %404 = getelementptr [2 x i8], ptr @"FSIN3%", i16 %403
+  %405 = getelementptr i8, ptr %404, i16 1280
+  %406 = load i16, ptr %405, !tbaa !4
+  store i16 %406, ptr getelementptr inbounds nuw (i8, ptr @"YY%", i16 12), !tbaa !4
+  %407 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"YP1%", i16 14), !tbaa !4
+  %408 = sub i16 %374, %407
+  %409 = getelementptr [2 x i8], ptr @"FSIN3%", i16 %408
+  %410 = getelementptr i8, ptr %409, i16 1280
+  %411 = load i16, ptr %410, !tbaa !4
+  store i16 %411, ptr getelementptr inbounds nuw (i8, ptr @"YY%", i16 14), !tbaa !4
   br label %b118
 
 b114:
-  %432 = load i16, ptr @"XIT%", !tbaa !2
-  %433 = icmp eq i16 %432, 0
-  br i1 %433, label %522, label %434
-
-434:
-  %435 = icmp eq i16 %432, 1
-  br i1 %435, label %b2, label %b68
+  %412 = load i16, ptr @"XIT%", !tbaa !2
+  switch i16 %412, label %b68 [
+    i16 0, label %b120
+    i16 1, label %b2
+  ]
 
 b118:
-  %436 = phi i16 [ %520, %b118 ], [ 0, %b113 ]
-  %437 = load i16, ptr @"YY%.0", !tbaa !2
-  %438 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"XP1%", i16 2), !tbaa !2
-  %439 = mul i16 %438, -2
-  %440 = shl nuw nsw i16 %436, 1
-  %441 = add i16 %439, %440
-  %442 = getelementptr i8, ptr @"FSIN2%", i16 %441
-  %443 = getelementptr i8, ptr %442, i16 1328
-  %444 = load i16, ptr %443, !tbaa !2
-  %445 = getelementptr [2 x i8], ptr @"SP%", i16 %437
-  %446 = getelementptr [2 x i8], ptr %445, i16 %444
-  %447 = load i16, ptr %446, !tbaa !2
-  %448 = load i16, ptr @"YY%.1", !tbaa !2
-  %449 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"XP1%", i16 4), !tbaa !2
-  %450 = mul i16 %449, -2
-  %451 = shl nuw nsw i16 %436, 1
-  %452 = add i16 %450, %451
-  %453 = getelementptr i8, ptr @"FSIN2%", i16 %452
-  %454 = getelementptr i8, ptr %453, i16 1328
-  %455 = load i16, ptr %454, !tbaa !2
-  %456 = getelementptr [2 x i8], ptr @"SP%", i16 %448
-  %457 = getelementptr [2 x i8], ptr %456, i16 %455
-  %458 = load i16, ptr %457, !tbaa !2
-  %459 = load i16, ptr @"YY%.2", !tbaa !2
-  %460 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"XP1%", i16 6), !tbaa !2
-  %461 = mul i16 %460, -2
-  %462 = shl nuw nsw i16 %436, 1
-  %463 = add i16 %461, %462
-  %464 = getelementptr i8, ptr @"FSIN2%", i16 %463
-  %465 = getelementptr i8, ptr %464, i16 1328
-  %466 = load i16, ptr %465, !tbaa !2
-  %467 = getelementptr [2 x i8], ptr @"SP%", i16 %459
-  %468 = getelementptr [2 x i8], ptr %467, i16 %466
-  %469 = load i16, ptr %468, !tbaa !2
-  %470 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"XP1%", i16 8), !tbaa !2
+  %413 = phi i16 [ %505, %b118 ], [ 0, %b113 ]
+  %414 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"YY%", i16 2), !tbaa !4
+  %415 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"XP1%", i16 2), !tbaa !4
+  %416 = mul i16 %415, -2
+  %417 = shl nuw nsw i16 %413, 1
+  %418 = add i16 %416, %417
+  %419 = getelementptr i8, ptr @"FSIN2%", i16 %418
+  %420 = getelementptr i8, ptr %419, i16 1328
+  %421 = load i16, ptr %420, !tbaa !4
+  %422 = getelementptr [2 x i8], ptr @"SP%", i16 %414
+  %423 = getelementptr [2 x i8], ptr %422, i16 %421
+  %424 = load i16, ptr %423, !tbaa !4
+  %425 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"YY%", i16 4), !tbaa !4
+  %426 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"XP1%", i16 4), !tbaa !4
+  %427 = mul i16 %426, -2
+  %428 = shl nuw nsw i16 %413, 1
+  %429 = add i16 %427, %428
+  %430 = getelementptr i8, ptr @"FSIN2%", i16 %429
+  %431 = getelementptr i8, ptr %430, i16 1328
+  %432 = load i16, ptr %431, !tbaa !4
+  %433 = getelementptr [2 x i8], ptr @"SP%", i16 %425
+  %434 = getelementptr [2 x i8], ptr %433, i16 %432
+  %435 = load i16, ptr %434, !tbaa !4
+  %436 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"YY%", i16 6), !tbaa !4
+  %437 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"XP1%", i16 6), !tbaa !4
+  %438 = mul i16 %437, -2
+  %439 = shl nuw nsw i16 %413, 1
+  %440 = add i16 %438, %439
+  %441 = getelementptr i8, ptr @"FSIN2%", i16 %440
+  %442 = getelementptr i8, ptr %441, i16 1328
+  %443 = load i16, ptr %442, !tbaa !4
+  %444 = getelementptr [2 x i8], ptr @"SP%", i16 %436
+  %445 = getelementptr [2 x i8], ptr %444, i16 %443
+  %446 = load i16, ptr %445, !tbaa !4
+  %447 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"YY%", i16 8), !tbaa !4
+  %448 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"XP1%", i16 8), !tbaa !4
+  %449 = mul i16 %448, -2
+  %450 = shl nuw nsw i16 %413, 1
+  %451 = add i16 %449, %450
+  %452 = getelementptr i8, ptr @"FSIN2%", i16 %451
+  %453 = getelementptr i8, ptr %452, i16 1328
+  %454 = load i16, ptr %453, !tbaa !4
+  %455 = getelementptr [2 x i8], ptr @"SP%", i16 %447
+  %456 = getelementptr [2 x i8], ptr %455, i16 %454
+  %457 = load i16, ptr %456, !tbaa !4
+  %458 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"YY%", i16 10), !tbaa !4
+  %459 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"XP1%", i16 10), !tbaa !4
+  %460 = mul i16 %459, -2
+  %461 = shl nuw nsw i16 %413, 1
+  %462 = add i16 %460, %461
+  %463 = getelementptr i8, ptr @"FSIN2%", i16 %462
+  %464 = getelementptr i8, ptr %463, i16 1328
+  %465 = load i16, ptr %464, !tbaa !4
+  %466 = getelementptr [2 x i8], ptr @"SP%", i16 %458
+  %467 = getelementptr [2 x i8], ptr %466, i16 %465
+  %468 = load i16, ptr %467, !tbaa !4
+  %469 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"YY%", i16 12), !tbaa !4
+  %470 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"XP1%", i16 12), !tbaa !4
   %471 = mul i16 %470, -2
-  %472 = shl nuw nsw i16 %436, 1
+  %472 = shl nuw nsw i16 %413, 1
   %473 = add i16 %471, %472
   %474 = getelementptr i8, ptr @"FSIN2%", i16 %473
   %475 = getelementptr i8, ptr %474, i16 1328
-  %476 = load i16, ptr %475, !tbaa !2
-  %477 = getelementptr [2 x i8], ptr %428, i16 %476
-  %478 = load i16, ptr %477, !tbaa !2
-  %479 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"XP1%", i16 10), !tbaa !2
-  %480 = mul i16 %479, -2
-  %481 = shl nuw nsw i16 %436, 1
-  %482 = add i16 %480, %481
-  %483 = getelementptr i8, ptr @"FSIN2%", i16 %482
-  %484 = getelementptr i8, ptr %483, i16 1328
-  %485 = load i16, ptr %484, !tbaa !2
-  %486 = getelementptr [2 x i8], ptr %429, i16 %485
-  %487 = load i16, ptr %486, !tbaa !2
-  %488 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"XP1%", i16 12), !tbaa !2
-  %489 = mul i16 %488, -2
-  %490 = shl nuw nsw i16 %436, 1
-  %491 = add i16 %489, %490
-  %492 = getelementptr i8, ptr @"FSIN2%", i16 %491
-  %493 = getelementptr i8, ptr %492, i16 1328
-  %494 = load i16, ptr %493, !tbaa !2
-  %495 = getelementptr [2 x i8], ptr %430, i16 %494
-  %496 = load i16, ptr %495, !tbaa !2
-  %497 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"XP1%", i16 14), !tbaa !2
-  %498 = mul i16 %497, -2
-  %499 = shl nuw nsw i16 %436, 1
-  %500 = add i16 %498, %499
-  %501 = getelementptr i8, ptr @"FSIN2%", i16 %500
-  %502 = getelementptr i8, ptr %501, i16 1328
-  %503 = load i16, ptr %502, !tbaa !2
-  %504 = getelementptr [2 x i8], ptr %431, i16 %503
-  %505 = load i16, ptr %504, !tbaa !2
-  %506 = getelementptr [2 x i8], ptr @"CD%", i16 %447
-  %507 = getelementptr [2 x i8], ptr %506, i16 %458
-  %508 = getelementptr [2 x i8], ptr %507, i16 %469
-  %509 = getelementptr [2 x i8], ptr %508, i16 %478
-  %510 = getelementptr [2 x i8], ptr %509, i16 %487
-  %511 = getelementptr [2 x i8], ptr %510, i16 %496
-  %512 = getelementptr [2 x i8], ptr %511, i16 %505
-  %513 = load i16, ptr %512, !tbaa !2
-  %514 = trunc i16 %513 to i8
-  %515 = load i16, ptr @b$seg, !tbaa !2
-  %516 = inttoptr i16 %515 to ptr addrspace(2)
-  %517 = addrspacecast ptr addrspace(2) %516 to ptr addrspace(1)
-  %518 = getelementptr i8, ptr addrspace(1) %517, i16 24
-  %519 = getelementptr i8, ptr addrspace(1) %518, i16 %436
-  store volatile i8 %514, ptr addrspace(1) %519
-  %520 = add nuw nsw i16 %436, 1
-  %exitcond = icmp eq i16 %520, 272
-  br i1 %exitcond, label %b119, label %b118
+  %476 = load i16, ptr %475, !tbaa !4
+  %477 = getelementptr [2 x i8], ptr @"SP%", i16 %469
+  %478 = getelementptr [2 x i8], ptr %477, i16 %476
+  %479 = load i16, ptr %478, !tbaa !4
+  %480 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"YY%", i16 14), !tbaa !4
+  %481 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"XP1%", i16 14), !tbaa !4
+  %482 = mul i16 %481, -2
+  %483 = shl nuw nsw i16 %413, 1
+  %484 = add i16 %482, %483
+  %485 = getelementptr i8, ptr @"FSIN2%", i16 %484
+  %486 = getelementptr i8, ptr %485, i16 1328
+  %487 = load i16, ptr %486, !tbaa !4
+  %488 = getelementptr [2 x i8], ptr @"SP%", i16 %480
+  %489 = getelementptr [2 x i8], ptr %488, i16 %487
+  %490 = load i16, ptr %489, !tbaa !4
+  %491 = getelementptr [2 x i8], ptr @"CD%", i16 %424
+  %492 = getelementptr [2 x i8], ptr %491, i16 %435
+  %493 = getelementptr [2 x i8], ptr %492, i16 %446
+  %494 = getelementptr [2 x i8], ptr %493, i16 %457
+  %495 = getelementptr [2 x i8], ptr %494, i16 %468
+  %496 = getelementptr [2 x i8], ptr %495, i16 %479
+  %497 = getelementptr [2 x i8], ptr %496, i16 %490
+  %498 = load i16, ptr %497, !tbaa !4
+  %499 = trunc i16 %498 to i8
+  %500 = load i16, ptr @b$seg, !tbaa !2
+  %501 = inttoptr i16 %500 to ptr addrspace(2)
+  %502 = addrspacecast ptr addrspace(2) %501 to ptr addrspace(1)
+  %503 = getelementptr i8, ptr addrspace(1) %502, i16 24
+  %504 = getelementptr i8, ptr addrspace(1) %503, i16 %413
+  store volatile i8 %499, ptr addrspace(1) %504
+  %505 = add nuw nsw i16 %413, 1
+  %exitcond9 = icmp eq i16 %505, 272
+  br i1 %exitcond9, label %b119, label %b118
 
 b119:
-  %521 = add nuw nsw i16 %389, 1
-  %exitcond1 = icmp eq i16 %521, 200
-  br i1 %exitcond1, label %b114, label %b113
+  %506 = add nuw nsw i16 %375, 20
+  %507 = add nuw nsw i16 %374, 1
+  %exitcond10 = icmp eq i16 %507, 200
+  br i1 %exitcond10, label %b114, label %b113
 
-522:
-  %523 = tail call i8 @llrm.ia16.in.i8(i16 96) memory(inaccessiblemem: readwrite)
-  %524 = icmp eq i8 %523, 1
-  br i1 %524, label %b122.thread, label %b122
+b120:
+  %508 = tail call i8 @llrm.ia16.in.i8(i16 96) memory(inaccessiblemem: readwrite)
+  %509 = icmp eq i8 %508, 1
+  br i1 %509, label %b122.thread, label %b122
 
 b122.thread:
   store i16 1, ptr @"XIT%", !tbaa !2
   br label %b2
 
 b122:
-  %525 = icmp eq i16 %432, 1
-  br i1 %525, label %b2, label %b68
+  %510 = icmp eq i16 %412, 1
+  br i1 %510, label %b2, label %b68
 }
 
-define cc 1000 void @DEEDLINESAX(ptr dereferenceable(2) nocapture readonly %0) addrspace(1) "llrm-fp-eval"="x87-extended" norecurse {
+define cc 1000 void @DEEDLINESAX(ptr dereferenceable(2) nonnull noundef nocapture nofree readonly "llrm.reads"="0:2" "llrm.writes"="" %0) addrspace(1) "llrm-fp-eval"="x87-extended" norecurse {
 b1:
   tail call cc 1000 addrspace(1) void @llrm.qb.B$N1I2(i16 20, i16 20)
   tail call cc 1000 addrspace(1) void @llrm.qb.B$N2I2(i16 25, i16 80)
@@ -6636,470 +5435,447 @@ b31:
   %14 = fmul float %13, 2.550000e+02
   %15 = tail call float @llvm.rint.f32(float %14)
   %16 = fcmp olt float %14, %15
-  %17 = sext i1 %16 to i16
-  %18 = sitofp i16 %17 to float
-  %19 = fadd float %15, %18
-  %20 = tail call i16 @llvm.lrint.i16.f32(float %19)
+  %17 = sitofp i1 %16 to float
+  %18 = fadd float %15, %17
+  %19 = tail call i16 @llvm.lrint.i16.f32(float %18)
   br label %b68
 
 b68:
-  %21 = phi i16 [ %20, %b31 ], [ 0, %b29 ]
+  %20 = phi i16 [ %19, %b31 ], [ 0, %b29 ]
   tail call cc 1000 addrspace(1) void @llrm.qb.B$N1I2(i16 23, i16 23)
-  %22 = load i16, ptr %0
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$PAIN(i16 %21, i16 %22)
+  %21 = load i16, ptr %0
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$PAIN(i16 %20, i16 %21)
   tail call cc 1000 addrspace(1) void @llrm.qb.B$N1I2(i16 65, i16 20)
   tail call cc 1000 addrspace(1) void @llrm.qb.B$N2I2(i16 100, i16 24)
-  %23 = load i16, ptr %0
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %23, i16 -1, i16 0)
+  %22 = load i16, ptr %0
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %22, i16 -1, i16 0)
   tail call cc 1000 addrspace(1) void @llrm.qb.B$N1I2(i16 100, i16 24)
   tail call cc 1000 addrspace(1) void @llrm.qb.B$N2I2(i16 70, i16 34)
-  %24 = load i16, ptr %0
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %24, i16 -1, i16 0)
+  %23 = load i16, ptr %0
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %23, i16 -1, i16 0)
   tail call cc 1000 addrspace(1) void @llrm.qb.B$N1I2(i16 70, i16 34)
   tail call cc 1000 addrspace(1) void @llrm.qb.B$N2I2(i16 85, i16 44)
-  %25 = load i16, ptr %0
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %25, i16 -1, i16 0)
+  %24 = load i16, ptr %0
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %24, i16 -1, i16 0)
   tail call cc 1000 addrspace(1) void @llrm.qb.B$N1I2(i16 85, i16 44)
   tail call cc 1000 addrspace(1) void @llrm.qb.B$N2I2(i16 75, i16 54)
-  %26 = load i16, ptr %0
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %26, i16 -1, i16 0)
+  %25 = load i16, ptr %0
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %25, i16 -1, i16 0)
   tail call cc 1000 addrspace(1) void @llrm.qb.B$N1I2(i16 75, i16 54)
   tail call cc 1000 addrspace(1) void @llrm.qb.B$N2I2(i16 75, i16 64)
-  %27 = load i16, ptr %0
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %27, i16 -1, i16 0)
+  %26 = load i16, ptr %0
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %26, i16 -1, i16 0)
   tail call cc 1000 addrspace(1) void @llrm.qb.B$N1I2(i16 75, i16 64)
   tail call cc 1000 addrspace(1) void @llrm.qb.B$N2I2(i16 85, i16 64)
-  %28 = load i16, ptr %0
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %28, i16 -1, i16 0)
+  %27 = load i16, ptr %0
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %27, i16 -1, i16 0)
   tail call cc 1000 addrspace(1) void @llrm.qb.B$N1I2(i16 85, i16 64)
   tail call cc 1000 addrspace(1) void @llrm.qb.B$N2I2(i16 70, i16 70)
-  %29 = load i16, ptr %0
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %29, i16 -1, i16 0)
+  %28 = load i16, ptr %0
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %28, i16 -1, i16 0)
   tail call cc 1000 addrspace(1) void @llrm.qb.B$N1I2(i16 70, i16 70)
   tail call cc 1000 addrspace(1) void @llrm.qb.B$N2I2(i16 65, i16 20)
+  %29 = load i16, ptr %0
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %29, i16 -1, i16 0)
   %30 = load i16, ptr %0
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %30, i16 -1, i16 0)
-  %31 = load i16, ptr %0
-  %32 = icmp eq i16 %31, 15
-  br i1 %32, label %b70, label %b79
+  %31 = icmp eq i16 %30, 15
+  br i1 %31, label %b70, label %b119
 
 b70:
-  %33 = tail call cc 1000 addrspace(1) ptr @llrm.qb.B$RND0()
-  %34 = load float, ptr %33
-  %35 = fmul float %34, 2.550000e+02
-  %36 = tail call float @llvm.rint.f32(float %35)
-  %37 = fcmp olt float %35, %36
-  %38 = sext i1 %37 to i16
-  %39 = sitofp i16 %38 to float
-  %40 = fadd float %36, %39
-  %41 = tail call i16 @llvm.lrint.i16.f32(float %40)
-  br label %b79
-
-b79:
-  %42 = phi i16 [ %41, %b70 ], [ 0, %b68 ]
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$N1I2(i16 66, i16 21)
-  %43 = load i16, ptr %0
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$PAIN(i16 %42, i16 %43)
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$N1I2(i16 110, i16 30)
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$N2I2(i16 130, i16 30)
-  %44 = load i16, ptr %0
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %44, i16 -1, i16 0)
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$N1I2(i16 130, i16 30)
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$N2I2(i16 110, i16 40)
-  %45 = load i16, ptr %0
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %45, i16 -1, i16 0)
-  %46 = load i16, ptr @"XIT%", !tbaa !2
-  %47 = icmp eq i16 %46, 1
-  br i1 %47, label %b2, label %b119
+  %32 = tail call cc 1000 addrspace(1) ptr @llrm.qb.B$RND0()
+  %33 = load float, ptr %32
+  %34 = fmul float %33, 2.550000e+02
+  %35 = tail call float @llvm.rint.f32(float %34)
+  %36 = fcmp olt float %34, %35
+  %37 = sitofp i1 %36 to float
+  %38 = fadd float %35, %37
+  %39 = tail call i16 @llvm.lrint.i16.f32(float %38)
+  br label %b119
 
 b119:
+  %40 = phi i16 [ %39, %b70 ], [ 0, %b68 ]
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$N1I2(i16 66, i16 21)
+  %41 = load i16, ptr %0
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$PAIN(i16 %40, i16 %41)
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$N1I2(i16 110, i16 30)
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$N2I2(i16 130, i16 30)
+  %42 = load i16, ptr %0
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %42, i16 -1, i16 0)
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$N1I2(i16 130, i16 30)
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$N2I2(i16 110, i16 40)
+  %43 = load i16, ptr %0
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %43, i16 -1, i16 0)
   tail call cc 1000 addrspace(1) void @llrm.qb.B$N1I2(i16 110, i16 40)
   tail call cc 1000 addrspace(1) void @llrm.qb.B$N2I2(i16 110, i16 50)
-  %48 = load i16, ptr %0
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %48, i16 -1, i16 0)
+  %44 = load i16, ptr %0
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %44, i16 -1, i16 0)
   tail call cc 1000 addrspace(1) void @llrm.qb.B$N1I2(i16 110, i16 50)
   tail call cc 1000 addrspace(1) void @llrm.qb.B$N2I2(i16 125, i16 50)
-  %49 = load i16, ptr %0
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %49, i16 -1, i16 0)
+  %45 = load i16, ptr %0
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %45, i16 -1, i16 0)
   tail call cc 1000 addrspace(1) void @llrm.qb.B$N1I2(i16 125, i16 50)
   tail call cc 1000 addrspace(1) void @llrm.qb.B$N2I2(i16 125, i16 55)
-  %50 = load i16, ptr %0
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %50, i16 -1, i16 0)
+  %46 = load i16, ptr %0
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %46, i16 -1, i16 0)
   tail call cc 1000 addrspace(1) void @llrm.qb.B$N1I2(i16 125, i16 55)
   tail call cc 1000 addrspace(1) void @llrm.qb.B$N2I2(i16 110, i16 55)
-  %51 = load i16, ptr %0
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %51, i16 -1, i16 0)
+  %47 = load i16, ptr %0
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %47, i16 -1, i16 0)
   tail call cc 1000 addrspace(1) void @llrm.qb.B$N1I2(i16 110, i16 55)
   tail call cc 1000 addrspace(1) void @llrm.qb.B$N2I2(i16 110, i16 65)
-  %52 = load i16, ptr %0
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %52, i16 -1, i16 0)
+  %48 = load i16, ptr %0
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %48, i16 -1, i16 0)
   tail call cc 1000 addrspace(1) void @llrm.qb.B$N1I2(i16 110, i16 65)
   tail call cc 1000 addrspace(1) void @llrm.qb.B$N2I2(i16 120, i16 65)
-  %53 = load i16, ptr %0
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %53, i16 -1, i16 0)
+  %49 = load i16, ptr %0
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %49, i16 -1, i16 0)
   tail call cc 1000 addrspace(1) void @llrm.qb.B$N1I2(i16 120, i16 65)
   tail call cc 1000 addrspace(1) void @llrm.qb.B$N2I2(i16 120, i16 70)
-  %54 = load i16, ptr %0
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %54, i16 -1, i16 0)
+  %50 = load i16, ptr %0
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %50, i16 -1, i16 0)
   tail call cc 1000 addrspace(1) void @llrm.qb.B$N1I2(i16 120, i16 70)
   tail call cc 1000 addrspace(1) void @llrm.qb.B$N2I2(i16 100, i16 70)
-  %55 = load i16, ptr %0
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %55, i16 -1, i16 0)
+  %51 = load i16, ptr %0
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %51, i16 -1, i16 0)
   tail call cc 1000 addrspace(1) void @llrm.qb.B$N1I2(i16 100, i16 70)
   tail call cc 1000 addrspace(1) void @llrm.qb.B$N2I2(i16 110, i16 30)
-  %56 = load i16, ptr %0
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %56, i16 -1, i16 0)
-  %57 = load i16, ptr %0
-  %58 = icmp eq i16 %57, 15
-  br i1 %58, label %b121, label %b150
+  %52 = load i16, ptr %0
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %52, i16 -1, i16 0)
+  %53 = load i16, ptr %0
+  %54 = icmp eq i16 %53, 15
+  br i1 %54, label %b121, label %b150
 
 b121:
-  %59 = tail call cc 1000 addrspace(1) ptr @llrm.qb.B$RND0()
-  %60 = load float, ptr %59
-  %61 = fmul float %60, 2.550000e+02
-  %62 = tail call float @llvm.rint.f32(float %61)
-  %63 = fcmp olt float %61, %62
-  %64 = sext i1 %63 to i16
-  %65 = sitofp i16 %64 to float
-  %66 = fadd float %62, %65
-  %67 = tail call i16 @llvm.lrint.i16.f32(float %66)
+  %55 = tail call cc 1000 addrspace(1) ptr @llrm.qb.B$RND0()
+  %56 = load float, ptr %55
+  %57 = fmul float %56, 2.550000e+02
+  %58 = tail call float @llvm.rint.f32(float %57)
+  %59 = fcmp olt float %57, %58
+  %60 = sitofp i1 %59 to float
+  %61 = fadd float %58, %60
+  %62 = tail call i16 @llvm.lrint.i16.f32(float %61)
   br label %b150
 
 b150:
-  %68 = phi i16 [ %67, %b121 ], [ 0, %b119 ]
+  %63 = phi i16 [ %62, %b121 ], [ 0, %b119 ]
   tail call cc 1000 addrspace(1) void @llrm.qb.B$N1I2(i16 111, i16 31)
-  %69 = load i16, ptr %0
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$PAIN(i16 %68, i16 %69)
+  %64 = load i16, ptr %0
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$PAIN(i16 %63, i16 %64)
   tail call cc 1000 addrspace(1) void @llrm.qb.B$N1I2(i16 150, i16 40)
   tail call cc 1000 addrspace(1) void @llrm.qb.B$N2I2(i16 130, i16 20)
-  %70 = load i16, ptr %0
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %70, i16 -1, i16 0)
+  %65 = load i16, ptr %0
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %65, i16 -1, i16 0)
   tail call cc 1000 addrspace(1) void @llrm.qb.B$N1I2(i16 130, i16 20)
   tail call cc 1000 addrspace(1) void @llrm.qb.B$N2I2(i16 140, i16 70)
-  %71 = load i16, ptr %0
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %71, i16 -1, i16 0)
+  %66 = load i16, ptr %0
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %66, i16 -1, i16 0)
   tail call cc 1000 addrspace(1) void @llrm.qb.B$N1I2(i16 140, i16 70)
   tail call cc 1000 addrspace(1) void @llrm.qb.B$N2I2(i16 150, i16 40)
-  %72 = load i16, ptr %0
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %72, i16 -1, i16 0)
+  %67 = load i16, ptr %0
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %67, i16 -1, i16 0)
   tail call cc 1000 addrspace(1) void @llrm.qb.B$N1I2(i16 135, i16 30)
   tail call cc 1000 addrspace(1) void @llrm.qb.B$N2I2(i16 140, i16 60)
-  %73 = load i16, ptr %0
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %73, i16 -1, i16 0)
+  %68 = load i16, ptr %0
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %68, i16 -1, i16 0)
   tail call cc 1000 addrspace(1) void @llrm.qb.B$N1I2(i16 140, i16 60)
   tail call cc 1000 addrspace(1) void @llrm.qb.B$N2I2(i16 145, i16 40)
-  %74 = load i16, ptr %0
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %74, i16 -1, i16 0)
+  %69 = load i16, ptr %0
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %69, i16 -1, i16 0)
   tail call cc 1000 addrspace(1) void @llrm.qb.B$N1I2(i16 145, i16 40)
   tail call cc 1000 addrspace(1) void @llrm.qb.B$N2I2(i16 135, i16 30)
-  %75 = load i16, ptr %0
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %75, i16 -1, i16 0)
-  %76 = load i16, ptr %0
-  %77 = icmp eq i16 %76, 15
-  br i1 %77, label %b152, label %b154
+  %70 = load i16, ptr %0
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %70, i16 -1, i16 0)
+  %71 = load i16, ptr %0
+  %72 = icmp eq i16 %71, 15
+  br i1 %72, label %b152, label %b169
 
 b152:
-  %78 = tail call cc 1000 addrspace(1) ptr @llrm.qb.B$RND0()
-  %79 = load float, ptr %78
-  %80 = fmul float %79, 2.550000e+02
-  %81 = tail call float @llvm.rint.f32(float %80)
-  %82 = fcmp olt float %80, %81
-  %83 = sext i1 %82 to i16
-  %84 = sitofp i16 %83 to float
-  %85 = fadd float %81, %84
-  %86 = tail call i16 @llvm.lrint.i16.f32(float %85)
-  br label %b154
-
-b154:
-  %87 = phi i16 [ %86, %b152 ], [ 0, %b150 ]
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$N1I2(i16 133, i16 25)
-  %88 = load i16, ptr %0
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$PAIN(i16 %87, i16 %88)
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$N1I2(i16 160, i16 30)
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$N2I2(i16 165, i16 70)
-  %89 = load i16, ptr %0
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %89, i16 -1, i16 0)
-  %90 = load i16, ptr @"XIT%", !tbaa !2
-  %91 = icmp eq i16 %90, 1
-  br i1 %91, label %b2, label %b169
+  %73 = tail call cc 1000 addrspace(1) ptr @llrm.qb.B$RND0()
+  %74 = load float, ptr %73
+  %75 = fmul float %74, 2.550000e+02
+  %76 = tail call float @llvm.rint.f32(float %75)
+  %77 = fcmp olt float %75, %76
+  %78 = sitofp i1 %77 to float
+  %79 = fadd float %76, %78
+  %80 = tail call i16 @llvm.lrint.i16.f32(float %79)
+  br label %b169
 
 b169:
+  %81 = phi i16 [ %80, %b152 ], [ 0, %b150 ]
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$N1I2(i16 133, i16 25)
+  %82 = load i16, ptr %0
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$PAIN(i16 %81, i16 %82)
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$N1I2(i16 160, i16 30)
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$N2I2(i16 165, i16 70)
+  %83 = load i16, ptr %0
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %83, i16 -1, i16 0)
   tail call cc 1000 addrspace(1) void @llrm.qb.B$N1I2(i16 165, i16 70)
   tail call cc 1000 addrspace(1) void @llrm.qb.B$N2I2(i16 190, i16 70)
-  %92 = load i16, ptr %0
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %92, i16 -1, i16 0)
+  %84 = load i16, ptr %0
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %84, i16 -1, i16 0)
   tail call cc 1000 addrspace(1) void @llrm.qb.B$N1I2(i16 190, i16 70)
   tail call cc 1000 addrspace(1) void @llrm.qb.B$N2I2(i16 175, i16 65)
-  %93 = load i16, ptr %0
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %93, i16 -1, i16 0)
+  %85 = load i16, ptr %0
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %85, i16 -1, i16 0)
   tail call cc 1000 addrspace(1) void @llrm.qb.B$N1I2(i16 175, i16 65)
   tail call cc 1000 addrspace(1) void @llrm.qb.B$N2I2(i16 160, i16 30)
-  %94 = load i16, ptr %0
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %94, i16 -1, i16 0)
-  %95 = load i16, ptr %0
-  %96 = icmp eq i16 %95, 15
-  br i1 %96, label %b171, label %b204
+  %86 = load i16, ptr %0
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %86, i16 -1, i16 0)
+  %87 = load i16, ptr %0
+  %88 = icmp eq i16 %87, 15
+  br i1 %88, label %b171, label %b204
 
 b171:
-  %97 = tail call cc 1000 addrspace(1) ptr @llrm.qb.B$RND0()
-  %98 = load float, ptr %97
-  %99 = fmul float %98, 2.550000e+02
-  %100 = tail call float @llvm.rint.f32(float %99)
-  %101 = fcmp olt float %99, %100
-  %102 = sext i1 %101 to i16
-  %103 = sitofp i16 %102 to float
-  %104 = fadd float %100, %103
-  %105 = tail call i16 @llvm.lrint.i16.f32(float %104)
+  %89 = tail call cc 1000 addrspace(1) ptr @llrm.qb.B$RND0()
+  %90 = load float, ptr %89
+  %91 = fmul float %90, 2.550000e+02
+  %92 = tail call float @llvm.rint.f32(float %91)
+  %93 = fcmp olt float %91, %92
+  %94 = sitofp i1 %93 to float
+  %95 = fadd float %92, %94
+  %96 = tail call i16 @llvm.lrint.i16.f32(float %95)
   br label %b204
 
 b204:
-  %106 = phi i16 [ %105, %b171 ], [ 0, %b169 ]
+  %97 = phi i16 [ %96, %b171 ], [ 0, %b169 ]
   tail call cc 1000 addrspace(1) void @llrm.qb.B$N1I2(i16 164, i16 40)
-  %107 = load i16, ptr %0
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$PAIN(i16 %106, i16 %107)
+  %98 = load i16, ptr %0
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$PAIN(i16 %97, i16 %98)
   tail call cc 1000 addrspace(1) void @llrm.qb.B$N1I2(i16 180, i16 20)
   tail call cc 1000 addrspace(1) void @llrm.qb.B$N2I2(i16 190, i16 60)
-  %108 = load i16, ptr %0
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %108, i16 -1, i16 2)
+  %99 = load i16, ptr %0
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %99, i16 -1, i16 2)
   tail call cc 1000 addrspace(1) void @llrm.qb.B$N1I2(i16 195, i16 20)
   tail call cc 1000 addrspace(1) void @llrm.qb.B$N2I2(i16 195, i16 70)
-  %109 = load i16, ptr %0
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %109, i16 -1, i16 0)
+  %100 = load i16, ptr %0
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %100, i16 -1, i16 0)
   tail call cc 1000 addrspace(1) void @llrm.qb.B$N1I2(i16 195, i16 70)
   tail call cc 1000 addrspace(1) void @llrm.qb.B$N2I2(i16 200, i16 40)
-  %110 = load i16, ptr %0
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %110, i16 -1, i16 0)
+  %101 = load i16, ptr %0
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %101, i16 -1, i16 0)
   tail call cc 1000 addrspace(1) void @llrm.qb.B$N1I2(i16 200, i16 40)
   tail call cc 1000 addrspace(1) void @llrm.qb.B$N2I2(i16 220, i16 65)
-  %111 = load i16, ptr %0
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %111, i16 -1, i16 0)
+  %102 = load i16, ptr %0
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %102, i16 -1, i16 0)
   tail call cc 1000 addrspace(1) void @llrm.qb.B$N1I2(i16 220, i16 65)
   tail call cc 1000 addrspace(1) void @llrm.qb.B$N2I2(i16 220, i16 35)
-  %112 = load i16, ptr %0
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %112, i16 -1, i16 0)
+  %103 = load i16, ptr %0
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %103, i16 -1, i16 0)
   tail call cc 1000 addrspace(1) void @llrm.qb.B$N1I2(i16 220, i16 35)
   tail call cc 1000 addrspace(1) void @llrm.qb.B$N2I2(i16 215, i16 55)
-  %113 = load i16, ptr %0
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %113, i16 -1, i16 0)
+  %104 = load i16, ptr %0
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %104, i16 -1, i16 0)
   tail call cc 1000 addrspace(1) void @llrm.qb.B$N1I2(i16 215, i16 55)
   tail call cc 1000 addrspace(1) void @llrm.qb.B$N2I2(i16 195, i16 20)
-  %114 = load i16, ptr %0
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %114, i16 -1, i16 0)
-  %115 = load i16, ptr %0
-  %116 = icmp eq i16 %115, 15
-  br i1 %116, label %b206, label %b243
+  %105 = load i16, ptr %0
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %105, i16 -1, i16 0)
+  %106 = load i16, ptr %0
+  %107 = icmp eq i16 %106, 15
+  br i1 %107, label %b206, label %b255
 
 b206:
-  %117 = tail call cc 1000 addrspace(1) ptr @llrm.qb.B$RND0()
-  %118 = load float, ptr %117
-  %119 = fmul float %118, 2.550000e+02
-  %120 = tail call float @llvm.rint.f32(float %119)
-  %121 = fcmp olt float %119, %120
-  %122 = sext i1 %121 to i16
-  %123 = sitofp i16 %122 to float
-  %124 = fadd float %120, %123
-  %125 = tail call i16 @llvm.lrint.i16.f32(float %124)
-  br label %b243
-
-b243:
-  %126 = phi i16 [ %125, %b206 ], [ 0, %b204 ]
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$N1I2(i16 196, i16 30)
-  %127 = load i16, ptr %0
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$PAIN(i16 %126, i16 %127)
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$N1I2(i16 245, i16 20)
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$N2I2(i16 225, i16 20)
-  %128 = load i16, ptr %0
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %128, i16 -1, i16 0)
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$N1I2(i16 225, i16 20)
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$N2I2(i16 225, i16 60)
-  %129 = load i16, ptr %0
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %129, i16 -1, i16 0)
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$N1I2(i16 225, i16 60)
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$N2I2(i16 250, i16 60)
-  %130 = load i16, ptr %0
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %130, i16 -1, i16 0)
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$N1I2(i16 250, i16 60)
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$N2I2(i16 250, i16 50)
-  %131 = load i16, ptr %0
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %131, i16 -1, i16 0)
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$N1I2(i16 250, i16 50)
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$N2I2(i16 230, i16 50)
-  %132 = load i16, ptr %0
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %132, i16 -1, i16 0)
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$N1I2(i16 230, i16 50)
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$N2I2(i16 230, i16 40)
-  %133 = load i16, ptr %0
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %133, i16 -1, i16 0)
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$N1I2(i16 230, i16 40)
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$N2I2(i16 240, i16 40)
-  %134 = load i16, ptr %0
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %134, i16 -1, i16 0)
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$N1I2(i16 240, i16 40)
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$N2I2(i16 240, i16 35)
-  %135 = load i16, ptr %0
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %135, i16 -1, i16 0)
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$N1I2(i16 240, i16 35)
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$N2I2(i16 228, i16 35)
-  %136 = load i16, ptr %0
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %136, i16 -1, i16 0)
-  %137 = load i16, ptr @"XIT%", !tbaa !2
-  %138 = icmp eq i16 %137, 1
-  br i1 %138, label %b2, label %b255
+  %108 = tail call cc 1000 addrspace(1) ptr @llrm.qb.B$RND0()
+  %109 = load float, ptr %108
+  %110 = fmul float %109, 2.550000e+02
+  %111 = tail call float @llvm.rint.f32(float %110)
+  %112 = fcmp olt float %110, %111
+  %113 = sitofp i1 %112 to float
+  %114 = fadd float %111, %113
+  %115 = tail call i16 @llvm.lrint.i16.f32(float %114)
+  br label %b255
 
 b255:
+  %116 = phi i16 [ %115, %b206 ], [ 0, %b204 ]
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$N1I2(i16 196, i16 30)
+  %117 = load i16, ptr %0
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$PAIN(i16 %116, i16 %117)
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$N1I2(i16 245, i16 20)
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$N2I2(i16 225, i16 20)
+  %118 = load i16, ptr %0
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %118, i16 -1, i16 0)
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$N1I2(i16 225, i16 20)
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$N2I2(i16 225, i16 60)
+  %119 = load i16, ptr %0
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %119, i16 -1, i16 0)
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$N1I2(i16 225, i16 60)
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$N2I2(i16 250, i16 60)
+  %120 = load i16, ptr %0
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %120, i16 -1, i16 0)
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$N1I2(i16 250, i16 60)
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$N2I2(i16 250, i16 50)
+  %121 = load i16, ptr %0
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %121, i16 -1, i16 0)
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$N1I2(i16 250, i16 50)
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$N2I2(i16 230, i16 50)
+  %122 = load i16, ptr %0
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %122, i16 -1, i16 0)
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$N1I2(i16 230, i16 50)
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$N2I2(i16 230, i16 40)
+  %123 = load i16, ptr %0
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %123, i16 -1, i16 0)
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$N1I2(i16 230, i16 40)
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$N2I2(i16 240, i16 40)
+  %124 = load i16, ptr %0
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %124, i16 -1, i16 0)
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$N1I2(i16 240, i16 40)
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$N2I2(i16 240, i16 35)
+  %125 = load i16, ptr %0
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %125, i16 -1, i16 0)
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$N1I2(i16 240, i16 35)
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$N2I2(i16 228, i16 35)
+  %126 = load i16, ptr %0
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %126, i16 -1, i16 0)
   tail call cc 1000 addrspace(1) void @llrm.qb.B$N1I2(i16 228, i16 35)
   tail call cc 1000 addrspace(1) void @llrm.qb.B$N2I2(i16 230, i16 25)
-  %139 = load i16, ptr %0
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %139, i16 -1, i16 0)
+  %127 = load i16, ptr %0
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %127, i16 -1, i16 0)
   tail call cc 1000 addrspace(1) void @llrm.qb.B$N1I2(i16 230, i16 25)
   tail call cc 1000 addrspace(1) void @llrm.qb.B$N2I2(i16 245, i16 20)
-  %140 = load i16, ptr %0
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %140, i16 -1, i16 0)
-  %141 = load i16, ptr %0
-  %142 = icmp eq i16 %141, 15
-  br i1 %142, label %b257, label %b286
+  %128 = load i16, ptr %0
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %128, i16 -1, i16 0)
+  %129 = load i16, ptr %0
+  %130 = icmp eq i16 %129, 15
+  br i1 %130, label %b257, label %b286
 
 b257:
-  %143 = tail call cc 1000 addrspace(1) ptr @llrm.qb.B$RND0()
-  %144 = load float, ptr %143
-  %145 = fmul float %144, 2.550000e+02
-  %146 = tail call float @llvm.rint.f32(float %145)
-  %147 = fcmp olt float %145, %146
-  %148 = sext i1 %147 to i16
-  %149 = sitofp i16 %148 to float
-  %150 = fadd float %146, %149
-  %151 = tail call i16 @llvm.lrint.i16.f32(float %150)
+  %131 = tail call cc 1000 addrspace(1) ptr @llrm.qb.B$RND0()
+  %132 = load float, ptr %131
+  %133 = fmul float %132, 2.550000e+02
+  %134 = tail call float @llvm.rint.f32(float %133)
+  %135 = fcmp olt float %133, %134
+  %136 = sitofp i1 %135 to float
+  %137 = fadd float %134, %136
+  %138 = tail call i16 @llvm.lrint.i16.f32(float %137)
   br label %b286
 
 b286:
-  %152 = phi i16 [ %151, %b257 ], [ 0, %b255 ]
+  %139 = phi i16 [ %138, %b257 ], [ 0, %b255 ]
   tail call cc 1000 addrspace(1) void @llrm.qb.B$N1I2(i16 227, i16 24)
-  %153 = load i16, ptr %0
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$PAIN(i16 %152, i16 %153)
+  %140 = load i16, ptr %0
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$PAIN(i16 %139, i16 %140)
   tail call cc 1000 addrspace(1) void @llrm.qb.B$N1I2(i16 300, i16 5)
   tail call cc 1000 addrspace(1) void @llrm.qb.B$N2I2(i16 260, i16 8)
-  %154 = load i16, ptr %0
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %154, i16 -1, i16 0)
+  %141 = load i16, ptr %0
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %141, i16 -1, i16 0)
   tail call cc 1000 addrspace(1) void @llrm.qb.B$N1I2(i16 260, i16 8)
   tail call cc 1000 addrspace(1) void @llrm.qb.B$N2I2(i16 290, i16 58)
-  %155 = load i16, ptr %0
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %155, i16 -1, i16 0)
+  %142 = load i16, ptr %0
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %142, i16 -1, i16 0)
   tail call cc 1000 addrspace(1) void @llrm.qb.B$N1I2(i16 290, i16 58)
   tail call cc 1000 addrspace(1) void @llrm.qb.B$N2I2(i16 250, i16 68)
-  %156 = load i16, ptr %0
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %156, i16 -1, i16 0)
+  %143 = load i16, ptr %0
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %143, i16 -1, i16 0)
   tail call cc 1000 addrspace(1) void @llrm.qb.B$N1I2(i16 250, i16 68)
   tail call cc 1000 addrspace(1) void @llrm.qb.B$N2I2(i16 305, i16 64)
-  %157 = load i16, ptr %0
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %157, i16 -1, i16 0)
+  %144 = load i16, ptr %0
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %144, i16 -1, i16 0)
   tail call cc 1000 addrspace(1) void @llrm.qb.B$N1I2(i16 305, i16 64)
   tail call cc 1000 addrspace(1) void @llrm.qb.B$N2I2(i16 270, i16 18)
-  %158 = load i16, ptr %0
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %158, i16 -1, i16 0)
+  %145 = load i16, ptr %0
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %145, i16 -1, i16 0)
   tail call cc 1000 addrspace(1) void @llrm.qb.B$N1I2(i16 270, i16 18)
   tail call cc 1000 addrspace(1) void @llrm.qb.B$N2I2(i16 300, i16 5)
-  %159 = load i16, ptr %0
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %159, i16 -1, i16 0)
-  %160 = load i16, ptr %0
-  %161 = icmp eq i16 %160, 15
-  br i1 %161, label %b288, label %b297
+  %146 = load i16, ptr %0
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %146, i16 -1, i16 0)
+  %147 = load i16, ptr %0
+  %148 = icmp eq i16 %147, 15
+  br i1 %148, label %b288, label %b293
 
 b288:
-  %162 = tail call cc 1000 addrspace(1) ptr @llrm.qb.B$RND0()
-  %163 = load float, ptr %162
-  %164 = fmul float %163, 2.550000e+02
-  %165 = tail call float @llvm.rint.f32(float %164)
-  %166 = fcmp olt float %164, %165
-  %167 = sext i1 %166 to i16
-  %168 = sitofp i16 %167 to float
-  %169 = fadd float %165, %168
-  %170 = tail call i16 @llvm.lrint.i16.f32(float %169)
-  br label %b297
+  %149 = tail call cc 1000 addrspace(1) ptr @llrm.qb.B$RND0()
+  %150 = load float, ptr %149
+  %151 = fmul float %150, 2.550000e+02
+  %152 = tail call float @llvm.rint.f32(float %151)
+  %153 = fcmp olt float %151, %152
+  %154 = sitofp i1 %153 to float
+  %155 = fadd float %152, %154
+  %156 = tail call i16 @llvm.lrint.i16.f32(float %155)
+  br label %b293
 
-b297:
-  %171 = phi i16 [ %170, %b288 ], [ 0, %b286 ]
+b293:
+  %157 = phi i16 [ %156, %b288 ], [ 0, %b286 ]
   tail call cc 1000 addrspace(1) void @llrm.qb.B$N1I2(i16 265, i16 10)
-  %172 = load i16, ptr %0
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$PAIN(i16 %171, i16 %172)
-  %173 = load i16, ptr %0
-  %174 = sdiv i16 %173, 15
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$COLR(i16 1, i16 %174, i16 2)
+  %158 = load i16, ptr %0
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$PAIN(i16 %157, i16 %158)
+  %159 = load i16, ptr %0
+  %160 = sdiv i16 %159, 15
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$COLR(i16 1, i16 %160, i16 2)
   tail call cc 1000 addrspace(1) void @llrm.qb.B$LOCT(i16 1, i16 1, i16 1, i16 1, i16 4)
   tail call cc 1000 addrspace(1) void @llrm.qb.B$PESD(ptr @$string221)
-  br label %b302
+  br label %161
 
-b302:
-  %175 = phi i16 [ 0, %b297 ], [ %186, %b308 ]
-  %176 = lshr i16 %175, 3
-  %177 = sitofp i16 %175 to float
-  %178 = fdiv float %177, 4.500000e+01
-  %179 = tail call float @llvm.fabs.f32(float %178)
-  %180 = tail call float @llvm.sin.f32(float %178)
-  %181 = add nuw nsw i16 %175, 100
+161:
+  %162 = phi i16 [ 0, %b293 ], [ %173, %b308 ]
+  %163 = lshr i16 %162, 3
+  %164 = uitofp nneg i16 %162 to float
+  %165 = fdiv float %164, 4.500000e+01
+  %166 = tail call float @llvm.fabs.f32(float %165)
+  %167 = tail call float @llvm.sin.f32(float %165)
+  %168 = add nuw nsw i16 %162, 100
   br label %b307
 
 b307:
-  %182 = phi i16 [ 0, %b302 ], [ %204, %b312 ]
-  %183 = fcmp ogt float %179, 0x41E0000000000000
-  %184 = lshr i16 %182, 3
-  %185 = tail call cc 1000 addrspace(1) i16 @llrm.qb.B$PNI2(i16 %184, i16 %176)
-  br i1 %183, label %b309, label %b310
+  %169 = phi i16 [ 0, %161 ], [ %191, %b312 ]
+  %170 = fcmp ogt float %166, 0x41E0000000000000
+  %171 = lshr i16 %169, 3
+  %172 = tail call cc 1000 addrspace(1) i16 @llrm.qb.B$PNI2(i16 %171, i16 %163)
+  br i1 %170, label %b309, label %b310, !prof !83
 
 b308:
-  %186 = add nuw nsw i16 %175, 1
-  %exitcond1 = icmp eq i16 %186, 64
-  br i1 %exitcond1, label %b315, label %b302
+  %173 = add nuw nsw i16 %162, 1
+  %exitcond1 = icmp eq i16 %173, 64
+  br i1 %exitcond1, label %b315, label %161
 
 b309:
   tail call cc 1000 addrspace(1) void @llrm.qb.B$SERR(i16 5) cold
   unreachable
 
 b310:
-  %187 = uitofp nneg i16 %182 to float
-  %188 = fdiv float %187, 4.500000e+01
-  %189 = tail call float @llvm.fabs.f32(float %188)
-  %190 = fcmp ogt float %189, 0x41E0000000000000
-  br i1 %190, label %b311, label %b312
+  %174 = uitofp nneg i16 %169 to float
+  %175 = fdiv float %174, 4.500000e+01
+  %176 = tail call float @llvm.fabs.f32(float %175)
+  %177 = fcmp ogt float %176, 0x41E0000000000000
+  br i1 %177, label %b311, label %b312, !prof !83
 
 b311:
   tail call cc 1000 addrspace(1) void @llrm.qb.B$SERR(i16 5) cold
   unreachable
 
 b312:
-  %191 = load i16, ptr %0
-  %192 = sitofp i16 %191 to float
-  %193 = fmul float %180, %192
-  %194 = tail call float @llvm.cos.f32(float %188)
-  %195 = fmul float %194, %192
-  %196 = fadd float %193, %195
-  %197 = shl i16 %191, 1
-  %198 = sitofp i16 %197 to float
-  %199 = fadd float %196, %198
-  %200 = sitofp i16 %185 to float
-  %201 = fmul float %199, %200
-  %202 = tail call i16 @llvm.lrint.i16.f32(float %201)
-  %203 = add i16 %182, 40
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$N1I2(i16 %203, i16 %181)
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$PSTC(i16 %202)
-  %204 = add i16 %203, -39
-  %exitcond = icmp eq i16 %204, 256
+  %178 = load i16, ptr %0
+  %179 = sitofp i16 %178 to float
+  %180 = fmul float %167, %179
+  %181 = tail call float @llvm.cos.f32(float %175)
+  %182 = fmul float %181, %179
+  %183 = fadd float %180, %182
+  %184 = shl i16 %178, 1
+  %185 = sitofp i16 %184 to float
+  %186 = fadd float %183, %185
+  %187 = sitofp i16 %172 to float
+  %188 = fmul float %186, %187
+  %189 = tail call i16 @llvm.lrint.i16.f32(float %188)
+  %190 = add i16 %169, 40
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$N1I2(i16 %190, i16 %168)
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$PSTC(i16 %189)
+  %191 = add i16 %190, -39
+  %exitcond = icmp eq i16 %191, 256
   br i1 %exitcond, label %b308, label %b307
 
 b315:
-  %205 = load i16, ptr %0
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$COLR(i16 1, i16 %205, i16 2)
+  %192 = load i16, ptr %0
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$COLR(i16 1, i16 %192, i16 2)
   tail call cc 1000 addrspace(1) void @llrm.qb.B$LOCT(i16 1, i16 22, i16 1, i16 10, i16 4)
   tail call cc 1000 addrspace(1) void @llrm.qb.B$PESD(ptr @$string222)
   tail call cc 1000 addrspace(1) void @llrm.qb.B$PESD(ptr @$string223)
-  br label %b2
+  ret void
 }
 
-define cc 1000 void @DELAY(ptr dereferenceable(2) nocapture readnone %0) addrspace(1) "llrm-fp-eval"="x87-extended" memory(none) willreturn nounwind nofree nosync norecurse {
+define cc 1000 void @DELAY(ptr dereferenceable(2) nonnull noundef nocapture nofree readnone %0) addrspace(1) mustprogress "llrm-fp-eval"="x87-extended" memory(none) willreturn nounwind nofree nosync norecurse {
 b1:
   ret void
 }
 
-define cc 1000 void @FADEFROMCOLOR(ptr dereferenceable(2) nocapture readonly %0, ptr dereferenceable(2) nocapture readonly %1, ptr dereferenceable(2) nocapture readonly %2, ptr dereferenceable(2) nocapture readonly %3, ptr dereferenceable(2) nocapture readonly %4, ptr dereferenceable(2) nocapture readonly %5) addrspace(1) "llrm-fp-eval"="x87-extended" nounwind nofree norecurse memory(readwrite, argmem: read) {
+define cc 1000 void @FADEFROMCOLOR(ptr dereferenceable(2) nonnull noundef nocapture nofree readonly "llrm.reads"="0:2" "llrm.writes"="" %0, ptr dereferenceable(2) nonnull noundef nocapture nofree readonly "llrm.reads"="0:2" "llrm.writes"="" %1, ptr dereferenceable(2) nonnull noundef nocapture nofree readonly "llrm.reads"="0:2" "llrm.writes"="" %2, ptr dereferenceable(2) nonnull noundef nocapture nofree readonly "llrm.reads"="0:2" "llrm.writes"="" %3, ptr dereferenceable(2) nonnull noundef nocapture nofree readonly "llrm.reads"="0:2" "llrm.writes"="" %4, ptr dereferenceable(2) nonnull noundef nocapture nofree readonly "llrm.reads"="0:2" "llrm.writes"="" %5) addrspace(1) "llrm-fp-eval"="x87-extended" nounwind nofree norecurse memory(readwrite, argmem: read) llrm-end-biased {
 b1:
   %6 = load i16, ptr %2
   %7 = icmp slt i16 %6, 1
@@ -7112,29 +5888,150 @@ b1:
   %12 = load i16, ptr %3
   %13 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"R%", i16 2), !tbaa !2
   %14 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"R%", i16 10), !tbaa !2
-  %15 = inttoptr i16 %13 to ptr addrspace(2)
+  %15 = inttoptr i16 %13 to ptr addrspace(2), !llrm.descriptor !92
   %16 = addrspacecast ptr addrspace(2) %15 to ptr addrspace(1)
   %17 = uitofp nneg i16 %6 to float
   %18 = sitofp i16 %12 to float
   %19 = load i16, ptr %4
   %20 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"G%", i16 2), !tbaa !2
   %21 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"G%", i16 10), !tbaa !2
-  %22 = inttoptr i16 %20 to ptr addrspace(2)
+  %22 = inttoptr i16 %20 to ptr addrspace(2), !llrm.descriptor !92
   %23 = addrspacecast ptr addrspace(2) %22 to ptr addrspace(1)
   %24 = sitofp i16 %19 to float
   %25 = load i16, ptr %5
   %26 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"B%", i16 2), !tbaa !2
   %27 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"B%", i16 10), !tbaa !2
-  %28 = inttoptr i16 %26 to ptr addrspace(2)
+  %28 = inttoptr i16 %26 to ptr addrspace(2), !llrm.descriptor !92
   %29 = addrspacecast ptr addrspace(2) %28 to ptr addrspace(1)
   %30 = sitofp i16 %25 to float
   %31 = load i16, ptr @"XIT%", !tbaa !2
   %32 = add i16 %11, 1
   %33 = sub i16 %32, %9
-  %34 = getelementptr i8, ptr addrspace(1) %29, i16 %27
-  %35 = shl i16 %9, 1
-  %36 = getelementptr i8, ptr addrspace(1) %23, i16 %21
-  %37 = getelementptr i8, ptr addrspace(1) %16, i16 %14
+  %34 = shl i16 %9, 1
+  %35 = add i16 %27, %34
+  %36 = getelementptr i8, ptr addrspace(1) %29, i16 %35
+  %37 = add i16 %21, %34
+  %38 = getelementptr i8, ptr addrspace(1) %23, i16 %37
+  %39 = add i16 %14, %34
+  %40 = getelementptr i8, ptr addrspace(1) %16, i16 %39
+  br label %b6
+
+b2:
+  ret void
+
+b3:
+  %41 = icmp eq i16 %44, %6
+  br i1 %41, label %b2, label %42
+
+42:
+  %43 = add nuw i16 %44, 1
+  br label %b6
+
+b6:
+  %44 = phi i16 [ 1, %8 ], [ %43, %42 ]
+  %45 = icmp sgt i16 %9, %11
+  tail call void @llrm.ia16.out.i8(i16 968, i8 %10) memory(inaccessiblemem: readwrite)
+  br i1 %45, label %b12, label %46
+
+46:
+  %47 = uitofp nneg i16 %44 to float
+  br label %b11
+
+b11:
+  %48 = phi ptr addrspace(1) [ %79, %b11 ], [ %40, %46 ]
+  %49 = phi ptr addrspace(1) [ %78, %b11 ], [ %38, %46 ]
+  %50 = phi ptr addrspace(1) [ %77, %b11 ], [ %36, %46 ]
+  %51 = phi i16 [ %76, %b11 ], [ %33, %46 ]
+  %52 = load i16, ptr addrspace(1) %48, !tbaa !64
+  %53 = sub i16 %52, %12
+  %54 = sitofp i16 %53 to float
+  %55 = fdiv float %54, %17
+  %56 = fmul float %55, %47
+  %57 = fadd float %56, %18
+  %58 = tail call i16 @llvm.lrint.i16.f32(float %57)
+  %59 = trunc i16 %58 to i8
+  tail call void @llrm.ia16.out.i8(i16 969, i8 %59) memory(inaccessiblemem: readwrite)
+  %60 = load i16, ptr addrspace(1) %49, !tbaa !66
+  %61 = sub i16 %60, %19
+  %62 = sitofp i16 %61 to float
+  %63 = fdiv float %62, %17
+  %64 = fmul float %63, %47
+  %65 = fadd float %64, %24
+  %66 = tail call i16 @llvm.lrint.i16.f32(float %65)
+  %67 = trunc i16 %66 to i8
+  tail call void @llrm.ia16.out.i8(i16 969, i8 %67) memory(inaccessiblemem: readwrite)
+  %68 = load i16, ptr addrspace(1) %50, !tbaa !68
+  %69 = sub i16 %68, %25
+  %70 = sitofp i16 %69 to float
+  %71 = fdiv float %70, %17
+  %72 = fmul float %71, %47
+  %73 = fadd float %72, %30
+  %74 = tail call i16 @llvm.lrint.i16.f32(float %73)
+  %75 = trunc i16 %74 to i8
+  tail call void @llrm.ia16.out.i8(i16 969, i8 %75) memory(inaccessiblemem: readwrite)
+  %76 = add i16 %51, -1
+  %77 = getelementptr i8, ptr addrspace(1) %50, i16 2
+  %78 = getelementptr i8, ptr addrspace(1) %49, i16 2
+  %79 = getelementptr i8, ptr addrspace(1) %48, i16 2
+  %80 = icmp eq i16 %76, 0
+  br i1 %80, label %b12, label %b11
+
+b12:
+  %81 = icmp eq i16 %31, 0
+  br i1 %81, label %b13, label %b15
+
+b13:
+  %82 = tail call i8 @llrm.ia16.in.i8(i16 96) memory(inaccessiblemem: readwrite)
+  %83 = icmp eq i8 %82, 1
+  br i1 %83, label %b15.thread, label %b3
+
+b15.thread:
+  store i16 1, ptr @"XIT%", !tbaa !2
+  br label %b2
+
+b15:
+  %84 = icmp eq i16 %31, 1
+  %85 = icmp eq i16 %44, %6
+  %or.cond = select i1 %84, i1 true, i1 %85
+  br i1 %or.cond, label %b2, label %42
+}
+
+define cc 1000 void @FADETOCOLOR(ptr dereferenceable(2) nonnull noundef nocapture nofree readonly "llrm.reads"="0:2" "llrm.writes"="" %0, ptr dereferenceable(2) nonnull noundef nocapture nofree readonly "llrm.reads"="0:2" "llrm.writes"="" %1, ptr dereferenceable(2) nonnull noundef nocapture nofree readonly "llrm.reads"="0:2" "llrm.writes"="" %2, ptr dereferenceable(2) nonnull noundef nocapture nofree readonly "llrm.reads"="0:2" "llrm.writes"="" %3, ptr dereferenceable(2) nonnull noundef nocapture nofree readonly "llrm.reads"="0:2" "llrm.writes"="" %4, ptr dereferenceable(2) nonnull noundef nocapture nofree readonly "llrm.reads"="0:2" "llrm.writes"="" %5) addrspace(1) "llrm-fp-eval"="x87-extended" nounwind nofree norecurse memory(readwrite, argmem: read) llrm-end-biased {
+b1:
+  %6 = load i16, ptr %2
+  %7 = icmp slt i16 %6, 1
+  br i1 %7, label %b2, label %8
+
+8:
+  %9 = load i16, ptr %0
+  %10 = trunc i16 %9 to i8
+  %11 = load i16, ptr %1
+  %12 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"R%", i16 2), !tbaa !2
+  %13 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"R%", i16 10), !tbaa !2
+  %14 = inttoptr i16 %12 to ptr addrspace(2), !llrm.descriptor !93
+  %15 = addrspacecast ptr addrspace(2) %14 to ptr addrspace(1)
+  %16 = load i16, ptr %3
+  %17 = uitofp nneg i16 %6 to float
+  %18 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"G%", i16 2), !tbaa !2
+  %19 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"G%", i16 10), !tbaa !2
+  %20 = inttoptr i16 %18 to ptr addrspace(2), !llrm.descriptor !93
+  %21 = addrspacecast ptr addrspace(2) %20 to ptr addrspace(1)
+  %22 = load i16, ptr %4
+  %23 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"B%", i16 2), !tbaa !2
+  %24 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"B%", i16 10), !tbaa !2
+  %25 = inttoptr i16 %23 to ptr addrspace(2), !llrm.descriptor !93
+  %26 = addrspacecast ptr addrspace(2) %25 to ptr addrspace(1)
+  %27 = load i16, ptr %5
+  %28 = load i16, ptr @"XIT%", !tbaa !2
+  %29 = add i16 %11, 1
+  %30 = sub i16 %29, %9
+  %31 = shl i16 %9, 1
+  %32 = add i16 %24, %31
+  %33 = getelementptr i8, ptr addrspace(1) %26, i16 %32
+  %34 = add i16 %19, %31
+  %35 = getelementptr i8, ptr addrspace(1) %21, i16 %34
+  %36 = add i16 %13, %31
+  %37 = getelementptr i8, ptr addrspace(1) %15, i16 %36
   br label %b6
 
 b2:
@@ -7155,276 +6052,166 @@ b6:
   br i1 %42, label %b12, label %43
 
 43:
-  %44 = sitofp i16 %41 to float
+  %44 = uitofp nneg i16 %41 to float
   br label %b11
 
 b11:
-  %45 = phi i16 [ %75, %b11 ], [ %35, %43 ]
-  %46 = phi i16 [ %74, %b11 ], [ %33, %43 ]
-  %47 = getelementptr i8, ptr addrspace(1) %37, i16 %45
-  %48 = load i16, ptr addrspace(1) %47, !tbaa !60
-  %49 = sub i16 %48, %12
-  %50 = sitofp i16 %49 to float
-  %51 = fdiv float %50, %17
-  %52 = fmul float %51, %44
-  %53 = fadd float %52, %18
-  %54 = tail call i16 @llvm.lrint.i16.f32(float %53)
-  %55 = trunc i16 %54 to i8
-  tail call void @llrm.ia16.out.i8(i16 969, i8 %55) memory(inaccessiblemem: readwrite)
-  %56 = getelementptr i8, ptr addrspace(1) %36, i16 %45
-  %57 = load i16, ptr addrspace(1) %56, !tbaa !62
-  %58 = sub i16 %57, %19
-  %59 = sitofp i16 %58 to float
-  %60 = fdiv float %59, %17
-  %61 = fmul float %60, %44
-  %62 = fadd float %61, %24
-  %63 = tail call i16 @llvm.lrint.i16.f32(float %62)
-  %64 = trunc i16 %63 to i8
-  tail call void @llrm.ia16.out.i8(i16 969, i8 %64) memory(inaccessiblemem: readwrite)
-  %65 = getelementptr i8, ptr addrspace(1) %34, i16 %45
-  %66 = load i16, ptr addrspace(1) %65, !tbaa !64
-  %67 = sub i16 %66, %25
-  %68 = sitofp i16 %67 to float
-  %69 = fdiv float %68, %17
-  %70 = fmul float %69, %44
-  %71 = fadd float %70, %30
-  %72 = tail call i16 @llvm.lrint.i16.f32(float %71)
-  %73 = trunc i16 %72 to i8
-  tail call void @llrm.ia16.out.i8(i16 969, i8 %73) memory(inaccessiblemem: readwrite)
-  %74 = add i16 %46, -1
-  %75 = add i16 %45, 2
-  %76 = icmp eq i16 %74, 0
-  br i1 %76, label %b12, label %b11
+  %45 = phi ptr addrspace(1) [ %79, %b11 ], [ %37, %43 ]
+  %46 = phi ptr addrspace(1) [ %78, %b11 ], [ %35, %43 ]
+  %47 = phi ptr addrspace(1) [ %77, %b11 ], [ %33, %43 ]
+  %48 = phi i16 [ %76, %b11 ], [ %30, %43 ]
+  %49 = load i16, ptr addrspace(1) %45, !tbaa !64
+  %50 = sub i16 %16, %49
+  %51 = sitofp i16 %50 to float
+  %52 = fdiv float %51, %17
+  %53 = fmul float %52, %44
+  %54 = sitofp i16 %49 to float
+  %55 = fadd float %53, %54
+  %56 = tail call i16 @llvm.lrint.i16.f32(float %55)
+  %57 = trunc i16 %56 to i8
+  tail call void @llrm.ia16.out.i8(i16 969, i8 %57) memory(inaccessiblemem: readwrite)
+  %58 = load i16, ptr addrspace(1) %46, !tbaa !66
+  %59 = sub i16 %22, %58
+  %60 = sitofp i16 %59 to float
+  %61 = fdiv float %60, %17
+  %62 = fmul float %61, %44
+  %63 = sitofp i16 %58 to float
+  %64 = fadd float %62, %63
+  %65 = tail call i16 @llvm.lrint.i16.f32(float %64)
+  %66 = trunc i16 %65 to i8
+  tail call void @llrm.ia16.out.i8(i16 969, i8 %66) memory(inaccessiblemem: readwrite)
+  %67 = load i16, ptr addrspace(1) %47, !tbaa !68
+  %68 = sub i16 %27, %67
+  %69 = sitofp i16 %68 to float
+  %70 = fdiv float %69, %17
+  %71 = fmul float %70, %44
+  %72 = sitofp i16 %67 to float
+  %73 = fadd float %71, %72
+  %74 = tail call i16 @llvm.lrint.i16.f32(float %73)
+  %75 = trunc i16 %74 to i8
+  tail call void @llrm.ia16.out.i8(i16 969, i8 %75) memory(inaccessiblemem: readwrite)
+  %76 = add i16 %48, -1
+  %77 = getelementptr i8, ptr addrspace(1) %47, i16 2
+  %78 = getelementptr i8, ptr addrspace(1) %46, i16 2
+  %79 = getelementptr i8, ptr addrspace(1) %45, i16 2
+  %80 = icmp eq i16 %76, 0
+  br i1 %80, label %b12, label %b11
 
 b12:
-  %77 = icmp eq i16 %31, 0
-  br i1 %77, label %78, label %b15
+  %81 = icmp eq i16 %28, 0
+  br i1 %81, label %b13, label %b15
 
-78:
-  %79 = tail call i8 @llrm.ia16.in.i8(i16 96) memory(inaccessiblemem: readwrite)
-  %80 = icmp eq i8 %79, 1
-  br i1 %80, label %b15.thread, label %b3
+b13:
+  %82 = tail call i8 @llrm.ia16.in.i8(i16 96) memory(inaccessiblemem: readwrite)
+  %83 = icmp eq i8 %82, 1
+  br i1 %83, label %b15.thread, label %b3
 
 b15.thread:
   store i16 1, ptr @"XIT%", !tbaa !2
   br label %b2
 
 b15:
-  %81 = icmp eq i16 %31, 1
-  %82 = icmp eq i16 %41, %6
-  %or.cond = select i1 %81, i1 true, i1 %82
+  %84 = icmp eq i16 %28, 1
+  %85 = icmp eq i16 %41, %6
+  %or.cond = select i1 %84, i1 true, i1 %85
   br i1 %or.cond, label %b2, label %39
 }
 
-define cc 1000 void @FADETOCOLOR(ptr dereferenceable(2) nocapture readonly %0, ptr dereferenceable(2) nocapture readonly %1, ptr dereferenceable(2) nocapture readonly %2, ptr dereferenceable(2) nocapture readonly %3, ptr dereferenceable(2) nocapture readonly %4, ptr dereferenceable(2) nocapture readonly %5) addrspace(1) "llrm-fp-eval"="x87-extended" nounwind nofree norecurse memory(readwrite, argmem: read) {
+define cc 1000 void @GETMAP(ptr dereferenceable(4) nonnull noundef %0) addrspace(1) "llrm-fp-eval"="x87-extended" norecurse llrm-end-biased {
 b1:
-  %6 = load i16, ptr %2
-  %7 = icmp slt i16 %6, 1
-  br i1 %7, label %b2, label %8
-
-8:
-  %9 = load i16, ptr %0
-  %10 = trunc i16 %9 to i8
-  %11 = load i16, ptr %1
-  %12 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"R%", i16 2), !tbaa !2
-  %13 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"R%", i16 10), !tbaa !2
-  %14 = inttoptr i16 %12 to ptr addrspace(2)
-  %15 = addrspacecast ptr addrspace(2) %14 to ptr addrspace(1)
-  %16 = load i16, ptr %3
-  %17 = uitofp nneg i16 %6 to float
-  %18 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"G%", i16 2), !tbaa !2
-  %19 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"G%", i16 10), !tbaa !2
-  %20 = inttoptr i16 %18 to ptr addrspace(2)
-  %21 = addrspacecast ptr addrspace(2) %20 to ptr addrspace(1)
-  %22 = load i16, ptr %4
-  %23 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"B%", i16 2), !tbaa !2
-  %24 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"B%", i16 10), !tbaa !2
-  %25 = inttoptr i16 %23 to ptr addrspace(2)
-  %26 = addrspacecast ptr addrspace(2) %25 to ptr addrspace(1)
-  %27 = load i16, ptr %5
-  %28 = load i16, ptr @"XIT%", !tbaa !2
-  %29 = add i16 %11, 1
-  %30 = sub i16 %29, %9
-  %31 = getelementptr i8, ptr addrspace(1) %26, i16 %24
-  %32 = shl i16 %9, 1
-  %33 = getelementptr i8, ptr addrspace(1) %21, i16 %19
-  %34 = getelementptr i8, ptr addrspace(1) %15, i16 %13
-  br label %b6
-
-b2:
-  ret void
-
-b3:
-  %35 = icmp eq i16 %38, %6
-  br i1 %35, label %b2, label %36
-
-36:
-  %37 = add nuw i16 %38, 1
-  br label %b6
-
-b6:
-  %38 = phi i16 [ 1, %8 ], [ %37, %36 ]
-  %39 = icmp sgt i16 %9, %11
-  tail call void @llrm.ia16.out.i8(i16 968, i8 %10) memory(inaccessiblemem: readwrite)
-  br i1 %39, label %b12, label %40
-
-40:
-  %41 = sitofp i16 %38 to float
-  br label %b11
-
-b11:
-  %42 = phi i16 [ %75, %b11 ], [ %32, %40 ]
-  %43 = phi i16 [ %74, %b11 ], [ %30, %40 ]
-  %44 = getelementptr i8, ptr addrspace(1) %34, i16 %42
-  %45 = load i16, ptr addrspace(1) %44, !tbaa !60
-  %46 = sub i16 %16, %45
-  %47 = sitofp i16 %46 to float
-  %48 = fdiv float %47, %17
-  %49 = fmul float %48, %41
-  %50 = sitofp i16 %45 to float
-  %51 = fadd float %49, %50
-  %52 = tail call i16 @llvm.lrint.i16.f32(float %51)
-  %53 = trunc i16 %52 to i8
-  tail call void @llrm.ia16.out.i8(i16 969, i8 %53) memory(inaccessiblemem: readwrite)
-  %54 = getelementptr i8, ptr addrspace(1) %33, i16 %42
-  %55 = load i16, ptr addrspace(1) %54, !tbaa !62
-  %56 = sub i16 %22, %55
-  %57 = sitofp i16 %56 to float
-  %58 = fdiv float %57, %17
-  %59 = fmul float %58, %41
-  %60 = sitofp i16 %55 to float
-  %61 = fadd float %59, %60
-  %62 = tail call i16 @llvm.lrint.i16.f32(float %61)
-  %63 = trunc i16 %62 to i8
-  tail call void @llrm.ia16.out.i8(i16 969, i8 %63) memory(inaccessiblemem: readwrite)
-  %64 = getelementptr i8, ptr addrspace(1) %31, i16 %42
-  %65 = load i16, ptr addrspace(1) %64, !tbaa !64
-  %66 = sub i16 %27, %65
-  %67 = sitofp i16 %66 to float
-  %68 = fdiv float %67, %17
-  %69 = fmul float %68, %41
-  %70 = sitofp i16 %65 to float
-  %71 = fadd float %69, %70
-  %72 = tail call i16 @llvm.lrint.i16.f32(float %71)
-  %73 = trunc i16 %72 to i8
-  tail call void @llrm.ia16.out.i8(i16 969, i8 %73) memory(inaccessiblemem: readwrite)
-  %74 = add i16 %43, -1
-  %75 = add i16 %42, 2
-  %76 = icmp eq i16 %74, 0
-  br i1 %76, label %b12, label %b11
-
-b12:
-  %77 = icmp eq i16 %28, 0
-  br i1 %77, label %78, label %b15
-
-78:
-  %79 = tail call i8 @llrm.ia16.in.i8(i16 96) memory(inaccessiblemem: readwrite)
-  %80 = icmp eq i8 %79, 1
-  br i1 %80, label %b15.thread, label %b3
-
-b15.thread:
-  store i16 1, ptr @"XIT%", !tbaa !2
-  br label %b2
-
-b15:
-  %81 = icmp eq i16 %28, 1
-  %82 = icmp eq i16 %38, %6
-  %or.cond = select i1 %81, i1 true, i1 %82
-  br i1 %or.cond, label %b2, label %36
-}
-
-define cc 1000 void @GETMAP(ptr dereferenceable(4) %0) addrspace(1) "llrm-fp-eval"="x87-extended" norecurse {
   tail call cc 1000 addrspace(1) void @llrm.qb.B$OPEN(ptr nonnull %0, i16 1, i16 -1, i16 32)
-  %2 = addrspacecast ptr %0 to ptr addrspace(1)
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$GET4(i16 1, i32 1, ptr addrspace(1) %2, i16 0)
-  %3 = getelementptr inbounds nuw i8, ptr %0, i16 2
-  %data2 = load ptr, ptr %3
+  %1 = addrspacecast ptr %0 to ptr addrspace(1)
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$GET4(i16 1, i32 1, ptr addrspace(1) %1, i16 0)
+  %2 = getelementptr inbounds nuw i8, ptr %0, i16 2
+  %data2 = load ptr, ptr %2
   %byte2 = load i8, ptr %data2
-  %4 = zext i8 %byte2 to i16
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$GET4(i16 1, i32 2, ptr addrspace(1) %2, i16 0)
-  %data1 = load ptr, ptr %3
+  %3 = zext i8 %byte2 to i16
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$GET4(i16 1, i32 2, ptr addrspace(1) %1, i16 0)
+  %data1 = load ptr, ptr %2
   %byte1 = load i8, ptr %data1
-  %5 = zext i8 %byte1 to i16
-  %6 = icmp ne i16 %5, 0
-  %7 = icmp ne i16 %4, 0
-  %or.cond = select i1 %6, i1 %7, i1 false
-  br i1 %or.cond, label %8, label %b6
+  %4 = zext i8 %byte1 to i16
+  %5 = icmp ne i16 %4, 0
+  %6 = icmp ne i16 %3, 0
+  %or.cond = select i1 %5, i1 %6, i1 false
+  br i1 %or.cond, label %7, label %b6
 
-8:
-  br label %b5
+7:
+  %8 = mul nsw i16 %3, -2
+  %9 = shl nuw nsw i16 %3, 1
+  %10 = getelementptr i8, ptr @"CD%", i16 %9
+  br label %11
 
-b5:
-  %9 = phi ptr [ %24, %22 ], [ @"CD%", %8 ]
-  %10 = phi i16 [ 0, %8 ], [ %23, %22 ]
-  %11 = phi i16 [ 2, %8 ], [ %16, %22 ]
-  br label %12
+11:
+  %12 = phi ptr [ %10, %7 ], [ %24, %b11 ]
+  %13 = phi i16 [ %23, %b11 ], [ 0, %7 ]
+  %14 = phi i16 [ %17, %b11 ], [ 2, %7 ]
+  br label %b10
 
 b6:
   tail call cc 1000 addrspace(1) void @llrm.qb.B$CLOS(i16 0)
   ret void
 
-12:
-  %13 = phi ptr [ %21, %12 ], [ %9, %b5 ]
-  %14 = phi i16 [ %20, %12 ], [ %4, %b5 ]
-  %15 = phi i16 [ %11, %b5 ], [ %16, %12 ]
-  %16 = add i16 %15, 1
-  %17 = sext i16 %16 to i32
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$GET4(i16 1, i32 %17, ptr addrspace(1) %2, i16 0)
-  %18 = getelementptr i8, ptr %0, i16 2
-  %data = load ptr, ptr %18
+b10:
+  %15 = phi i16 [ %22, %b10 ], [ %8, %11 ]
+  %16 = phi i16 [ %14, %11 ], [ %17, %b10 ]
+  %17 = add i16 %16, 1
+  %18 = sext i16 %17 to i32
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$GET4(i16 1, i32 %18, ptr addrspace(1) %1, i16 0)
+  %19 = getelementptr inbounds i8, ptr %0, i16 2
+  %data = load ptr, ptr %19
   %byte = load i8, ptr %data
-  %19 = zext i8 %byte to i16
-  store i16 %19, ptr %13, !tbaa !2
-  %20 = add nsw i16 %14, -1
-  %21 = getelementptr i8, ptr %13, i16 2
-  %exitcond = icmp eq i16 %20, 0
-  br i1 %exitcond, label %22, label %12
+  %20 = zext i8 %byte to i16
+  %21 = getelementptr i8, ptr %12, i16 %15
+  store i16 %20, ptr %21, !tbaa !4
+  %22 = add nsw i16 %15, 2
+  %exitcond = icmp eq i16 %22, 0
+  br i1 %exitcond, label %b11, label %b10
 
-22:
-  %23 = add nuw nsw i16 %10, 1
-  %exitcond1 = icmp eq i16 %23, %5
-  %24 = getelementptr i8, ptr %9, i16 64
-  br i1 %exitcond1, label %b6, label %b5
+b11:
+  %23 = add nuw nsw i16 %13, 1
+  %24 = getelementptr i8, ptr %12, i16 64
+  %exitcond1 = icmp eq i16 %23, %4
+  br i1 %exitcond1, label %b6, label %11
 }
 
-define cc 1000 void @GETPAL() addrspace(1) "llrm-fp-eval"="x87-extended" memory(readwrite, argmem: write) nounwind nofree norecurse willreturn {
+define cc 1000 void @GETPAL() addrspace(1) "llrm-fp-eval"="x87-extended" memory(readwrite, argmem: write) nounwind nofree norecurse llrm-end-biased {
 b1:
   tail call void @llrm.ia16.out.i8(i16 967, i8 0) memory(inaccessiblemem: readwrite)
   %0 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"R%", i16 2), !tbaa !2
   %1 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"R%", i16 10), !tbaa !2
-  %2 = inttoptr i16 %0 to ptr addrspace(2)
+  %2 = inttoptr i16 %0 to ptr addrspace(2), !llrm.descriptor !94
   %3 = addrspacecast ptr addrspace(2) %2 to ptr addrspace(1)
   %4 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"G%", i16 2), !tbaa !2
   %5 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"G%", i16 10), !tbaa !2
-  %6 = inttoptr i16 %4 to ptr addrspace(2)
+  %6 = inttoptr i16 %4 to ptr addrspace(2), !llrm.descriptor !94
   %7 = addrspacecast ptr addrspace(2) %6 to ptr addrspace(1)
-  %8 = getelementptr i8, ptr addrspace(1) %7, i16 %5
-  %9 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"B%", i16 2), !tbaa !2
-  %10 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"B%", i16 10), !tbaa !2
-  %11 = inttoptr i16 %9 to ptr addrspace(2)
-  %12 = addrspacecast ptr addrspace(2) %11 to ptr addrspace(1)
-  %13 = getelementptr i8, ptr addrspace(1) %12, i16 %10
-  %14 = getelementptr i8, ptr addrspace(1) %3, i16 %1
+  %8 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"B%", i16 2), !tbaa !2
+  %9 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"B%", i16 10), !tbaa !2
+  %10 = inttoptr i16 %8 to ptr addrspace(2), !llrm.descriptor !94
+  %11 = addrspacecast ptr addrspace(2) %10 to ptr addrspace(1)
+  %12 = getelementptr i8, ptr addrspace(1) %11, i16 512
+  %13 = getelementptr i8, ptr addrspace(1) %12, i16 %9
+  %14 = getelementptr i8, ptr addrspace(1) %7, i16 512
+  %15 = getelementptr i8, ptr addrspace(1) %14, i16 %5
+  %16 = getelementptr i8, ptr addrspace(1) %3, i16 512
+  %17 = getelementptr i8, ptr addrspace(1) %16, i16 %1
   br label %b5
 
 b5:
-  %15 = phi i16 [ %28, %b5 ], [ -512, %b1 ]
-  %16 = getelementptr i8, ptr addrspace(1) %14, i16 %15
-  %17 = getelementptr i8, ptr addrspace(1) %16, i16 512
-  %18 = tail call i8 @llrm.ia16.in.i8(i16 969) memory(inaccessiblemem: readwrite)
-  %19 = zext i8 %18 to i16
-  store i16 %19, ptr addrspace(1) %17, !tbaa !60
-  %20 = getelementptr i8, ptr addrspace(1) %8, i16 %15
-  %21 = getelementptr i8, ptr addrspace(1) %20, i16 512
-  %22 = tail call i8 @llrm.ia16.in.i8(i16 969) memory(inaccessiblemem: readwrite)
-  %23 = zext i8 %22 to i16
-  store i16 %23, ptr addrspace(1) %21, !tbaa !62
-  %24 = getelementptr i8, ptr addrspace(1) %13, i16 %15
-  %25 = getelementptr i8, ptr addrspace(1) %24, i16 512
+  %18 = phi i16 [ %28, %b5 ], [ -512, %b1 ]
+  %19 = getelementptr i8, ptr addrspace(1) %17, i16 %18
+  %20 = tail call i8 @llrm.ia16.in.i8(i16 969) memory(inaccessiblemem: readwrite)
+  %21 = zext i8 %20 to i16
+  store i16 %21, ptr addrspace(1) %19, !tbaa !64
+  %22 = getelementptr i8, ptr addrspace(1) %15, i16 %18
+  %23 = tail call i8 @llrm.ia16.in.i8(i16 969) memory(inaccessiblemem: readwrite)
+  %24 = zext i8 %23 to i16
+  store i16 %24, ptr addrspace(1) %22, !tbaa !66
+  %25 = getelementptr i8, ptr addrspace(1) %13, i16 %18
   %26 = tail call i8 @llrm.ia16.in.i8(i16 969) memory(inaccessiblemem: readwrite)
   %27 = zext i8 %26 to i16
-  store i16 %27, ptr addrspace(1) %25, !tbaa !64
-  %28 = add nsw i16 %15, 2
+  store i16 %27, ptr addrspace(1) %25, !tbaa !68
+  %28 = add nsw i16 %18, 2
   %exitcond = icmp eq i16 %28, 0
   br i1 %exitcond, label %b6, label %b5
 
@@ -7432,197 +6219,116 @@ b6:
   ret void
 }
 
-define cc 1000 void @INITCROSFADEPICS(ptr dereferenceable(2) nocapture readonly %0, ptr dereferenceable(2) nocapture readonly %1) addrspace(1) noinline "llrm-fp-eval"="x87-extended" {
+define cc 1000 void @INITCROSFADEPICS(ptr dereferenceable(2) nonnull noundef nocapture nofree readonly "llrm.reads"="0:2" "llrm.writes"="" %0, ptr dereferenceable(2) nonnull noundef nocapture nofree readonly "llrm.reads"="0:2" "llrm.writes"="" %1) addrspace(1) noinline runtimeframe "llrm-fp-eval"="x87-extended" {
 b1:
   %2 = alloca [4 x i8]
   %3 = alloca [4 x i8]
   call void @llvm.memset.p0.i16(ptr nonnull %2, i8 0, i16 4, i1 false)
   call void @llvm.memset.p0.i16(ptr nonnull %3, i8 0, i16 4, i1 false)
+  br label %4
+
+4:
+  %5 = phi i16 [ 0, %b1 ], [ 10, %b11 ]
+  %6 = shl nuw nsw i16 %5, 2
+  %7 = mul nuw nsw i16 %5, 320
+  %8 = or disjoint i16 %7, -24576
   br label %b10
 
-b10:
-  %4 = phi i16 [ %98, %b16 ], [ 0, %b1 ]
-  %5 = phi i16 [ 0, %b1 ], [ %10, %b16 ]
-  %6 = load i16, ptr %0
-  %7 = shl i16 %6, 2
-  %8 = load ptr, ptr getelementptr inbounds nuw (i8, ptr @TEXT$, i16 10), !tbaa !2
-  %9 = getelementptr i8, ptr %8, i16 %7
-  %10 = add nuw nsw i16 %5, 1
-  %11 = call cc 1000 addrspace(1) ptr @llrm.qb.B$FMID(ptr %9, i16 %10, i16 1)
-  call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr %11, ptr nonnull %3)
-  %12 = load i16, ptr %1
-  %13 = shl i16 %12, 2
-  %14 = load ptr, ptr getelementptr inbounds nuw (i8, ptr @TEXT$, i16 10), !tbaa !2
-  %15 = getelementptr i8, ptr %14, i16 %13
-  %16 = call cc 1000 addrspace(1) ptr @llrm.qb.B$FMID(ptr %15, i16 %10, i16 1)
-  call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr %16, ptr nonnull %2)
-  br label %b15
-
-17:
-  %18 = phi i16 [ 0, %99 ], [ %91, %89 ]
-  %19 = phi i16 [ %25, %89 ], [ 0, %99 ]
-  %20 = load i16, ptr %0
-  %21 = shl i16 %20, 2
-  %22 = load ptr, ptr getelementptr inbounds nuw (i8, ptr @TEXT$, i16 10), !tbaa !2
-  %23 = getelementptr i8, ptr %22, i16 %21
-  %24 = getelementptr i8, ptr %23, i16 160
-  %25 = add nuw nsw i16 %19, 1
-  %26 = call cc 1000 addrspace(1) ptr @llrm.qb.B$FMID(ptr %24, i16 %25, i16 1)
-  call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr %26, ptr nonnull %3)
-  %27 = load i16, ptr %1
-  %28 = shl i16 %27, 2
-  %29 = load ptr, ptr getelementptr inbounds nuw (i8, ptr @TEXT$, i16 10), !tbaa !2
-  %30 = getelementptr i8, ptr %29, i16 %28
-  %31 = getelementptr i8, ptr %30, i16 160
-  %32 = call cc 1000 addrspace(1) ptr @llrm.qb.B$FMID(ptr %31, i16 %25, i16 1)
-  call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr %32, ptr nonnull %2)
-  br label %33
-
-33:
-  %34 = phi i16 [ %88, %85 ], [ 0, %17 ]
-  %35 = phi i16 [ 0, %17 ], [ %38, %85 ]
-  %36 = phi i16 [ 0, %17 ], [ %86, %85 ]
-  %37 = add nuw nsw i16 %35, -21376
-  store i16 %37, ptr @b$seg, !tbaa !2
-  %38 = add nuw nsw i16 %35, 20
-  br label %39
-
-39:
-  %40 = phi i16 [ %83, %39 ], [ %34, %33 ]
-  %41 = phi i16 [ %82, %39 ], [ %18, %33 ]
-  %42 = phi i16 [ %81, %39 ], [ 16, %33 ]
-  %43 = getelementptr i8, ptr %3, i16 2
-  %44 = load ptr, ptr %43
-  %45 = load i8, ptr %44
-  %46 = zext i8 %45 to i16
-  %47 = shl nuw nsw i16 %46, 1
-  %48 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"FPOS%", i16 2), !tbaa !2
-  %49 = inttoptr i16 %48 to ptr addrspace(2)
-  %50 = addrspacecast ptr addrspace(2) %49 to ptr addrspace(1)
-  %51 = getelementptr i8, ptr addrspace(1) %50, i16 %47
-  %52 = load i16, ptr addrspace(1) %51, !tbaa !6
-  %53 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"FONTS%", i16 2), !tbaa !2
-  %54 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"FONTS%", i16 10), !tbaa !2
-  %55 = inttoptr i16 %53 to ptr addrspace(2)
-  %56 = addrspacecast ptr addrspace(2) %55 to ptr addrspace(1)
-  %57 = shl i16 %52, 9
-  %58 = add i16 %54, %57
-  %59 = getelementptr i8, ptr addrspace(1) %56, i16 %58
-  %60 = getelementptr i8, ptr addrspace(1) %59, i16 %40
-  %61 = load i16, ptr addrspace(1) %60, !tbaa !10
-  %62 = getelementptr i8, ptr %2, i16 2
-  %63 = load ptr, ptr %62
-  %64 = load i8, ptr %63
-  %65 = zext i8 %64 to i16
-  %66 = shl nuw nsw i16 %65, 1
-  %67 = getelementptr i8, ptr addrspace(1) %50, i16 %66
-  %68 = load i16, ptr addrspace(1) %67, !tbaa !6
-  %69 = shl i16 %68, 9
-  %70 = add i16 %54, %69
-  %71 = getelementptr i8, ptr addrspace(1) %56, i16 %70
-  %72 = getelementptr i8, ptr addrspace(1) %71, i16 %40
-  %73 = load i16, ptr addrspace(1) %72, !tbaa !10
-  %74 = shl i16 %73, 4
-  %75 = or i16 %74, %61
-  %76 = trunc i16 %75 to i8
-  %77 = load i16, ptr @b$seg, !tbaa !2
-  %78 = inttoptr i16 %77 to ptr addrspace(2)
-  %79 = addrspacecast ptr addrspace(2) %78 to ptr addrspace(1)
-  %80 = getelementptr i8, ptr addrspace(1) %79, i16 %41
-  store volatile i8 %76, ptr addrspace(1) %80
-  %81 = add nsw i16 %42, -1
-  %82 = add nuw nsw i16 %41, 1
-  %83 = add nuw nsw i16 %40, 2
-  %84 = icmp eq i16 %81, 0
-  br i1 %84, label %85, label %39
-
-85:
-  %86 = add nuw nsw i16 %36, 1
-  %87 = icmp eq i16 %86, 16
-  %88 = add nuw nsw i16 %34, 32
-  br i1 %87, label %89, label %33
-
-89:
-  %90 = icmp eq i16 %25, 20
-  %91 = add nuw nsw i16 %18, 16
-  br i1 %90, label %92, label %17
-
-92:
+b6:
   call cc 1000 addrspace(1) void @llrm.qb.B$STDL(ptr nonnull %3)
   call cc 1000 addrspace(1) void @llrm.qb.B$STDL(ptr nonnull %2)
   ret void
 
+9:
+  %10 = add nuw nsw i16 %11, 16
+  %exitcond2 = icmp eq i16 %18, 20
+  br i1 %exitcond2, label %b11, label %b10
+
+b10:
+  %11 = phi i16 [ %10, %9 ], [ 0, %4 ]
+  %12 = phi i16 [ 0, %4 ], [ %18, %9 ]
+  %13 = load i16, ptr %0
+  %14 = add i16 %13, %6
+  %15 = shl i16 %14, 2
+  %16 = load ptr, ptr getelementptr inbounds nuw (i8, ptr @TEXT$, i16 10), !tbaa !2
+  %17 = getelementptr i8, ptr %16, i16 %15
+  %18 = add nuw nsw i16 %12, 1
+  %19 = call cc 1000 addrspace(1) ptr @llrm.qb.B$FMID(ptr %17, i16 %18, i16 1)
+  call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr %19, ptr nonnull %3)
+  %20 = load i16, ptr %1
+  %21 = add i16 %20, %6
+  %22 = shl i16 %21, 2
+  %23 = load ptr, ptr getelementptr inbounds nuw (i8, ptr @TEXT$, i16 10), !tbaa !2
+  %24 = getelementptr i8, ptr %23, i16 %22
+  %25 = call cc 1000 addrspace(1) ptr @llrm.qb.B$FMID(ptr %24, i16 %18, i16 1)
+  call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr %25, ptr nonnull %2)
+  br label %b15
+
+b11:
+  %26 = icmp eq i16 %5, 0
+  br i1 %26, label %4, label %b6
+
 b15:
-  %93 = phi i16 [ %142, %b21 ], [ 0, %b10 ]
-  %94 = phi i16 [ 0, %b10 ], [ %97, %b21 ]
-  %95 = phi i16 [ 0, %b10 ], [ %141, %b21 ]
-  %96 = add nuw nsw i16 %94, -24576
-  store i16 %96, ptr @b$seg, !tbaa !2
-  %97 = add nuw nsw i16 %94, 20
-  br label %100
+  %27 = phi i16 [ %71, %b21 ], [ 0, %b10 ]
+  %28 = phi i16 [ 0, %b10 ], [ %70, %b21 ]
+  %29 = add nuw nsw i16 %8, %28
+  store i16 %29, ptr @b$seg, !tbaa !2
+  br label %b20
 
-b16:
-  %exitcond2 = icmp eq i16 %10, 20
-  %98 = add nuw nsw i16 %4, 16
-  br i1 %exitcond2, label %99, label %b10
-
-99:
-  br label %17
-
-100:
-  %101 = phi i16 [ %140, %100 ], [ %93, %b15 ]
-  %102 = phi i16 [ %139, %100 ], [ %4, %b15 ]
-  %103 = phi i16 [ %138, %100 ], [ 16, %b15 ]
-  %104 = getelementptr i8, ptr %3, i16 2
-  %data1 = load ptr, ptr %104
+b20:
+  %30 = phi i16 [ %69, %b20 ], [ %27, %b15 ]
+  %31 = phi i16 [ %68, %b20 ], [ %11, %b15 ]
+  %32 = phi i16 [ %67, %b20 ], [ 16, %b15 ]
+  %33 = getelementptr inbounds i8, ptr %3, i16 2
+  %data1 = load ptr, ptr %33
   %byte1 = load i8, ptr %data1
-  %105 = zext i8 %byte1 to i16
-  %106 = shl nuw nsw i16 %105, 1
-  %107 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"FPOS%", i16 2), !tbaa !2
-  %108 = inttoptr i16 %107 to ptr addrspace(2)
-  %109 = addrspacecast ptr addrspace(2) %108 to ptr addrspace(1)
-  %110 = getelementptr i8, ptr addrspace(1) %109, i16 %106
-  %111 = load i16, ptr addrspace(1) %110, !tbaa !6
-  %112 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"FONTS%", i16 2), !tbaa !2
-  %113 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"FONTS%", i16 10), !tbaa !2
-  %114 = inttoptr i16 %112 to ptr addrspace(2)
-  %115 = addrspacecast ptr addrspace(2) %114 to ptr addrspace(1)
-  %116 = shl i16 %111, 9
-  %117 = add i16 %113, %116
-  %118 = getelementptr i8, ptr addrspace(1) %115, i16 %117
-  %119 = getelementptr i8, ptr addrspace(1) %118, i16 %101
-  %120 = load i16, ptr addrspace(1) %119, !tbaa !10
-  %121 = getelementptr i8, ptr %2, i16 2
-  %data = load ptr, ptr %121
+  %34 = zext i8 %byte1 to i16
+  %35 = shl nuw nsw i16 %34, 1
+  %36 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"FPOS%", i16 2), !tbaa !2
+  %37 = inttoptr i16 %36 to ptr addrspace(2), !llrm.descriptor !95
+  %38 = addrspacecast ptr addrspace(2) %37 to ptr addrspace(1)
+  %39 = getelementptr i8, ptr addrspace(1) %38, i16 %35
+  %40 = load i16, ptr addrspace(1) %39, !tbaa !10
+  %41 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"FONTS%", i16 2), !tbaa !2
+  %42 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"FONTS%", i16 10), !tbaa !2
+  %43 = inttoptr i16 %41 to ptr addrspace(2), !llrm.descriptor !95
+  %44 = addrspacecast ptr addrspace(2) %43 to ptr addrspace(1)
+  %45 = shl i16 %40, 9
+  %46 = add i16 %42, %45
+  %47 = getelementptr i8, ptr addrspace(1) %44, i16 %46
+  %48 = getelementptr i8, ptr addrspace(1) %47, i16 %30
+  %49 = load i16, ptr addrspace(1) %48, !tbaa !14
+  %50 = getelementptr inbounds i8, ptr %2, i16 2
+  %data = load ptr, ptr %50
   %byte = load i8, ptr %data
-  %122 = zext i8 %byte to i16
-  %123 = shl nuw nsw i16 %122, 1
-  %124 = getelementptr i8, ptr addrspace(1) %109, i16 %123
-  %125 = load i16, ptr addrspace(1) %124, !tbaa !6
-  %126 = shl i16 %125, 9
-  %127 = add i16 %113, %126
-  %128 = getelementptr i8, ptr addrspace(1) %115, i16 %127
-  %129 = getelementptr i8, ptr addrspace(1) %128, i16 %101
-  %130 = load i16, ptr addrspace(1) %129, !tbaa !10
-  %131 = shl i16 %130, 4
-  %132 = or i16 %131, %120
-  %133 = trunc i16 %132 to i8
-  %134 = load i16, ptr @b$seg, !tbaa !2
-  %135 = inttoptr i16 %134 to ptr addrspace(2)
-  %136 = addrspacecast ptr addrspace(2) %135 to ptr addrspace(1)
-  %137 = getelementptr i8, ptr addrspace(1) %136, i16 %102
-  store volatile i8 %133, ptr addrspace(1) %137
-  %138 = add nsw i16 %103, -1
-  %139 = add nuw nsw i16 %102, 1
-  %140 = add nuw nsw i16 %101, 2
-  %exitcond = icmp eq i16 %138, 0
-  br i1 %exitcond, label %b21, label %100
+  %51 = zext i8 %byte to i16
+  %52 = shl nuw nsw i16 %51, 1
+  %53 = getelementptr i8, ptr addrspace(1) %38, i16 %52
+  %54 = load i16, ptr addrspace(1) %53, !tbaa !10
+  %55 = shl i16 %54, 9
+  %56 = add i16 %42, %55
+  %57 = getelementptr i8, ptr addrspace(1) %44, i16 %56
+  %58 = getelementptr i8, ptr addrspace(1) %57, i16 %30
+  %59 = load i16, ptr addrspace(1) %58, !tbaa !14
+  %60 = shl i16 %59, 4
+  %61 = or i16 %60, %49
+  %62 = trunc i16 %61 to i8
+  %63 = load i16, ptr @b$seg, !tbaa !2
+  %64 = inttoptr i16 %63 to ptr addrspace(2)
+  %65 = addrspacecast ptr addrspace(2) %64 to ptr addrspace(1)
+  %66 = getelementptr i8, ptr addrspace(1) %65, i16 %31
+  store volatile i8 %62, ptr addrspace(1) %66
+  %67 = add nsw i16 %32, -1
+  %68 = add nuw nsw i16 %31, 1
+  %69 = add nuw nsw i16 %30, 2
+  %exitcond = icmp eq i16 %67, 0
+  br i1 %exitcond, label %b21, label %b20
 
 b21:
-  %141 = add nuw nsw i16 %95, 1
-  %exitcond1 = icmp eq i16 %141, 16
-  %142 = add nuw nsw i16 %93, 32
-  br i1 %exitcond1, label %b16, label %b15
+  %70 = add nuw nsw i16 %28, 20
+  %71 = add nuw nsw i16 %27, 32
+  %exitcond1 = icmp eq i16 %70, 320
+  br i1 %exitcond1, label %9, label %b15
 }
 
 define cc 1000 void @INTERSECTIONS() addrspace(1) "llrm-fp-eval"="x87-extended" norecurse {
@@ -7634,319 +6340,303 @@ b1:
   %4 = fcmp ogt float %3, 3.600000e+02
   br i1 %4, label %b5, label %b7
 
+5:
+  %6 = add i16 %83, %92
+  br label %b2
+
+7:
+  %8 = add i16 %83, %92
+  br label %b2
+
 b2:
-  %5 = phi i16 [ %68, %b63 ], [ %68, %b59 ], [ %68, %b67 ], [ %44, %b11 ], [ %68, %b27 ]
-  %6 = phi i16 [ %102, %b63 ], [ %102, %b59 ], [ %102, %b67 ], [ %43, %b11 ], [ %79, %b27 ]
-  %7 = phi i16 [ %109, %b67 ], [ %101, %b59 ], [ %109, %b63 ], [ %42, %b11 ], [ %68, %b27 ]
-  %8 = phi i16 [ %93, %b63 ], [ %93, %b59 ], [ %93, %b67 ], [ %41, %b11 ], [ %41, %b27 ]
-  %9 = icmp eq i16 %51, 90
-  %10 = sext i1 %9 to i16
-  %11 = icmp eq i16 %51, 270
-  %12 = sext i1 %11 to i16
-  %13 = or i16 %10, %12
-  %14 = icmp eq i16 %13, 0
-  br i1 %14, label %b83, label %b3
+  %9 = phi i16 [ %55, %b59 ], [ %55, %7 ], [ %55, %5 ], [ %42, %b11 ], [ %42, %b11 ], [ %42, %b11 ], [ %55, %b27 ]
+  %10 = phi i16 [ %91, %5 ], [ %91, %7 ], [ %91, %b59 ], [ %41, %b11 ], [ %41, %b11 ], [ %41, %b11 ], [ %66, %b27 ]
+  %11 = phi i16 [ %6, %5 ], [ %8, %7 ], [ %92, %b59 ], [ %40, %b11 ], [ %40, %b11 ], [ %40, %b11 ], [ %55, %b27 ]
+  %12 = phi i16 [ %83, %b59 ], [ %83, %7 ], [ %83, %5 ], [ %39, %b11 ], [ %39, %b11 ], [ %39, %b11 ], [ %39, %b27 ]
+  switch i16 %49, label %b83 [
+    i16 270, label %b3
+    i16 90, label %b3
+  ]
 
 b3:
-  %15 = phi i16 [ %5, %b2 ], [ %154, %b92 ], [ %154, %b118 ]
-  %16 = phi i16 [ %6, %b2 ], [ %143, %b92 ], [ %175, %b118 ]
-  %17 = phi i16 [ %7, %b2 ], [ %154, %b92 ], [ %176, %b118 ]
-  %18 = phi i16 [ %8, %b2 ], [ %8, %b92 ], [ %172, %b118 ]
-  %19 = fsub float %1, %50
-  %20 = fdiv float %19, 0x404CA66660000000
-  %21 = tail call float @llvm.fabs.f32(float %20)
-  %22 = fcmp ogt float %21, 0x41E0000000000000
-  br i1 %22, label %b129, label %b130
+  %13 = phi i16 [ %9, %b2 ], [ %9, %b2 ], [ %130, %b92 ], [ %130, %b118 ]
+  %14 = phi i16 [ %10, %b2 ], [ %10, %b2 ], [ %119, %b92 ], [ %151, %b118 ]
+  %15 = phi i16 [ %11, %b2 ], [ %11, %b2 ], [ %130, %b92 ], [ %152, %b118 ]
+  %16 = phi i16 [ %12, %b2 ], [ %12, %b2 ], [ %12, %b92 ], [ %148, %b118 ]
+  %17 = fsub float %1, %48
+  %18 = fdiv float %17, 0x404CA66660000000
+  %19 = tail call float @llvm.fabs.f32(float %18)
+  %20 = fcmp ogt float %19, 0x41E0000000000000
+  br i1 %20, label %b129, label %b130, !prof !83
 
 b5:
-  %23 = sub i16 360, %0
-  %24 = sitofp i16 %23 to float
-  %25 = fsub float 0x40401999A0000000, %24
-  %26 = fpround float %25 to float
+  %21 = sub i16 360, %0
+  %22 = sitofp i16 %21 to float
+  %23 = fsub float 0x40401999A0000000, %22
+  %24 = fpround float %23 to float
   br label %b7
 
 b7:
-  %27 = phi float [ %26, %b5 ], [ %3, %b1 ]
-  %28 = load float, ptr @"RA!", !tbaa !2
-  %29 = load i16, ptr @"PY%", !tbaa !2
-  %30 = sdiv i16 %29, 64
-  %31 = shl nsw i16 %30, 6
-  %32 = add i16 %31, 64
-  %33 = add i16 %31, -1
-  %34 = load i16, ptr @"PX%", !tbaa !2
-  %35 = sitofp i16 %34 to float
-  %36 = sdiv i16 %34, 64
-  %37 = shl nsw i16 %36, 6
-  %38 = sitofp i16 %29 to float
-  %39 = load i16, ptr @"DPP%", !tbaa !2
-  %40 = sitofp i16 %39 to float
+  %25 = phi float [ %24, %b5 ], [ %3, %b1 ]
+  %26 = load float, ptr @"RA!", align 4, !tbaa !2
+  %27 = load i16, ptr @"PY%", !tbaa !2
+  %28 = sdiv i16 %27, 64
+  %29 = shl nsw i16 %28, 6
+  %30 = add i16 %29, 64
+  %31 = add i16 %29, -1
+  %32 = load i16, ptr @"PX%", !tbaa !2
+  %33 = sitofp i16 %32 to float
+  %34 = sdiv i16 %32, 64
+  %35 = shl nsw i16 %34, 6
+  %36 = sitofp i16 %27 to float
+  %37 = load i16, ptr @"DPP%", !tbaa !2
+  %38 = sitofp i16 %37 to float
   br label %b11
 
 b11:
-  %41 = phi i16 [ 0, %b7 ], [ %18, %b130 ]
-  %42 = phi i16 [ 0, %b7 ], [ %17, %b130 ]
-  %43 = phi i16 [ 0, %b7 ], [ %16, %b130 ]
-  %44 = phi i16 [ 0, %b7 ], [ %15, %b130 ]
-  %45 = phi float [ %27, %b7 ], [ %50, %b130 ]
-  %46 = phi i16 [ 0, %b7 ], [ %246, %b130 ]
-  %47 = fsub float %45, %28
-  %48 = fpround float %47 to float
-  %49 = fcmp olt float %48, 0.000000e+00
-  %50 = select i1 %49, float 0x40766CCCC0000000, float %48
-  %51 = tail call i16 @llvm.lrint.i16.f32(float %50)
-  %52 = icmp eq i16 %51, 0
-  %53 = sext i1 %52 to i16
-  %54 = icmp eq i16 %51, 180
-  %55 = sext i1 %54 to i16
-  %56 = or i16 %53, %55
-  %57 = icmp eq i16 %51, 360
-  %58 = sext i1 %57 to i16
-  %59 = or i16 %56, %58
-  %60 = icmp eq i16 %59, 0
-  br i1 %60, label %b18, label %b2
+  %39 = phi i16 [ 0, %b7 ], [ %16, %b130 ]
+  %40 = phi i16 [ 0, %b7 ], [ %15, %b130 ]
+  %41 = phi i16 [ 0, %b7 ], [ %14, %b130 ]
+  %42 = phi i16 [ 0, %b7 ], [ %13, %b130 ]
+  %43 = phi float [ %25, %b7 ], [ %48, %b130 ]
+  %44 = phi i16 [ 0, %b7 ], [ %207, %b130 ]
+  %45 = fsub float %43, %26
+  %46 = fpround float %45 to float
+  %47 = fcmp olt float %46, 0.000000e+00
+  %48 = select i1 %47, float 0x40766CCCC0000000, float %46
+  %49 = tail call i16 @llvm.lrint.i16.f32(float %48)
+  switch i16 %49, label %b18 [
+    i16 360, label %b2
+    i16 180, label %b2
+    i16 0, label %b2
+  ]
 
 b12:
   ret void
 
 b18:
-  %61 = icmp sgt i16 %51, 0
-  %62 = icmp slt i16 %51, 180
-  %63 = and i1 %61, %62
-  %64 = icmp sgt i16 %51, 180
-  %65 = icmp slt i16 %51, 360
-  %66 = and i1 %64, %65
-  %67 = select i1 %66, i16 %32, i16 %44
-  %68 = select i1 %63, i16 %33, i16 %67
-  %69 = fdiv float %50, 0x404CA66660000000
-  %70 = tail call float @llvm.fabs.f32(float %69)
-  %71 = fcmp ogt float %70, 0x41E0000000000000
-  br i1 %71, label %b26, label %b27
+  %50 = add i16 %49, -1
+  %51 = icmp ult i16 %50, 179
+  br i1 %51, label %b22, label %b21
+
+b21:
+  %52 = add i16 %49, -181
+  %53 = icmp ult i16 %52, 179
+  %54 = select i1 %53, i16 %30, i16 %42
+  br label %b22
+
+b22:
+  %55 = phi i16 [ %54, %b21 ], [ %31, %b18 ]
+  %56 = fdiv float %48, 0x404CA66660000000
+  %57 = tail call float @llvm.fabs.f32(float %56)
+  %58 = fcmp ogt float %57, 0x41E0000000000000
+  br i1 %58, label %b26, label %b27, !prof !83
 
 b26:
   tail call cc 1000 addrspace(1) void @llrm.qb.B$SERR(i16 5) cold
   unreachable
 
 b27:
-  %72 = sub i16 %29, %68
-  %73 = tail call float @llvm.sin.f32(float %69)
-  %74 = tail call float @llvm.cos.f32(float %69)
-  %75 = fdiv float %73, %74
-  %76 = sitofp i16 %72 to float
-  %77 = fdiv float %76, %75
-  %78 = fadd float %77, %35
-  %79 = tail call i16 @llvm.lrint.i16.f32(float %78)
-  %80 = sdiv i16 %79, 64
-  %81 = sdiv i16 %68, 64
-  %82 = tail call i16 @llvm.smax.i16(i16 %80, i16 0)
-  %83 = tail call i16 @llvm.umin.i16(i16 %82, i16 31)
-  %84 = tail call i16 @llvm.smax.i16(i16 %81, i16 0)
-  %85 = tail call i16 @llvm.umin.i16(i16 %84, i16 31)
-  %86 = getelementptr inbounds nuw [2 x i8], ptr @"MUL32%", i16 %85
-  %87 = load i16, ptr %86, !tbaa !2
-  %88 = getelementptr [2 x i8], ptr @"CD%", i16 %87
-  %89 = getelementptr [2 x i8], ptr %88, i16 %83
-  %90 = load i16, ptr %89, !tbaa !2
-  %91 = icmp eq i16 %90, 1
-  br i1 %91, label %b2, label %b51
+  %59 = sub i16 %27, %55
+  %60 = tail call float @llvm.sin.f32(float %56)
+  %61 = tail call float @llvm.cos.f32(float %56)
+  %62 = fdiv float %60, %61
+  %63 = sitofp i16 %59 to float
+  %64 = fdiv float %63, %62
+  %65 = fadd float %64, %33
+  %66 = tail call i16 @llvm.lrint.i16.f32(float %65)
+  %67 = sdiv i16 %66, 64
+  %68 = sdiv i16 %55, 64
+  %69 = tail call i16 @llvm.smax.i16(i16 %67, i16 0)
+  %70 = tail call i16 @llvm.umin.i16(i16 %69, i16 31)
+  %71 = tail call i16 @llvm.smax.i16(i16 %68, i16 0)
+  %72 = tail call i16 @llvm.umin.i16(i16 %71, i16 31)
+  %73 = getelementptr inbounds nuw [2 x i8], ptr @"MUL32%", i16 %72
+  %74 = load i16, ptr %73, !tbaa !4
+  %75 = getelementptr [2 x i8], ptr @"CD%", i16 %74
+  %76 = getelementptr [2 x i8], ptr %75, i16 %70
+  %77 = load i16, ptr %76, !tbaa !4
+  %78 = icmp eq i16 %77, 1
+  br i1 %78, label %b2, label %b42
+
+b42:
+  %79 = icmp ult i16 %50, 179
+  br i1 %79, label %b51, label %b45
+
+b45:
+  %80 = add i16 %49, -181
+  %81 = icmp ult i16 %80, 179
+  %82 = select i1 %81, i16 64, i16 %39
+  br label %b51
 
 b51:
-  %92 = select i1 %66, i16 64, i16 %41
-  %93 = select i1 %63, i16 -64, i16 %92
-  %94 = sub i16 0, %93
-  %95 = sitofp i16 %94 to float
-  %96 = fdiv float %95, %75
-  %97 = tail call i16 @llvm.lrint.i16.f32(float %96)
-  %98 = tail call i16 @llvm.smin.i16(i16 %97, i16 2048)
-  %99 = tail call i16 @llvm.smax.i16(i16 %98, i16 -2048)
+  %83 = phi i16 [ %82, %b45 ], [ -64, %b42 ]
+  %84 = sub i16 0, %83
+  %85 = sitofp i16 %84 to float
+  %86 = fdiv float %85, %62
+  %87 = tail call i16 @llvm.lrint.i16.f32(float %86)
+  %88 = tail call i16 @llvm.smax.i16(i16 %87, i16 -2048)
+  %89 = tail call i16 @llvm.smin.i16(i16 %88, i16 2048)
+  %90 = add i16 %66, %89
   br label %b59
 
 b59:
-  %100 = phi i16 [ %79, %b51 ], [ %102, %b67 ]
-  %101 = phi i16 [ %68, %b51 ], [ %109, %b67 ]
-  %102 = add i16 %100, %99
-  %103 = icmp sgt i16 %102, 2048
-  %104 = sext i1 %103 to i16
-  %105 = icmp slt i16 %102, -2048
-  %106 = sext i1 %105 to i16
-  %107 = or i16 %104, %106
-  %108 = icmp eq i16 %107, 0
-  br i1 %108, label %b63, label %b2
+  %91 = phi i16 [ %115, %b67 ], [ %90, %b51 ]
+  %92 = phi i16 [ %55, %b51 ], [ %95, %b67 ]
+  %93 = add i16 %91, -2049
+  %94 = icmp ult i16 %93, -4097
+  br i1 %94, label %b2, label %b63
 
 b63:
-  %109 = add i16 %101, %93
-  %110 = icmp sgt i16 %109, 2048
-  %111 = sext i1 %110 to i16
-  %112 = icmp slt i16 %109, -2048
-  %113 = sext i1 %112 to i16
-  %114 = or i16 %111, %113
-  %115 = icmp eq i16 %114, 0
-  br i1 %115, label %b67, label %b2
+  %95 = add i16 %92, %83
+  %96 = add i16 %83, %92
+  %97 = add i16 %96, -2049
+  %98 = icmp ult i16 %97, -4097
+  br i1 %98, label %5, label %b67
 
 b67:
-  %116 = sdiv i16 %102, 64
-  %117 = sdiv i16 %109, 64
-  %118 = tail call i16 @llvm.smax.i16(i16 %116, i16 0)
-  %119 = tail call i16 @llvm.umin.i16(i16 %118, i16 31)
-  %120 = tail call i16 @llvm.smax.i16(i16 %117, i16 0)
-  %121 = tail call i16 @llvm.umin.i16(i16 %120, i16 31)
-  %122 = getelementptr inbounds nuw [2 x i8], ptr @"MUL32%", i16 %121
-  %123 = load i16, ptr %122, !tbaa !2
-  %124 = getelementptr [2 x i8], ptr @"CD%", i16 %123
-  %125 = getelementptr [2 x i8], ptr %124, i16 %119
-  %126 = load i16, ptr %125, !tbaa !2
-  %127 = icmp eq i16 %126, 1
-  %128 = sext i1 %127 to i16
-  %129 = icmp eq i16 %119, 31
-  %130 = sext i1 %129 to i16
-  %131 = icmp eq i16 %121, 31
-  %132 = sext i1 %131 to i16
-  %133 = or i16 %132, %130
-  %134 = or i16 %133, %128
-  %135 = icmp eq i16 %134, 0
-  br i1 %135, label %b59, label %b2
+  %99 = sdiv i16 %91, 64
+  %100 = sdiv i16 %96, 64
+  %101 = tail call i16 @llvm.smax.i16(i16 %99, i16 0)
+  %102 = tail call i16 @llvm.umin.i16(i16 %101, i16 31)
+  %103 = tail call i16 @llvm.smax.i16(i16 %100, i16 0)
+  %104 = tail call i16 @llvm.umin.i16(i16 %103, i16 31)
+  %105 = getelementptr inbounds nuw [2 x i8], ptr @"MUL32%", i16 %104
+  %106 = load i16, ptr %105, !tbaa !4
+  %107 = getelementptr [2 x i8], ptr @"CD%", i16 %106
+  %108 = getelementptr [2 x i8], ptr %107, i16 %102
+  %109 = load i16, ptr %108, !tbaa !4
+  %110 = icmp eq i16 %109, 1
+  %111 = icmp sgt i16 %91, 1983
+  %112 = or i1 %111, %110
+  %113 = icmp sgt i16 %96, 1983
+  %114 = or i1 %113, %112
+  %115 = add i16 %91, %89
+  br i1 %114, label %7, label %b59
 
 b83:
-  %136 = icmp sgt i16 %51, 270
-  %137 = sext i1 %136 to i16
-  %138 = icmp slt i16 %51, 90
-  %139 = sext i1 %138 to i16
-  %140 = or i16 %137, %139
-  %141 = icmp eq i16 %140, 0
-  %142 = select i1 %141, i16 -1, i16 64
-  %143 = add i16 %37, %142
-  %144 = fdiv float %50, 0x404CA66660000000
-  %145 = tail call float @llvm.fabs.f32(float %144)
-  %146 = fcmp ogt float %145, 0x41E0000000000000
-  br i1 %146, label %b91, label %b92
+  %116 = add i16 %49, -271
+  %117 = icmp ult i16 %116, -181
+  %118 = select i1 %117, i16 64, i16 -1
+  %119 = add i16 %35, %118
+  %120 = fdiv float %48, 0x404CA66660000000
+  %121 = tail call float @llvm.fabs.f32(float %120)
+  %122 = fcmp ogt float %121, 0x41E0000000000000
+  br i1 %122, label %b91, label %b92, !prof !83
 
 b91:
   tail call cc 1000 addrspace(1) void @llrm.qb.B$SERR(i16 5) cold
   unreachable
 
 b92:
-  %147 = sub i16 %143, %34
-  %148 = tail call float @llvm.sin.f32(float %144)
-  %149 = tail call float @llvm.cos.f32(float %144)
-  %150 = fdiv float %148, %149
-  %151 = sitofp i16 %147 to float
-  %152 = fmul float %150, %151
-  %153 = fsub float %38, %152
-  %154 = tail call i16 @llvm.lrint.i16.f32(float %153)
-  %155 = sdiv i16 %143, 64
-  %156 = sdiv i16 %154, 64
-  %157 = tail call i16 @llvm.smax.i16(i16 %155, i16 0)
-  %158 = tail call i16 @llvm.umin.i16(i16 %157, i16 31)
-  %159 = tail call i16 @llvm.smax.i16(i16 %156, i16 0)
-  %160 = tail call i16 @llvm.umin.i16(i16 %159, i16 31)
-  %161 = getelementptr inbounds nuw [2 x i8], ptr @"MUL32%", i16 %160
-  %162 = load i16, ptr %161, !tbaa !2
-  %163 = getelementptr [2 x i8], ptr @"CD%", i16 %162
-  %164 = getelementptr [2 x i8], ptr %163, i16 %158
-  %165 = load i16, ptr %164, !tbaa !2
-  %166 = icmp eq i16 %165, 1
-  br i1 %166, label %b3, label %b116
+  %123 = sub i16 %119, %32
+  %124 = tail call float @llvm.sin.f32(float %120)
+  %125 = tail call float @llvm.cos.f32(float %120)
+  %126 = fdiv float %124, %125
+  %127 = sitofp i16 %123 to float
+  %128 = fmul float %126, %127
+  %129 = fsub float %36, %128
+  %130 = tail call i16 @llvm.lrint.i16.f32(float %129)
+  %131 = sdiv i16 %119, 64
+  %132 = sdiv i16 %130, 64
+  %133 = tail call i16 @llvm.smax.i16(i16 %131, i16 0)
+  %134 = tail call i16 @llvm.umin.i16(i16 %133, i16 31)
+  %135 = tail call i16 @llvm.smax.i16(i16 %132, i16 0)
+  %136 = tail call i16 @llvm.umin.i16(i16 %135, i16 31)
+  %137 = getelementptr inbounds nuw [2 x i8], ptr @"MUL32%", i16 %136
+  %138 = load i16, ptr %137, !tbaa !4
+  %139 = getelementptr [2 x i8], ptr @"CD%", i16 %138
+  %140 = getelementptr [2 x i8], ptr %139, i16 %134
+  %141 = load i16, ptr %140, !tbaa !4
+  %142 = icmp eq i16 %141, 1
+  br i1 %142, label %b3, label %b107
 
-b116:
-  %167 = icmp eq i16 %140, 0
-  %168 = select i1 %167, i16 -64, i16 64
-  %169 = select i1 %167, i16 64, i16 -64
-  %170 = sitofp i16 %169 to float
-  %171 = fmul float %150, %170
-  %172 = tail call i16 @llvm.lrint.i16.f32(float %171)
+b107:
+  %143 = icmp ult i16 %116, -181
+  %144 = select i1 %143, i16 -64, i16 64
+  %145 = select i1 %143, i16 64, i16 -64
+  %146 = sitofp i16 %144 to float
+  %147 = fmul float %126, %146
+  %148 = tail call i16 @llvm.lrint.i16.f32(float %147)
   br label %b118
 
 b118:
-  %173 = phi i16 [ %143, %b116 ], [ %175, %b118 ]
-  %174 = phi i16 [ %154, %b116 ], [ %176, %b118 ]
-  %175 = add i16 %173, %168
-  %176 = add i16 %174, %172
-  %177 = sdiv i16 %175, 64
-  %178 = sdiv i16 %176, 64
-  %179 = icmp slt i16 %175, -63
-  %180 = sext i1 %179 to i16
-  %181 = icmp sgt i16 %177, 31
-  %182 = sext i1 %181 to i16
-  %183 = or i16 %182, %180
-  %184 = icmp eq i16 %183, 0
-  %spec.store.select14 = select i1 %184, i16 %177, i16 31
-  %185 = icmp slt i16 %176, -63
-  %186 = sext i1 %185 to i16
-  %187 = icmp sgt i16 %178, 31
-  %188 = sext i1 %187 to i16
-  %189 = or i16 %188, %186
-  %190 = icmp eq i16 %189, 0
-  %spec.store.select15 = select i1 %190, i16 %178, i16 31
-  %191 = getelementptr inbounds [2 x i8], ptr @"MUL32%", i16 %spec.store.select15
-  %192 = load i16, ptr %191, !tbaa !2
-  %193 = getelementptr [2 x i8], ptr @"CD%", i16 %192
-  %194 = getelementptr [2 x i8], ptr %193, i16 %spec.store.select14
-  %195 = load i16, ptr %194, !tbaa !2
-  %196 = icmp eq i16 %195, 1
-  %197 = sext i1 %196 to i16
-  %198 = icmp eq i16 %spec.store.select14, 31
-  %199 = sext i1 %198 to i16
-  %200 = or i16 %199, %197
-  %201 = icmp eq i16 %spec.store.select15, 31
-  %202 = sext i1 %201 to i16
-  %203 = or i16 %200, %202
-  %204 = icmp eq i16 %203, 0
-  br i1 %204, label %b118, label %b3
+  %149 = phi i16 [ %119, %b107 ], [ %151, %b118 ]
+  %150 = phi i16 [ %130, %b107 ], [ %152, %b118 ]
+  %151 = add i16 %149, %145
+  %152 = add i16 %150, %148
+  %153 = sdiv i16 %151, 64
+  %154 = sdiv i16 %152, 64
+  %155 = add i16 %151, -2048
+  %156 = icmp ult i16 %155, -2111
+  %spec.store.select14 = select i1 %156, i16 31, i16 %153
+  %157 = add i16 %152, -2048
+  %158 = icmp ult i16 %157, -2111
+  %spec.store.select15 = select i1 %158, i16 31, i16 %154
+  %159 = getelementptr inbounds [2 x i8], ptr @"MUL32%", i16 %spec.store.select15
+  %160 = load i16, ptr %159, !tbaa !4
+  %161 = getelementptr [2 x i8], ptr @"CD%", i16 %160
+  %162 = getelementptr [2 x i8], ptr %161, i16 %spec.store.select14
+  %163 = load i16, ptr %162, !tbaa !4
+  %164 = icmp eq i16 %163, 1
+  %165 = icmp eq i16 %spec.store.select14, 31
+  %166 = or i1 %164, %165
+  %167 = icmp eq i16 %spec.store.select15, 31
+  %168 = or i1 %166, %167
+  br i1 %168, label %b3, label %b118
 
 b129:
   tail call cc 1000 addrspace(1) void @llrm.qb.B$SERR(i16 5) cold
   unreachable
 
 b130:
-  %205 = sub i16 %34, %6
-  %206 = sitofp i16 %205 to float
-  %207 = fpround float %206 to float
-  %208 = fmul float %207, %207
-  %209 = sub i16 %29, %7
-  %210 = sitofp i16 %209 to float
-  %211 = fpround float %210 to float
-  %212 = fmul float %211, %211
-  %213 = fadd float %208, %212
-  %214 = tail call float @llvm.sqrt.f32(float %213)
-  %215 = tail call i16 @llvm.lrint.i16.f32(float %214)
-  %216 = sub i16 %34, %16
-  %217 = sitofp i16 %216 to float
-  %218 = fpround float %217 to float
-  %219 = fmul float %218, %218
-  %220 = sub i16 %29, %17
-  %221 = sitofp i16 %220 to float
-  %222 = fpround float %221 to float
-  %223 = fmul float %222, %222
-  %224 = fadd float %219, %223
-  %225 = tail call float @llvm.sqrt.f32(float %224)
-  %226 = tail call i16 @llvm.lrint.i16.f32(float %225)
-  %227 = tail call i16 @llvm.smin.i16(i16 %215, i16 %226)
-  %228 = tail call float @llvm.cos.f32(float %20)
-  %229 = sitofp i16 %227 to float
-  %230 = fmul float %228, %229
-  %231 = tail call i16 @llvm.lrint.i16.f32(float %230)
-  %232 = sitofp i16 %231 to float
-  %233 = fdiv float %40, %232
-  %234 = fmul float %233, 6.400000e+01
-  %235 = tail call i16 @llvm.lrint.i16.f32(float %234)
-  %236 = tail call i16 @llvm.smin.i16(i16 %235, i16 200)
-  %237 = sdiv i16 %231, -2
-  %238 = add nsw i16 %237, 254
-  %239 = getelementptr inbounds nuw [2 x i8], ptr @"SC%", i16 %46
-  %240 = tail call i16 @llvm.smax.i16(i16 %238, i16 0)
-  store i16 %240, ptr %239
-  %241 = sub i16 200, %236
-  %242 = sdiv i16 %241, 2
-  %243 = getelementptr inbounds nuw [2 x i8], ptr @"SLA%", i16 %46
-  store i16 %242, ptr %243, !tbaa !2
-  %244 = add i16 %242, %236
-  %245 = getelementptr inbounds nuw [2 x i8], ptr @"SLB%", i16 %46
-  store i16 %244, ptr %245, !tbaa !2
-  %246 = add nuw nsw i16 %46, 1
-  %exitcond = icmp eq i16 %246, 320
+  %169 = sub i16 %32, %10
+  %170 = sitofp i16 %169 to float
+  %171 = fmul float %170, %170
+  %172 = sub i16 %27, %11
+  %173 = sitofp i16 %172 to float
+  %174 = fmul float %173, %173
+  %175 = fadd float %171, %174
+  %176 = tail call float @llvm.sqrt.f32(float %175)
+  %177 = tail call i16 @llvm.lrint.i16.f32(float %176)
+  %178 = sub i16 %32, %14
+  %179 = sitofp i16 %178 to float
+  %180 = fmul float %179, %179
+  %181 = sub i16 %27, %15
+  %182 = sitofp i16 %181 to float
+  %183 = fmul float %182, %182
+  %184 = fadd float %180, %183
+  %185 = tail call float @llvm.sqrt.f32(float %184)
+  %186 = tail call i16 @llvm.lrint.i16.f32(float %185)
+  %187 = tail call i16 @llvm.smin.i16(i16 %177, i16 %186)
+  %188 = tail call float @llvm.cos.f32(float %18)
+  %189 = sitofp i16 %187 to float
+  %190 = fmul float %188, %189
+  %191 = tail call i16 @llvm.lrint.i16.f32(float %190)
+  %192 = sitofp i16 %191 to float
+  %193 = fdiv float %38, %192
+  %194 = fmul float %193, 6.400000e+01
+  %195 = tail call i16 @llvm.lrint.i16.f32(float %194)
+  %196 = tail call i16 @llvm.smin.i16(i16 %195, i16 200)
+  %197 = sdiv i16 %191, -2
+  %198 = add nsw i16 %197, 254
+  %199 = getelementptr inbounds nuw [2 x i8], ptr @"SC%", i16 %44
+  %200 = icmp sgt i16 %191, 509
+  %201 = select i1 %200, i16 0, i16 %198
+  store i16 %201, ptr %199, !tbaa !4
+  %202 = sub i16 200, %196
+  %203 = sdiv i16 %202, 2
+  %204 = getelementptr inbounds nuw [2 x i8], ptr @"SLA%", i16 %44
+  store i16 %203, ptr %204, !tbaa !4
+  %205 = add i16 %203, %196
+  %206 = getelementptr inbounds nuw [2 x i8], ptr @"SLB%", i16 %44
+  store i16 %205, ptr %206, !tbaa !4
+  %207 = add nuw nsw i16 %44, 1
+  %exitcond = icmp eq i16 %207, 320
   br i1 %exitcond, label %b12, label %b11
 }
 
-define cc 1000 void @KEYACTION() addrspace(1) "llrm-fp-eval"="x87-extended" willreturn nounwind nofree norecurse memory(write, argmem: none, inaccessiblemem: readwrite) {
+define cc 1000 void @KEYACTION() addrspace(1) mustprogress "llrm-fp-eval"="x87-extended" memory(write, argmem: none, inaccessiblemem: readwrite) willreturn nounwind nofree norecurse {
 b1:
   %0 = tail call i8 @llrm.ia16.in.i8(i16 96) memory(inaccessiblemem: readwrite)
   %1 = icmp eq i8 %0, 1
@@ -7960,127 +6650,129 @@ b4:
   ret void
 }
 
-define cc 1000 void @LOAD3DRECORD() addrspace(1) "llrm-fp-eval"="x87-extended" norecurse {
+define cc 1000 void @LOAD3DRECORD() addrspace(1) mustprogress "llrm-fp-eval"="x87-extended" norecurse {
 b1:
   %0 = load i16, ptr @"GGI%", !tbaa !2
   %1 = load i16, ptr @"GI%", !tbaa !2
   %2 = icmp slt i16 %0, %1
-  br i1 %2, label %b2, label %4
+  br i1 %2, label %b2, label %b3
 
 b2:
   %3 = add nsw i16 %0, 1
-  store i16 %3, ptr @"GGI%", !tbaa !2
   br label %b4
 
-4:
+b3:
   tail call cc 1000 addrspace(1) void @llrm.qb.B$GET3(i16 2, ptr addrspace(1) addrspacecast (ptr @GI$ to ptr addrspace(1)), i16 0)
-  %data1 = load ptr, ptr getelementptr inbounds nuw (i8, ptr @GI$, i16 2)
+  %data1 = load ptr, ptr getelementptr (i8, ptr @GI$, i16 2)
   %byte1 = load i8, ptr %data1
-  %5 = zext i8 %byte1 to i16
-  store i16 %5, ptr @"GI%", !tbaa !2
+  %4 = zext i8 %byte1 to i16
+  store i16 %4, ptr @"GI%", !tbaa !2
   tail call cc 1000 addrspace(1) void @llrm.qb.B$GET3(i16 2, ptr addrspace(1) addrspacecast (ptr @GG$ to ptr addrspace(1)), i16 0)
-  %data = load ptr, ptr getelementptr inbounds nuw (i8, ptr @GG$, i16 2)
+  %data = load ptr, ptr getelementptr (i8, ptr @GG$, i16 2)
   %byte = load i8, ptr %data
-  %6 = zext i8 %byte to i16
-  store i16 %6, ptr @"GG%", !tbaa !2
-  store i16 1, ptr @"GGI%", !tbaa !2
-  %7 = load i16, ptr @"FILEI%", !tbaa !2
-  %8 = add i16 %7, 2
-  store i16 %8, ptr @"FILEI%", !tbaa !2
+  %5 = zext i8 %byte to i16
+  store i16 %5, ptr @"GG%", !tbaa !2
+  %6 = load i16, ptr @"FILEI%", !tbaa !2
+  %7 = add i16 %6, 2
+  store i16 %7, ptr @"FILEI%", !tbaa !2
   br label %b4
 
 b4:
+  %sink = phi i16 [ %3, %b2 ], [ 1, %b3 ]
+  store i16 %sink, ptr @"GGI%", !tbaa !2
   ret void
 }
 
-define cc 1000 void @LOADOBJECT(ptr dereferenceable(4) %0) addrspace(1) "llrm-fp-eval"="x87-extended" norecurse {
-  br label %2
+define cc 1000 void @LOADOBJECT(ptr dereferenceable(4) nonnull noundef %0) addrspace(1) "llrm-fp-eval"="x87-extended" norecurse {
+b1:
+  br label %1
 
-2:
-  %3 = phi i16 [ 0, %1 ], [ %15, %14 ]
-  %4 = mul nuw nsw i16 %3, 20
-  %5 = add nuw nsw i16 %4, -24576
-  store i16 %5, ptr @b$seg, !tbaa !2
-  br label %6
+1:
+  %2 = phi i16 [ 0, %b1 ], [ %14, %13 ]
+  %3 = mul nuw nsw i16 %2, 20
+  %4 = add nuw nsw i16 %3, -24576
+  store i16 %4, ptr @b$seg, !tbaa !2
+  br label %5
 
-6:
-  %7 = phi i16 [ %13, %6 ], [ -320, %2 ]
-  %8 = load i16, ptr @b$seg, !tbaa !2
-  %9 = inttoptr i16 %8 to ptr addrspace(2)
-  %10 = addrspacecast ptr addrspace(2) %9 to ptr addrspace(1)
-  %11 = getelementptr i8, ptr addrspace(1) %10, i16 %7
-  %12 = getelementptr i8, ptr addrspace(1) %11, i16 320
-  store volatile i8 0, ptr addrspace(1) %12
-  %13 = add nsw i16 %7, 1
-  %exitcond = icmp eq i16 %13, 0
-  br i1 %exitcond, label %14, label %6
+5:
+  %6 = phi i16 [ %math, %5 ], [ -320, %1 ]
+  %7 = load i16, ptr @b$seg, !tbaa !2
+  %8 = inttoptr i16 %7 to ptr addrspace(2)
+  %9 = addrspacecast ptr addrspace(2) %8 to ptr addrspace(1)
+  %10 = getelementptr i8, ptr addrspace(1) %9, i16 %6
+  %11 = getelementptr i8, ptr addrspace(1) %10, i16 320
+  store volatile i8 0, ptr addrspace(1) %11
+  %12 = call { i16, i1 } @llvm.uadd.with.overflow.i16(i16 %6, i16 1)
+  %math = extractvalue { i16, i1 } %12, 0
+  %ov = extractvalue { i16, i1 } %12, 1
+  br i1 %ov, label %13, label %5
 
-14:
-  %15 = add nuw nsw i16 %3, 1
-  %exitcond1 = icmp eq i16 %15, 200
-  br i1 %exitcond1, label %16, label %2
+13:
+  %14 = add nuw nsw i16 %2, 1
+  %exitcond1 = icmp eq i16 %14, 200
+  br i1 %exitcond1, label %15, label %1
 
-16:
+15:
   store i16 -24576, ptr @b$seg, !tbaa !2
   tail call cc 1000 addrspace(1) void @llrm.qb.B$OPEN(ptr nonnull %0, i16 1, i16 -1, i16 32)
   tail call cc 1000 addrspace(1) void @llrm.qb.B$GET3(i16 1, ptr addrspace(1) addrspacecast (ptr @"NDTS%" to ptr addrspace(1)), i16 2)
   tail call cc 1000 addrspace(1) void @llrm.qb.B$GET3(i16 1, ptr addrspace(1) addrspacecast (ptr @"NLNS%" to ptr addrspace(1)), i16 2)
   tail call cc 1000 addrspace(1) void @llrm.qb.B$GET3(i16 1, ptr addrspace(1) addrspacecast (ptr @"NPLS%" to ptr addrspace(1)), i16 2)
   tail call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string226, ptr nonnull %0)
-  %17 = load i16, ptr @"NDTS%", !tbaa !2
-  %18 = add i16 %17, -1
-  %19 = icmp slt i16 %18, 0
-  br i1 %19, label %b6, label %20
+  %16 = load i16, ptr @"NDTS%", !tbaa !2
+  %17 = add i16 %16, -1
+  %18 = icmp slt i16 %17, 0
+  br i1 %18, label %b6, label %19
 
-20:
-  %21 = addrspacecast ptr %0 to ptr addrspace(1)
-  br label %22
+19:
+  %20 = addrspacecast ptr %0 to ptr addrspace(1)
+  br label %b5
 
-22:
-  %23 = phi i16 [ %45, %22 ], [ 0, %20 ]
-  %24 = phi i16 [ %44, %22 ], [ %17, %20 ]
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$GET3(i16 1, ptr addrspace(1) %21, i16 0)
-  %25 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"XO%", i16 2), !tbaa !2
-  %26 = inttoptr i16 %25 to ptr addrspace(2)
-  %27 = addrspacecast ptr addrspace(2) %26 to ptr addrspace(1)
-  %28 = getelementptr i8, ptr addrspace(1) %27, i16 %23
-  %29 = getelementptr i8, ptr %0, i16 2
-  %data2 = load ptr, ptr %29
+b5:
+  %21 = phi i16 [ %43, %b5 ], [ 0, %19 ]
+  %22 = phi i16 [ %42, %b5 ], [ %16, %19 ]
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$GET3(i16 1, ptr addrspace(1) %20, i16 0)
+  %23 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"XO%", i16 2), !tbaa !2
+  %24 = inttoptr i16 %23 to ptr addrspace(2), !llrm.descriptor !96
+  %25 = addrspacecast ptr addrspace(2) %24 to ptr addrspace(1)
+  %26 = getelementptr i8, ptr addrspace(1) %25, i16 %21
+  %27 = getelementptr inbounds i8, ptr %0, i16 2
+  %data2 = load ptr, ptr %27
   %byte2 = load i8, ptr %data2
-  %30 = zext i8 %byte2 to i16
-  %31 = add nsw i16 %30, -128
-  store i16 %31, ptr addrspace(1) %28, !tbaa !16
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$GET3(i16 1, ptr addrspace(1) %21, i16 0)
-  %32 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"YO%", i16 2), !tbaa !2
-  %33 = inttoptr i16 %32 to ptr addrspace(2)
-  %34 = addrspacecast ptr addrspace(2) %33 to ptr addrspace(1)
-  %35 = getelementptr i8, ptr addrspace(1) %34, i16 %23
-  %data1 = load ptr, ptr %29
+  %28 = zext i8 %byte2 to i16
+  %29 = add nsw i16 %28, -128
+  store i16 %29, ptr addrspace(1) %26, !tbaa !20
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$GET3(i16 1, ptr addrspace(1) %20, i16 0)
+  %30 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"YO%", i16 2), !tbaa !2
+  %31 = inttoptr i16 %30 to ptr addrspace(2), !llrm.descriptor !96
+  %32 = addrspacecast ptr addrspace(2) %31 to ptr addrspace(1)
+  %33 = getelementptr i8, ptr addrspace(1) %32, i16 %21
+  %data1 = load ptr, ptr %27
   %byte1 = load i8, ptr %data1
-  %36 = zext i8 %byte1 to i16
-  %37 = add nsw i16 %36, -128
-  store i16 %37, ptr addrspace(1) %35, !tbaa !20
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$GET3(i16 1, ptr addrspace(1) %21, i16 0)
-  %38 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"ZO%", i16 2), !tbaa !2
-  %39 = inttoptr i16 %38 to ptr addrspace(2)
-  %40 = addrspacecast ptr addrspace(2) %39 to ptr addrspace(1)
-  %41 = getelementptr i8, ptr addrspace(1) %40, i16 %23
-  %data = load ptr, ptr %29
+  %34 = zext i8 %byte1 to i16
+  %35 = add nsw i16 %34, -128
+  store i16 %35, ptr addrspace(1) %33, !tbaa !24
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$GET3(i16 1, ptr addrspace(1) %20, i16 0)
+  %36 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"ZO%", i16 2), !tbaa !2
+  %37 = inttoptr i16 %36 to ptr addrspace(2), !llrm.descriptor !96
+  %38 = addrspacecast ptr addrspace(2) %37 to ptr addrspace(1)
+  %39 = getelementptr i8, ptr addrspace(1) %38, i16 %21
+  %data = load ptr, ptr %27
   %byte = load i8, ptr %data
-  %42 = zext i8 %byte to i16
-  %43 = add nsw i16 %42, -128
-  store i16 %43, ptr addrspace(1) %41, !tbaa !18
-  %44 = add i16 %24, -1
-  %45 = add i16 %23, 2
-  %exitcond2 = icmp eq i16 %44, 0
-  br i1 %exitcond2, label %b6, label %22
+  %40 = zext i8 %byte to i16
+  %41 = add nsw i16 %40, -128
+  store i16 %41, ptr addrspace(1) %39, !tbaa !22
+  %42 = add i16 %22, -1
+  %43 = add i16 %21, 2
+  %exitcond2 = icmp eq i16 %42, 0
+  br i1 %exitcond2, label %b6, label %b5
 
 b6:
   tail call cc 1000 addrspace(1) void @llrm.qb.B$CLOS(i16 1, i16 1)
   ret void
 }
 
-define cc 1000 void @LOADQBINSIDE() addrspace(1) noinline "llrm-fp-eval"="x87-extended" norecurse {
+define cc 1000 void @LOADQBINSIDE() addrspace(1) noinline runtimeframe "llrm-fp-eval"="x87-extended" norecurse {
 b1:
   %0 = alloca [4 x i8]
   %1 = alloca [4 x i8]
@@ -8091,28 +6783,27 @@ b1:
   call cc 1000 addrspace(1) void @llrm.qb.B$OPEN(ptr nonnull %1, i16 1, i16 -1, i16 32)
   call void @llrm.ia16.out.i8(i16 968, i8 -128) memory(inaccessiblemem: readwrite)
   %2 = addrspacecast ptr %0 to ptr addrspace(1)
-  br label %3
+  br label %b5
 
-3:
-  %4 = phi i16 [ %6, %3 ], [ 384, %b1 ]
+b5:
+  %3 = phi i16 [ %5, %b5 ], [ 384, %b1 ]
   call cc 1000 addrspace(1) void @llrm.qb.B$GET3(i16 1, ptr addrspace(1) %2, i16 0)
-  %5 = getelementptr i8, ptr %0, i16 2
-  %data1 = load ptr, ptr %5
+  %4 = getelementptr inbounds i8, ptr %0, i16 2
+  %data1 = load ptr, ptr %4
   %byte1 = load i8, ptr %data1
   call void @llrm.ia16.out.i8(i16 969, i8 %byte1) memory(inaccessiblemem: readwrite)
-  %6 = add nsw i16 %4, -1
-  %exitcond2 = icmp eq i16 %6, 0
-  br i1 %exitcond2, label %7, label %3
+  %5 = add nsw i16 %3, -1
+  %exitcond = icmp eq i16 %5, 0
+  br i1 %exitcond, label %6, label %b5
+
+6:
+  br label %7
 
 7:
-  br label %b10
-
-b10:
-  %8 = phi i16 [ %22, %b16 ], [ 0, %7 ]
-  %9 = phi i16 [ %21, %b16 ], [ 1, %7 ]
-  %10 = shl i16 %8, 1
-  %11 = sub i16 -100, %8
-  br label %12
+  %8 = phi i16 [ %15, %b16 ], [ 0, %6 ]
+  %9 = phi i16 [ %17, %b16 ], [ 1, %6 ]
+  %10 = add i16 %8, 99
+  br label %b15
 
 b11:
   call cc 1000 addrspace(1) void @llrm.qb.B$CLOS(i16 1, i16 1)
@@ -8120,95 +6811,91 @@ b11:
   call cc 1000 addrspace(1) void @llrm.qb.B$STDL(ptr nonnull %0)
   ret void
 
-12:
-  %13 = phi i16 [ %19, %12 ], [ -200, %b10 ]
+b15:
+  %11 = phi i16 [ %8, %7 ], [ %15, %b15 ]
   call cc 1000 addrspace(1) void @llrm.qb.B$GET3(i16 1, ptr addrspace(1) %2, i16 0)
-  %14 = getelementptr i8, ptr %0, i16 2
-  %data = load ptr, ptr %14
+  %12 = getelementptr inbounds i8, ptr %0, i16 2
+  %data = load ptr, ptr %12
   %byte = load i8, ptr %data
-  %15 = zext i8 %byte to i16
-  %16 = getelementptr i8, ptr @"SP%", i16 %10
-  %17 = getelementptr i8, ptr %16, i16 %13
-  %18 = getelementptr i8, ptr %17, i16 200
-  store i16 %15, ptr %18, !tbaa !2
-  %19 = add nsw i16 %13, 2
-  %20 = icmp eq i16 %19, 0
-  br i1 %20, label %b16, label %12
+  %13 = zext i8 %byte to i16
+  %14 = getelementptr inbounds [2 x i8], ptr @"SP%", i16 %11
+  store i16 %13, ptr %14, !tbaa !4
+  %15 = add i16 %11, 1
+  %16 = icmp eq i16 %11, %10
+  br i1 %16, label %b16, label %b15
 
 b16:
-  %21 = add nuw nsw i16 %9, 1
-  %exitcond1 = icmp eq i16 %21, 101
-  %22 = mul i16 %11, -1
-  br i1 %exitcond1, label %b11, label %b10
+  %17 = add nuw nsw i16 %9, 1
+  %exitcond2 = icmp eq i16 %17, 101
+  br i1 %exitcond2, label %b11, label %7
 }
 
-define cc 1000 void @LOADRECORD() addrspace(1) "llrm-fp-eval"="x87-extended" norecurse {
+define cc 1000 void @LOADRECORD() addrspace(1) "llrm-fp-eval"="x87-extended" norecurse llrm-end-biased {
 b1:
   %0 = load i16, ptr @"GGI%", !tbaa !2
   %1 = load i16, ptr @"GI%", !tbaa !2
   %2 = icmp slt i16 %0, %1
-  br i1 %2, label %b2, label %5
+  br i1 %2, label %b2, label %b3
 
 b2:
   %3 = add nsw i16 %0, 1
-  store i16 %3, ptr @"GGI%", !tbaa !2
   %4 = load i16, ptr @"GG%", !tbaa !2
+  br label %b4
+
+b3:
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$GET3(i16 2, ptr addrspace(1) addrspacecast (ptr @GI$ to ptr addrspace(1)), i16 0)
+  %data1 = load ptr, ptr getelementptr (i8, ptr @GI$, i16 2)
+  %byte1 = load i8, ptr %data1
+  %5 = zext i8 %byte1 to i16
+  store i16 %5, ptr @"GI%", !tbaa !2
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$GET3(i16 2, ptr addrspace(1) addrspacecast (ptr @GG$ to ptr addrspace(1)), i16 0)
+  %data = load ptr, ptr getelementptr (i8, ptr @GG$, i16 2)
+  %byte = load i8, ptr %data
+  %6 = zext i8 %byte to i16
+  %7 = load i16, ptr @"FILEI%", !tbaa !2
+  %8 = add i16 %7, 2
+  store i16 %8, ptr @"FILEI%", !tbaa !2
+  br label %b4
+
+b4:
+  %9 = phi i16 [ %4, %b2 ], [ %6, %b3 ]
+  %sink = phi i16 [ %3, %b2 ], [ 1, %b3 ]
+  store i16 %sink, ptr @"GGI%", !tbaa !2
   br label %b14
 
-5:
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$GET3(i16 2, ptr addrspace(1) addrspacecast (ptr @GI$ to ptr addrspace(1)), i16 0)
-  %data1 = load ptr, ptr getelementptr inbounds nuw (i8, ptr @GI$, i16 2)
-  %byte1 = load i8, ptr %data1
-  %6 = zext i8 %byte1 to i16
-  store i16 %6, ptr @"GI%", !tbaa !2
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$GET3(i16 2, ptr addrspace(1) addrspacecast (ptr @GG$ to ptr addrspace(1)), i16 0)
-  %data = load ptr, ptr getelementptr inbounds nuw (i8, ptr @GG$, i16 2)
-  %byte = load i8, ptr %data
-  %7 = zext i8 %byte to i16
-  store i16 %7, ptr @"GG%", !tbaa !2
-  store i16 1, ptr @"GGI%", !tbaa !2
-  %8 = load i16, ptr @"FILEI%", !tbaa !2
-  %9 = add i16 %8, 2
-  store i16 %9, ptr @"FILEI%", !tbaa !2
-  br label %b14
+b9:
+  store i16 %9, ptr @"GG%", !tbaa !2
+  %10 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"KA%", i16 2), !tbaa !4
+  store i16 %10, ptr getelementptr inbounds nuw (i8, ptr @"KON%", i16 150), !tbaa !4
+  %11 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"KA%", i16 4), !tbaa !4
+  store i16 %11, ptr getelementptr inbounds nuw (i8, ptr @"KON%", i16 154), !tbaa !4
+  %12 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"KA%", i16 6), !tbaa !4
+  store i16 %12, ptr getelementptr inbounds nuw (i8, ptr @"KON%", i16 144), !tbaa !4
+  %13 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"KA%", i16 8), !tbaa !4
+  store i16 %13, ptr getelementptr inbounds nuw (i8, ptr @"KON%", i16 160), !tbaa !4
+  ret void
 
 b14:
-  %10 = phi i16 [ %4, %b2 ], [ %7, %5 ]
-  %11 = tail call float @llvm.exp2.f32(float 3.000000e+00)
-  %12 = sitofp i16 %10 to float
-  %13 = fsub float %12, %11
-  %14 = fcmp oge float %13, 0.000000e+00
-  %15 = tail call i16 @llvm.lrint.i16.f32(float %13)
-  %16 = zext i1 %14 to i16
-  %17 = select i1 %14, i16 %15, i16 %10
-  %18 = tail call float @llvm.exp2.f32(float 2.000000e+00)
-  %19 = sitofp i16 %17 to float
-  %20 = fsub float %19, %18
-  %21 = fcmp oge float %20, 0.000000e+00
-  %22 = tail call i16 @llvm.lrint.i16.f32(float %20)
-  %23 = zext i1 %21 to i16
-  %24 = select i1 %21, i16 %22, i16 %17
-  %25 = tail call float @llvm.exp2.f32(float 1.000000e+00)
-  %26 = sitofp i16 %24 to float
-  %27 = fsub float %26, %25
-  %28 = fcmp oge float %27, 0.000000e+00
-  %29 = tail call i16 @llvm.lrint.i16.f32(float %27)
-  %30 = zext i1 %28 to i16
-  %31 = select i1 %28, i16 %29, i16 %24
-  %32 = tail call float @llvm.exp2.f32(float 0.000000e+00)
-  %33 = sitofp i16 %31 to float
-  %34 = fsub float %33, %32
-  %35 = fcmp oge float %34, 0.000000e+00
-  %36 = zext i1 %35 to i16
-  store i16 %10, ptr @"GG%", !tbaa !2
-  store i16 %36, ptr @"KON%.3", !tbaa !2
-  store i16 %30, ptr @"KON%.4", !tbaa !2
-  store i16 %23, ptr @"KON%.2", !tbaa !2
-  store i16 %16, ptr @"KON%.5", !tbaa !2
-  ret void
+  %14 = phi i16 [ 3, %b4 ], [ %27, %b14 ]
+  %15 = phi i16 [ 8, %b4 ], [ %26, %b14 ]
+  %16 = phi i16 [ %9, %b4 ], [ %24, %b14 ]
+  %17 = tail call float @llvm.ldexp.f32.i16(float 1.000000e+00, i16 %14)
+  %18 = sitofp i16 %16 to float
+  %19 = fsub float %18, %17
+  %20 = fcmp ult float %19, 0.000000e+00
+  %21 = tail call i16 @llvm.lrint.i16.f32(float %19)
+  %22 = xor i1 %20, true
+  %23 = zext i1 %22 to i16
+  %24 = select i1 %20, i16 %16, i16 %21
+  %25 = getelementptr i8, ptr @"KA%", i16 %15
+  store i16 %23, ptr %25, !tbaa !4
+  %26 = add nsw i16 %15, -2
+  %27 = add nsw i16 %14, -1
+  %exitcond = icmp eq i16 %26, 0
+  br i1 %exitcond, label %b9, label %b14
 }
 
-define cc 1000 void @MOV3DPOS(ptr dereferenceable(4) nocapture readonly %0, ptr dereferenceable(4) nocapture readonly %1, ptr dereferenceable(4) nocapture readonly %2) addrspace(1) "llrm-fp-eval"="x87-extended" memory(readwrite, inaccessiblemem: none) nounwind nofree nosync norecurse willreturn {
+define cc 1000 void @MOV3DPOS(ptr dereferenceable(4) nonnull noundef nocapture nofree readonly "llrm.reads"="0:4" "llrm.writes"="" %0, ptr dereferenceable(4) nonnull noundef nocapture nofree readonly "llrm.reads"="0:4" "llrm.writes"="" %1, ptr dereferenceable(4) nonnull noundef nocapture nofree readonly "llrm.reads"="0:4" "llrm.writes"="" %2) addrspace(1) "llrm-fp-eval"="x87-extended" memory(readwrite, inaccessiblemem: none) nounwind nofree nosync norecurse llrm-end-biased {
 b1:
   %3 = load i16, ptr @"NDTS%", !tbaa !2
   %4 = add i16 %3, -1
@@ -8217,11 +6904,11 @@ b1:
 
 6:
   %7 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"X!", i16 2), !tbaa !2
-  %8 = inttoptr i16 %7 to ptr addrspace(2)
+  %8 = inttoptr i16 %7 to ptr addrspace(2), !llrm.descriptor !97
   %9 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"Y!", i16 2), !tbaa !2
-  %10 = inttoptr i16 %9 to ptr addrspace(2)
+  %10 = inttoptr i16 %9 to ptr addrspace(2), !llrm.descriptor !97
   %11 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"Z!", i16 2), !tbaa !2
-  %12 = inttoptr i16 %11 to ptr addrspace(2)
+  %12 = inttoptr i16 %11 to ptr addrspace(2), !llrm.descriptor !97
   br label %b5
 
 b5:
@@ -8231,23 +6918,23 @@ b5:
   %16 = addrspacecast ptr addrspace(2) %10 to ptr addrspace(1)
   %17 = addrspacecast ptr addrspace(2) %8 to ptr addrspace(1)
   %18 = getelementptr i8, ptr addrspace(1) %17, i16 %13
-  %19 = load float, ptr addrspace(1) %18, !tbaa !54
+  %19 = load float, ptr addrspace(1) %18, !tbaa !58
   %20 = load float, ptr %0
   %21 = fadd float %19, %20
   %22 = fpround float %21 to float
-  store float %22, ptr addrspace(1) %18, !tbaa !54
+  store float %22, ptr addrspace(1) %18, !tbaa !58
   %23 = getelementptr i8, ptr addrspace(1) %16, i16 %13
-  %24 = load float, ptr addrspace(1) %23, !tbaa !58
+  %24 = load float, ptr addrspace(1) %23, !tbaa !62
   %25 = load float, ptr %1
   %26 = fadd float %24, %25
   %27 = fpround float %26 to float
-  store float %27, ptr addrspace(1) %23, !tbaa !58
+  store float %27, ptr addrspace(1) %23, !tbaa !62
   %28 = getelementptr i8, ptr addrspace(1) %15, i16 %13
-  %29 = load float, ptr addrspace(1) %28, !tbaa !56
+  %29 = load float, ptr addrspace(1) %28, !tbaa !60
   %30 = load float, ptr %2
   %31 = fadd float %29, %30
   %32 = fpround float %31 to float
-  store float %32, ptr addrspace(1) %28, !tbaa !56
+  store float %32, ptr addrspace(1) %28, !tbaa !60
   %33 = add i16 %14, -1
   %34 = add i16 %13, 4
   %exitcond = icmp eq i16 %33, 0
@@ -8257,168 +6944,147 @@ b6:
   ret void
 }
 
-define cc 1000 void @OUTPUT0() addrspace(1) "llrm-fp-eval"="x87-extended" nounwind nofree nosync norecurse willreturn {
+define cc 1000 void @OUTPUT0() addrspace(1) "llrm-fp-eval"="x87-extended" nounwind nofree nosync norecurse llrm-end-biased {
 b1:
   %0 = load i16, ptr @"MAP%", !tbaa !2
-  %1 = icmp eq i16 %0, 0
-  br i1 %1, label %b8, label %2
+  switch i16 %0, label %b2 [
+    i16 0, label %2
+    i16 1, label %1
+  ]
+
+1:
+  br label %b23
 
 2:
-  %3 = icmp eq i16 %0, 1
-  br i1 %3, label %b23, label %b2
+  br label %b8
+
+3:
+  %4 = load i16, ptr @"PY%", !tbaa !2
+  %5 = sdiv i16 %4, 16
+  %6 = getelementptr inbounds [2 x i8], ptr @"MUL128%", i16 %5
+  %7 = load i16, ptr %6, !tbaa !4
+  %8 = load i16, ptr @"PX%", !tbaa !2
+  %9 = sdiv i16 %8, 16
+  %10 = getelementptr [2 x i8], ptr @"SP%", i16 %7
+  %11 = getelementptr [2 x i8], ptr %10, i16 %9
+  store i16 24, ptr %11, !tbaa !4
+  br label %b2
 
 b2:
   ret void
 
 b8:
-  %4 = phi i16 [ %7, %b14 ], [ %0, %b1 ]
-  %5 = phi i16 [ %19, %b14 ], [ %0, %b1 ]
-  %6 = add nuw nsw i16 %4, -24576
-  store i16 %6, ptr @b$seg, !tbaa !2
-  %7 = add nuw nsw i16 %4, 20
+  %12 = phi i16 [ %39, %b14 ], [ %0, %2 ]
+  %13 = phi i16 [ %40, %b14 ], [ %0, %2 ]
+  %14 = add nuw nsw i16 %12, -24576
+  store i16 %14, ptr @b$seg, !tbaa !2
+  %15 = getelementptr inbounds nuw [2 x i8], ptr @"FS%", i16 %13
   br label %b13
 
 b13:
-  %8 = phi i16 [ %33, %b17 ], [ -320, %b8 ]
-  %9 = phi i16 [ %32, %b17 ], [ -640, %b8 ]
-  %10 = getelementptr i8, ptr @"SLA%", i16 %9
-  %11 = getelementptr i8, ptr %10, i16 640
-  %12 = load i16, ptr %11, !tbaa !2
-  %13 = icmp sgt i16 %5, %12
-  %14 = getelementptr i8, ptr @"SLB%", i16 %9
-  %15 = getelementptr i8, ptr %14, i16 640
-  %16 = load i16, ptr %15, !tbaa !2
-  %17 = icmp slt i16 %5, %16
-  %18 = select i1 %13, i1 %17, i1 false
-  br i1 %18, label %b15, label %b16
+  %16 = phi ptr [ %38, %b13 ], [ @"SC%", %b8 ]
+  %17 = phi i16 [ %math, %b13 ], [ -320, %b8 ]
+  %18 = shl nsw i16 %17, 1
+  %19 = getelementptr i8, ptr @"SLA%", i16 %18
+  %20 = getelementptr i8, ptr %19, i16 640
+  %21 = load i16, ptr %20, !tbaa !4
+  %22 = icmp sgt i16 %13, %21
+  %23 = shl nsw i16 %17, 1
+  %24 = getelementptr i8, ptr @"SLB%", i16 %23
+  %25 = getelementptr i8, ptr %24, i16 640
+  %26 = load i16, ptr %25, !tbaa !4
+  %27 = icmp slt i16 %13, %26
+  %28 = and i1 %22, %27
+  %29 = select i1 %28, ptr %16, ptr %15
+  %30 = load i16, ptr %29, !tbaa !4
+  %31 = trunc i16 %30 to i8
+  %32 = load i16, ptr @b$seg, !tbaa !2
+  %33 = inttoptr i16 %32 to ptr addrspace(2)
+  %34 = addrspacecast ptr addrspace(2) %33 to ptr addrspace(1)
+  %35 = getelementptr i8, ptr addrspace(1) %34, i16 %17
+  %36 = getelementptr i8, ptr addrspace(1) %35, i16 320
+  store volatile i8 %31, ptr addrspace(1) %36
+  %37 = call { i16, i1 } @llvm.uadd.with.overflow.i16(i16 %17, i16 1)
+  %math = extractvalue { i16, i1 } %37, 0
+  %ov = extractvalue { i16, i1 } %37, 1
+  %38 = getelementptr i8, ptr %16, i16 2
+  br i1 %ov, label %b14, label %b13
 
 b14:
-  %19 = add nuw nsw i16 %5, 1
-  %exitcond1 = icmp eq i16 %19, 200
-  br i1 %exitcond1, label %b24, label %b8
-
-b15:
-  %20 = getelementptr i8, ptr @"SC%", i16 %9
-  %21 = getelementptr i8, ptr %20, i16 640
-  %22 = load i16, ptr %21, !tbaa !2
-  br label %b17
-
-b16:
-  %23 = mul i16 %5, 2
-  %24 = getelementptr i8, ptr @"FS%", i16 %23
-  %25 = load i16, ptr %24, !tbaa !2
-  br label %b17
-
-b17:
-  %sink13 = phi i16 [ %22, %b15 ], [ %25, %b16 ]
-  %26 = trunc i16 %sink13 to i8
-  %27 = load i16, ptr @b$seg, !tbaa !2
-  %28 = inttoptr i16 %27 to ptr addrspace(2)
-  %29 = addrspacecast ptr addrspace(2) %28 to ptr addrspace(1)
-  %30 = getelementptr i8, ptr addrspace(1) %29, i16 %8
-  %31 = getelementptr i8, ptr addrspace(1) %30, i16 320
-  store volatile i8 %26, ptr addrspace(1) %31
-  %32 = add nsw i16 %9, 2
-  %33 = add nsw i16 %8, 1
-  %exitcond = icmp eq i16 %32, 0
-  br i1 %exitcond, label %b14, label %b13
+  %39 = add nuw nsw i16 %12, 20
+  %40 = add nuw nsw i16 %13, 1
+  %exitcond3 = icmp eq i16 %39, 4000
+  br i1 %exitcond3, label %3, label %b8
 
 b23:
-  %34 = phi i16 [ %37, %b29 ], [ 0, %2 ]
-  %35 = phi i16 [ %58, %b29 ], [ 0, %2 ]
-  %36 = add nuw nsw i16 %34, -24576
-  store i16 %36, ptr @b$seg, !tbaa !2
-  %37 = add nuw nsw i16 %34, 20
-  %38 = icmp samesign ugt i16 %35, 127
-  %39 = sext i1 %38 to i16
+  %41 = phi i16 [ %60, %b29 ], [ 0, %1 ]
+  %42 = phi i16 [ %61, %b29 ], [ 0, %1 ]
+  %43 = add nuw nsw i16 %41, -24576
+  store i16 %43, ptr @b$seg, !tbaa !2
+  %44 = getelementptr inbounds nuw [2 x i8], ptr @"FS%", i16 %42
   br label %b28
 
-b24:
-  %40 = load i16, ptr @"PY%", !tbaa !2
-  %41 = sdiv i16 %40, 16
-  %42 = getelementptr inbounds [2 x i8], ptr @"MUL128%", i16 %41
-  %43 = load i16, ptr %42, !tbaa !2
-  %44 = load i16, ptr @"PX%", !tbaa !2
-  %45 = sdiv i16 %44, 16
-  %46 = getelementptr [2 x i8], ptr @"SP%", i16 %43
-  %47 = getelementptr [2 x i8], ptr %46, i16 %45
-  store i16 24, ptr %47, !tbaa !2
-  br label %b2
-
 b28:
-  %48 = phi i16 [ 0, %b23 ], [ %86, %b35 ]
-  %49 = shl nuw nsw i16 %48, 1
-  %50 = getelementptr i8, ptr @"SLA%", i16 %49
-  %51 = load i16, ptr %50, !tbaa !2
-  %52 = icmp sgt i16 %35, %51
-  %53 = shl nuw nsw i16 %48, 1
-  %54 = getelementptr i8, ptr @"SLB%", i16 %53
-  %55 = load i16, ptr %54, !tbaa !2
-  %56 = icmp slt i16 %35, %55
-  %57 = select i1 %52, i1 %56, i1 false
-  br i1 %57, label %b30, label %b31
+  %45 = phi ptr [ %79, %b35 ], [ @"SC%", %b23 ]
+  %46 = phi i16 [ 0, %b23 ], [ %78, %b35 ]
+  %47 = shl nuw nsw i16 %46, 1
+  %48 = getelementptr i8, ptr @"SLA%", i16 %47
+  %49 = load i16, ptr %48, !tbaa !4
+  %50 = icmp sgt i16 %42, %49
+  %51 = shl nuw nsw i16 %46, 1
+  %52 = getelementptr i8, ptr @"SLB%", i16 %51
+  %53 = load i16, ptr %52, !tbaa !4
+  %54 = icmp slt i16 %42, %53
+  %55 = and i1 %50, %54
+  %56 = select i1 %55, ptr %45, ptr %44
+  %57 = load i16, ptr %56, !tbaa !4
+  %58 = or i16 %46, %42
+  %59 = icmp samesign ugt i16 %58, 127
+  br i1 %59, label %b35, label %b34
 
 b29:
-  %58 = add nuw nsw i16 %35, 1
-  %exitcond3 = icmp eq i16 %58, 200
-  br i1 %exitcond3, label %b24, label %b23
-
-b30:
-  %59 = shl nuw nsw i16 %48, 1
-  %60 = getelementptr i8, ptr @"SC%", i16 %59
-  %61 = load i16, ptr %60, !tbaa !2
-  br label %b32
-
-b31:
-  %62 = mul i16 %35, 2
-  %63 = getelementptr i8, ptr @"FS%", i16 %62
-  %64 = load i16, ptr %63, !tbaa !2
-  br label %b32
-
-b32:
-  %65 = phi i16 [ %61, %b30 ], [ %64, %b31 ]
-  %66 = icmp samesign ugt i16 %48, 127
-  %67 = sext i1 %66 to i16
-  %68 = or i16 %67, %39
-  %69 = icmp eq i16 %68, 0
-  br i1 %69, label %b34, label %b35
+  %60 = add nuw nsw i16 %41, 20
+  %61 = add nuw nsw i16 %42, 1
+  %exitcond1 = icmp eq i16 %60, 4000
+  br i1 %exitcond1, label %3, label %b23
 
 b34:
-  %70 = getelementptr inbounds [2 x i8], ptr @"DIV2%", i16 %65
-  %71 = load i16, ptr %70, !tbaa !2
-  %72 = mul i16 %35, 2
-  %73 = getelementptr i8, ptr @"MUL128%", i16 %72
-  %74 = load i16, ptr %73, !tbaa !2
-  %75 = shl i16 %74, 1
-  %76 = shl nuw nsw i16 %48, 1
-  %77 = add i16 %75, %76
-  %78 = getelementptr i8, ptr @"SP%", i16 %77
-  %79 = load i16, ptr %78, !tbaa !2
-  %80 = add i16 %79, %71
+  %62 = getelementptr inbounds [2 x i8], ptr @"DIV2%", i16 %57
+  %63 = load i16, ptr %62, !tbaa !4
+  %64 = mul i16 %42, 2
+  %65 = getelementptr inbounds i8, ptr @"MUL128%", i16 %64
+  %66 = load i16, ptr %65, !tbaa !4
+  %67 = shl i16 %66, 1
+  %68 = shl nuw nsw i16 %46, 1
+  %69 = add i16 %67, %68
+  %70 = getelementptr i8, ptr @"SP%", i16 %69
+  %71 = load i16, ptr %70, !tbaa !4
+  %72 = add i16 %71, %63
   br label %b35
 
 b35:
-  %sink19 = phi i16 [ %80, %b34 ], [ %65, %b32 ]
-  %81 = trunc i16 %sink19 to i8
-  %82 = load i16, ptr @b$seg, !tbaa !2
-  %83 = inttoptr i16 %82 to ptr addrspace(2)
-  %84 = addrspacecast ptr addrspace(2) %83 to ptr addrspace(1)
-  %85 = getelementptr i8, ptr addrspace(1) %84, i16 %48
-  store volatile i8 %81, ptr addrspace(1) %85
-  %86 = add nuw nsw i16 %48, 1
-  %exitcond2 = icmp eq i16 %86, 320
-  br i1 %exitcond2, label %b29, label %b28
+  %sink19 = phi i16 [ %72, %b34 ], [ %57, %b28 ]
+  %73 = trunc i16 %sink19 to i8
+  %74 = load i16, ptr @b$seg, !tbaa !2
+  %75 = inttoptr i16 %74 to ptr addrspace(2)
+  %76 = addrspacecast ptr addrspace(2) %75 to ptr addrspace(1)
+  %77 = getelementptr i8, ptr addrspace(1) %76, i16 %46
+  store volatile i8 %73, ptr addrspace(1) %77
+  %78 = add nuw nsw i16 %46, 1
+  %79 = getelementptr i8, ptr %45, i16 2
+  %exitcond = icmp eq i16 %78, 320
+  br i1 %exitcond, label %b29, label %b28
 }
 
-define cc 1000 void @OUTPUT3D() addrspace(1) "llrm-fp-eval"="x87-extended" nounwind nofree norecurse willreturn {
+define cc 1000 void @OUTPUT3D() addrspace(1) "llrm-fp-eval"="x87-extended" nounwind nofree norecurse {
 b1:
   %0 = load i16, ptr @"OBJ%", !tbaa !2
   %1 = shl i16 %0, 1
   %2 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"ZPO%", i16 2), !tbaa !2
-  %3 = inttoptr i16 %2 to ptr addrspace(2)
+  %3 = inttoptr i16 %2 to ptr addrspace(2), !llrm.descriptor !98
   %4 = addrspacecast ptr addrspace(2) %3 to ptr addrspace(1)
   %5 = getelementptr i8, ptr addrspace(1) %4, i16 %1
-  %6 = load i16, ptr addrspace(1) %5, !tbaa !14
+  %6 = load i16, ptr addrspace(1) %5, !tbaa !18
   %7 = load i16, ptr @"FTYPE%", !tbaa !2
   %8 = icmp eq i16 %7, 0
   br i1 %8, label %b3, label %9
@@ -8450,16 +7116,17 @@ b3:
   br label %22
 
 22:
-  %23 = phi i16 [ %29, %22 ], [ -320, %18 ]
+  %23 = phi i16 [ %math, %22 ], [ -320, %18 ]
   %24 = load i16, ptr @b$seg, !tbaa !2
   %25 = inttoptr i16 %24 to ptr addrspace(2)
   %26 = addrspacecast ptr addrspace(2) %25 to ptr addrspace(1)
   %27 = getelementptr i8, ptr addrspace(1) %26, i16 %23
   %28 = getelementptr i8, ptr addrspace(1) %27, i16 320
   store volatile i8 1, ptr addrspace(1) %28
-  %29 = add nsw i16 %23, 1
-  %exitcond = icmp eq i16 %29, 0
-  br i1 %exitcond, label %30, label %22
+  %29 = call { i16, i1 } @llvm.uadd.with.overflow.i16(i16 %23, i16 1)
+  %math = extractvalue { i16, i1 } %29, 0
+  %ov = extractvalue { i16, i1 } %29, 1
+  br i1 %ov, label %30, label %22
 
 30:
   %31 = add nuw nsw i16 %19, 1
@@ -8476,115 +7143,110 @@ b3:
   tail call void @llrm.ia16.out.i8(i16 969, i8 63) memory(inaccessiblemem: readwrite)
   tail call void @llrm.ia16.out.i8(i16 969, i8 0) memory(inaccessiblemem: readwrite)
   tail call void @llrm.ia16.out.i8(i16 969, i8 0) memory(inaccessiblemem: readwrite)
-  br label %b2
+  ret void
 
 b8:
-  %33 = phi i16 [ %119, %b18 ], [ 0, %13 ]
-  %34 = phi i16 [ %118, %b18 ], [ %10, %13 ]
-  %35 = phi i16 [ %17, %13 ], [ %116, %b18 ]
-  %36 = phi i16 [ %16, %13 ], [ %117, %b18 ]
-  %37 = inttoptr i16 %36 to ptr addrspace(2)
+  %33 = phi i16 [ %114, %b18 ], [ 8194, %13 ]
+  %34 = phi i16 [ %113, %b18 ], [ %10, %13 ]
+  %35 = phi i16 [ %17, %13 ], [ %111, %b18 ]
+  %36 = phi i16 [ %16, %13 ], [ %112, %b18 ]
+  %37 = inttoptr i16 %36 to ptr addrspace(2), !llrm.descriptor !98
   %38 = addrspacecast ptr addrspace(2) %37 to ptr addrspace(1)
-  %39 = getelementptr i8, ptr addrspace(1) %38, i16 8194
-  %40 = getelementptr i8, ptr addrspace(1) %39, i16 %33
-  %41 = load i16, ptr addrspace(1) %40, !tbaa !66
-  %42 = add i16 %41, 160
-  %43 = icmp sgt i16 %42, -1
-  %44 = icmp slt i16 %42, 320
-  %45 = and i1 %43, %44
-  %46 = inttoptr i16 %35 to ptr addrspace(2)
-  %47 = addrspacecast ptr addrspace(2) %46 to ptr addrspace(1)
-  %48 = getelementptr i8, ptr addrspace(1) %47, i16 8194
-  %49 = getelementptr i8, ptr addrspace(1) %48, i16 %33
-  %50 = load i16, ptr addrspace(1) %49, !tbaa !68
-  %51 = icmp sgt i16 %50, -101
-  %52 = and i1 %45, %51
-  %53 = icmp slt i16 %50, 100
-  %54 = and i1 %53, %52
-  br i1 %54, label %b10, label %b12
+  %39 = getelementptr i8, ptr addrspace(1) %38, i16 %33
+  %40 = load i16, ptr addrspace(1) %39, !tbaa !70
+  %41 = add i16 %40, 160
+  %42 = icmp ult i16 %41, 320
+  %43 = inttoptr i16 %35 to ptr addrspace(2), !llrm.descriptor !98
+  %44 = addrspacecast ptr addrspace(2) %43 to ptr addrspace(1)
+  %45 = getelementptr i8, ptr addrspace(1) %44, i16 %33
+  %46 = load i16, ptr addrspace(1) %45, !tbaa !72
+  %47 = add i16 %46, 100
+  %48 = icmp ult i16 %47, 200
+  %49 = and i1 %42, %48
+  br i1 %49, label %b10, label %b12
 
 b10:
-  %55 = shl nsw i16 %50, 2
-  %56 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"YPK&", i16 2), !tbaa !2
-  %57 = inttoptr i16 %56 to ptr addrspace(2)
-  %58 = addrspacecast ptr addrspace(2) %57 to ptr addrspace(1)
-  %59 = getelementptr i8, ptr addrspace(1) %58, i16 %55
-  %60 = getelementptr i8, ptr addrspace(1) %59, i16 400
-  %61 = load i32, ptr addrspace(1) %60, !tbaa !12
-  %62 = trunc i32 %61 to i16
-  %63 = load i16, ptr @b$seg, !tbaa !2
-  %64 = inttoptr i16 %63 to ptr addrspace(2)
-  %65 = addrspacecast ptr addrspace(2) %64 to ptr addrspace(1)
-  %66 = getelementptr i8, ptr addrspace(1) %65, i16 %42
-  %67 = getelementptr i8, ptr addrspace(1) %66, i16 %62
-  store volatile i8 0, ptr addrspace(1) %67
-  %68 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"XS%", i16 2), !tbaa !2
-  %69 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"YS%", i16 2), !tbaa !2
-  %70 = inttoptr i16 %68 to ptr addrspace(2)
-  %71 = addrspacecast ptr addrspace(2) %70 to ptr addrspace(1)
-  %72 = inttoptr i16 %69 to ptr addrspace(2)
-  %73 = addrspacecast ptr addrspace(2) %72 to ptr addrspace(1)
+  %50 = shl nsw i16 %46, 2
+  %51 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"YPK&", i16 2), !tbaa !2
+  %52 = inttoptr i16 %51 to ptr addrspace(2), !llrm.descriptor !98
+  %53 = addrspacecast ptr addrspace(2) %52 to ptr addrspace(1)
+  %54 = getelementptr i8, ptr addrspace(1) %53, i16 %50
+  %55 = getelementptr i8, ptr addrspace(1) %54, i16 400
+  %56 = load i32, ptr addrspace(1) %55, !tbaa !16
+  %57 = trunc i32 %56 to i16
+  %58 = load i16, ptr @b$seg, !tbaa !2
+  %59 = inttoptr i16 %58 to ptr addrspace(2)
+  %60 = addrspacecast ptr addrspace(2) %59 to ptr addrspace(1)
+  %61 = getelementptr i8, ptr addrspace(1) %60, i16 %41
+  %62 = getelementptr i8, ptr addrspace(1) %61, i16 %57
+  store volatile i8 0, ptr addrspace(1) %62
+  %63 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"XS%", i16 2), !tbaa !2
+  %64 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"YS%", i16 2), !tbaa !2
+  %65 = inttoptr i16 %63 to ptr addrspace(2), !llrm.descriptor !98
+  %66 = addrspacecast ptr addrspace(2) %65 to ptr addrspace(1)
+  %67 = inttoptr i16 %64 to ptr addrspace(2), !llrm.descriptor !98
+  %68 = addrspacecast ptr addrspace(2) %67 to ptr addrspace(1)
   br label %b12
 
 b12:
-  %74 = phi ptr addrspace(1) [ %47, %b8 ], [ %73, %b10 ]
-  %75 = phi ptr addrspace(1) [ %38, %b8 ], [ %71, %b10 ]
-  %76 = phi i16 [ %35, %b8 ], [ %69, %b10 ]
-  %77 = phi i16 [ %36, %b8 ], [ %68, %b10 ]
-  %78 = getelementptr i8, ptr addrspace(1) %75, i16 %33
-  %79 = load i16, ptr addrspace(1) %78, !tbaa !66
-  %80 = add i16 %79, 160
-  %81 = icmp sgt i16 %80, -1
-  %82 = icmp slt i16 %80, 320
-  %83 = and i1 %81, %82
-  %84 = getelementptr i8, ptr addrspace(1) %74, i16 %33
-  %85 = load i16, ptr addrspace(1) %84, !tbaa !68
-  %86 = icmp sgt i16 %85, -101
-  %87 = and i1 %83, %86
-  %88 = icmp slt i16 %85, 100
-  %89 = and i1 %88, %87
-  br i1 %89, label %b16, label %b18
+  %69 = phi ptr addrspace(1) [ %44, %b8 ], [ %68, %b10 ]
+  %70 = phi ptr addrspace(1) [ %38, %b8 ], [ %66, %b10 ]
+  %71 = phi i16 [ %35, %b8 ], [ %64, %b10 ]
+  %72 = phi i16 [ %36, %b8 ], [ %63, %b10 ]
+  %73 = getelementptr i8, ptr addrspace(1) %70, i16 %33
+  %74 = getelementptr i8, ptr addrspace(1) %73, i16 -8194
+  %75 = load i16, ptr addrspace(1) %74, !tbaa !70
+  %76 = add i16 %75, 160
+  %77 = icmp ult i16 %76, 320
+  %78 = getelementptr i8, ptr addrspace(1) %69, i16 %33
+  %79 = getelementptr i8, ptr addrspace(1) %78, i16 -8194
+  %80 = load i16, ptr addrspace(1) %79, !tbaa !72
+  %81 = add i16 %80, 100
+  %82 = icmp ult i16 %81, 200
+  %83 = and i1 %77, %82
+  br i1 %83, label %b16, label %b18
 
 b16:
-  %90 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"Z!", i16 2), !tbaa !2
-  %91 = inttoptr i16 %90 to ptr addrspace(2)
-  %92 = addrspacecast ptr addrspace(2) %91 to ptr addrspace(1)
-  %93 = shl i16 %33, 1
-  %94 = getelementptr i8, ptr addrspace(1) %92, i16 %93
-  %95 = load float, ptr addrspace(1) %94, !tbaa !56
-  %96 = fmul float %15, %95
-  %97 = fsub float 2.560000e+02, %96
-  %98 = tail call i16 @llvm.lrint.i16.f32(float %97)
-  %99 = tail call i16 @llvm.smax.i16(i16 %98, i16 80)
-  %100 = shl nsw i16 %85, 2
-  %101 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"YPK&", i16 2), !tbaa !2
-  %102 = inttoptr i16 %101 to ptr addrspace(2)
-  %103 = addrspacecast ptr addrspace(2) %102 to ptr addrspace(1)
-  %104 = getelementptr i8, ptr addrspace(1) %103, i16 %100
-  %105 = getelementptr i8, ptr addrspace(1) %104, i16 400
-  %106 = load i32, ptr addrspace(1) %105, !tbaa !12
-  %107 = trunc i32 %106 to i16
-  %108 = trunc i16 %99 to i8
-  %109 = load i16, ptr @b$seg, !tbaa !2
-  %110 = inttoptr i16 %109 to ptr addrspace(2)
-  %111 = addrspacecast ptr addrspace(2) %110 to ptr addrspace(1)
-  %112 = getelementptr i8, ptr addrspace(1) %111, i16 %80
-  %113 = getelementptr i8, ptr addrspace(1) %112, i16 %107
-  store volatile i8 %108, ptr addrspace(1) %113
-  %114 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"XS%", i16 2), !tbaa !2
-  %115 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"YS%", i16 2), !tbaa !2
+  %84 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"Z!", i16 2), !tbaa !2
+  %85 = inttoptr i16 %84 to ptr addrspace(2), !llrm.descriptor !98
+  %86 = addrspacecast ptr addrspace(2) %85 to ptr addrspace(1)
+  %87 = shl i16 %33, 1
+  %88 = getelementptr i8, ptr addrspace(1) %86, i16 %87
+  %89 = getelementptr i8, ptr addrspace(1) %88, i16 -16388
+  %90 = load float, ptr addrspace(1) %89, !tbaa !60
+  %91 = fmul float %15, %90
+  %92 = fsub float 2.560000e+02, %91
+  %93 = tail call i16 @llvm.lrint.i16.f32(float %92)
+  %94 = tail call i16 @llvm.smax.i16(i16 %93, i16 80)
+  %95 = shl nsw i16 %80, 2
+  %96 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"YPK&", i16 2), !tbaa !2
+  %97 = inttoptr i16 %96 to ptr addrspace(2), !llrm.descriptor !98
+  %98 = addrspacecast ptr addrspace(2) %97 to ptr addrspace(1)
+  %99 = getelementptr i8, ptr addrspace(1) %98, i16 %95
+  %100 = getelementptr i8, ptr addrspace(1) %99, i16 400
+  %101 = load i32, ptr addrspace(1) %100, !tbaa !16
+  %102 = trunc i32 %101 to i16
+  %103 = trunc i16 %94 to i8
+  %104 = load i16, ptr @b$seg, !tbaa !2
+  %105 = inttoptr i16 %104 to ptr addrspace(2)
+  %106 = addrspacecast ptr addrspace(2) %105 to ptr addrspace(1)
+  %107 = getelementptr i8, ptr addrspace(1) %106, i16 %76
+  %108 = getelementptr i8, ptr addrspace(1) %107, i16 %102
+  store volatile i8 %103, ptr addrspace(1) %108
+  %109 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"XS%", i16 2), !tbaa !2
+  %110 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"YS%", i16 2), !tbaa !2
   br label %b18
 
 b18:
-  %116 = phi i16 [ %76, %b12 ], [ %115, %b16 ]
-  %117 = phi i16 [ %77, %b12 ], [ %114, %b16 ]
-  %118 = add i16 %34, -1
-  %119 = add i16 %33, 2
-  %exitcond2 = icmp eq i16 %118, 0
+  %111 = phi i16 [ %71, %b12 ], [ %110, %b16 ]
+  %112 = phi i16 [ %72, %b12 ], [ %109, %b16 ]
+  %113 = add i16 %34, -1
+  %114 = add i16 %33, 2
+  %exitcond2 = icmp eq i16 %113, 0
   br i1 %exitcond2, label %b2, label %b8
 }
 
-define cc 1000 void @PLASMABLOBS() addrspace(1) "llrm-fp-eval"="x87-extended" norecurse {
+define cc 1000 void @PLASMABLOBS() addrspace(1) "llrm-fp-eval"="x87-extended" norecurse llrm-end-biased {
 b1:
   %0 = alloca [18 x i8]
   call void @llvm.memset.p0.i16(ptr align 2 %0, i8 0, i16 18, i1 false)
@@ -8592,12 +7254,12 @@ b1:
   br label %b8
 
 b2:
-  %1 = phi i16 [ %325, %b184 ], [ %445, %b186 ], [ %445, %b193 ]
-  %2 = icmp eq i16 %403, 0
-  br i1 %2, label %b3, label %495
+  %1 = phi i16 [ %263, %b184 ], [ %317, %b186 ], [ %317, %b193 ]
+  %2 = icmp eq i16 %283, 0
+  br i1 %2, label %b3, label %375
 
 b3:
-  %3 = phi i16 [ %438, %b2 ], [ %498, %b205 ]
+  %3 = phi i16 [ %310, %b2 ], [ %378, %b205 ]
   %4 = shl i16 %spec.store.select4, 1
   br label %b210
 
@@ -8611,8 +7273,8 @@ b8:
   tail call void @llrm.ia16.out.i8(i16 969, i8 0) memory(inaccessiblemem: readwrite)
   tail call void @llrm.ia16.out.i8(i16 969, i8 0) memory(inaccessiblemem: readwrite)
   %6 = add nsw i16 %5, -1
-  %exitcond22 = icmp eq i16 %6, 0
-  br i1 %exitcond22, label %7, label %b8
+  %exitcond = icmp eq i16 %6, 0
+  br i1 %exitcond, label %7, label %b8
 
 7:
   br label %b13
@@ -8620,12 +7282,12 @@ b8:
 b13:
   %8 = phi i16 [ 0, %7 ], [ %9, %b13 ]
   tail call void @llrm.ia16.out.i8(i16 969, i8 0) memory(inaccessiblemem: readwrite)
-  %tmp6 = trunc i16 %8 to i8
-  tail call void @llrm.ia16.out.i8(i16 969, i8 %tmp6) memory(inaccessiblemem: readwrite)
+  %tmp4 = trunc i16 %8 to i8
+  tail call void @llrm.ia16.out.i8(i16 969, i8 %tmp4) memory(inaccessiblemem: readwrite)
   tail call void @llrm.ia16.out.i8(i16 969, i8 0) memory(inaccessiblemem: readwrite)
   %9 = add nuw nsw i16 %8, 2
-  %exitcond21 = icmp eq i16 %9, 64
-  br i1 %exitcond21, label %10, label %b13
+  %exitcond1 = icmp eq i16 %9, 64
+  br i1 %exitcond1, label %10, label %b13
 
 10:
   br label %b18
@@ -8634,141 +7296,102 @@ b18:
   %11 = phi i16 [ 64, %10 ], [ %13, %b18 ]
   tail call void @llrm.ia16.out.i8(i16 969, i8 0) memory(inaccessiblemem: readwrite)
   %12 = add i16 %11, -2
-  %tmp5 = trunc i16 %12 to i8
-  tail call void @llrm.ia16.out.i8(i16 969, i8 %tmp5) memory(inaccessiblemem: readwrite)
+  %tmp3 = trunc i16 %12 to i8
+  tail call void @llrm.ia16.out.i8(i16 969, i8 %tmp3) memory(inaccessiblemem: readwrite)
   tail call void @llrm.ia16.out.i8(i16 969, i8 0) memory(inaccessiblemem: readwrite)
   %13 = add nsw i16 %11, -2
-  %exitcond20 = icmp eq i16 %13, 0
-  br i1 %exitcond20, label %14, label %b18
+  %exitcond2 = icmp eq i16 %13, 0
+  br i1 %exitcond2, label %14, label %b18
 
 14:
   br label %b23
 
 b23:
   %15 = phi i16 [ 0, %14 ], [ %16, %b23 ]
-  %tmp4 = trunc i16 %15 to i8
-  tail call void @llrm.ia16.out.i8(i16 969, i8 %tmp4) memory(inaccessiblemem: readwrite)
-  %tmp3 = trunc i16 %15 to i8
-  tail call void @llrm.ia16.out.i8(i16 969, i8 %tmp3) memory(inaccessiblemem: readwrite)
   %tmp2 = trunc i16 %15 to i8
   tail call void @llrm.ia16.out.i8(i16 969, i8 %tmp2) memory(inaccessiblemem: readwrite)
+  %tmp1 = trunc i16 %15 to i8
+  tail call void @llrm.ia16.out.i8(i16 969, i8 %tmp1) memory(inaccessiblemem: readwrite)
+  %tmp = trunc i16 %15 to i8
+  tail call void @llrm.ia16.out.i8(i16 969, i8 %tmp) memory(inaccessiblemem: readwrite)
   %16 = add nuw nsw i16 %15, 1
-  %exitcond19 = icmp eq i16 %16, 64
-  br i1 %exitcond19, label %17, label %b23
+  %exitcond3 = icmp eq i16 %16, 64
+  br i1 %exitcond3, label %b24, label %b23
 
-17:
-  tail call void @llrm.ia16.out.i8(i16 967, i8 0) memory(inaccessiblemem: readwrite)
-  %18 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"R%", i16 2), !tbaa !2
-  %19 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"R%", i16 10), !tbaa !2
-  %20 = inttoptr i16 %18 to ptr addrspace(2)
-  %21 = addrspacecast ptr addrspace(2) %20 to ptr addrspace(1)
-  %22 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"G%", i16 2), !tbaa !2
-  %23 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"G%", i16 10), !tbaa !2
-  %24 = inttoptr i16 %22 to ptr addrspace(2)
-  %25 = addrspacecast ptr addrspace(2) %24 to ptr addrspace(1)
-  %26 = getelementptr i8, ptr addrspace(1) %25, i16 %23
-  %27 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"B%", i16 2), !tbaa !2
-  %28 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"B%", i16 10), !tbaa !2
-  %29 = inttoptr i16 %27 to ptr addrspace(2)
-  %30 = addrspacecast ptr addrspace(2) %29 to ptr addrspace(1)
-  %31 = getelementptr i8, ptr addrspace(1) %30, i16 %28
-  %32 = getelementptr i8, ptr addrspace(1) %21, i16 %19
-  br label %33
-
-33:
-  %34 = phi i16 [ %47, %33 ], [ -512, %17 ]
-  %35 = getelementptr i8, ptr addrspace(1) %32, i16 %34
-  %36 = getelementptr i8, ptr addrspace(1) %35, i16 512
-  %37 = tail call i8 @llrm.ia16.in.i8(i16 969) memory(inaccessiblemem: readwrite)
-  %38 = zext i8 %37 to i16
-  store i16 %38, ptr addrspace(1) %36, !tbaa !60
-  %39 = getelementptr i8, ptr addrspace(1) %26, i16 %34
-  %40 = getelementptr i8, ptr addrspace(1) %39, i16 512
-  %41 = tail call i8 @llrm.ia16.in.i8(i16 969) memory(inaccessiblemem: readwrite)
-  %42 = zext i8 %41 to i16
-  store i16 %42, ptr addrspace(1) %40, !tbaa !62
-  %43 = getelementptr i8, ptr addrspace(1) %31, i16 %34
-  %44 = getelementptr i8, ptr addrspace(1) %43, i16 512
-  %45 = tail call i8 @llrm.ia16.in.i8(i16 969) memory(inaccessiblemem: readwrite)
-  %46 = zext i8 %45 to i16
-  store i16 %46, ptr addrspace(1) %44, !tbaa !64
-  %47 = add nsw i16 %34, 2
-  %exitcond1 = icmp eq i16 %47, 0
-  br i1 %exitcond1, label %48, label %33
-
-48:
+b24:
+  tail call cc 1000 addrspace(1) void @GETPAL()
   tail call void @llrm.ia16.out.i8(i16 968, i8 0) memory(inaccessiblemem: readwrite)
   br label %b28
 
 b28:
-  %49 = phi i16 [ %50, %b28 ], [ 256, %48 ]
+  %17 = phi i16 [ %18, %b28 ], [ 256, %b24 ]
   tail call void @llrm.ia16.out.i8(i16 969, i8 0) memory(inaccessiblemem: readwrite)
   tail call void @llrm.ia16.out.i8(i16 969, i8 0) memory(inaccessiblemem: readwrite)
   tail call void @llrm.ia16.out.i8(i16 969, i8 0) memory(inaccessiblemem: readwrite)
-  %50 = add nsw i16 %49, -1
-  %exitcond18 = icmp eq i16 %50, 0
-  br i1 %exitcond18, label %51, label %b28
+  %18 = add nsw i16 %17, -1
+  %exitcond4 = icmp eq i16 %18, 0
+  br i1 %exitcond4, label %19, label %b28
 
-51:
+19:
   br label %b33
 
 b33:
-  %52 = phi i16 [ -1352, %51 ], [ %78, %b44 ]
-  %53 = phi i16 [ %77, %b44 ], [ -157, %51 ]
-  %54 = icmp sgt i16 %53, -1
-  br i1 %54, label %b35, label %b42
+  %20 = phi i16 [ -1352, %19 ], [ %46, %b44 ]
+  %21 = phi i16 [ %45, %b44 ], [ -157, %19 ]
+  %22 = icmp sgt i16 %21, -1
+  br i1 %22, label %b35, label %b42
 
 b35:
-  %55 = uitofp nneg i16 %53 to float
-  %56 = fdiv float %55, 4.500000e+01
-  %57 = tail call float @llvm.fabs.f32(float %56)
-  %58 = fcmp ogt float %57, 0x41E0000000000000
-  br i1 %58, label %b38, label %b39
+  %23 = uitofp nneg i16 %21 to float
+  %24 = fdiv float %23, 4.500000e+01
+  %25 = tail call float @llvm.fabs.f32(float %24)
+  %26 = fcmp ogt float %25, 0x41E0000000000000
+  br i1 %26, label %b38, label %b39, !prof !83
 
 b37:
-  %59 = tail call float @llvm.sin.f32(float %70)
-  %60 = fmul float %59, 1.270000e+02
-  %61 = tail call i16 @llvm.lrint.i16.f32(float %60)
-  %62 = getelementptr i8, ptr @"FSIN2%", i16 %52
-  %63 = getelementptr i8, ptr %62, i16 2318
-  store i16 %61, ptr %63, !tbaa !2
-  %64 = icmp samesign ult i16 %53, 476
-  br i1 %64, label %b42, label %b44
+  %27 = tail call float @llvm.sin.f32(float %38)
+  %28 = fmul float %27, 1.270000e+02
+  %29 = tail call i16 @llvm.lrint.i16.f32(float %28)
+  %30 = getelementptr i8, ptr @"FSIN2%", i16 %20
+  %31 = getelementptr i8, ptr %30, i16 2318
+  store i16 %29, ptr %31, !tbaa !4
+  %32 = icmp samesign ult i16 %21, 476
+  br i1 %32, label %b42, label %b44
 
 b38:
   tail call cc 1000 addrspace(1) void @llrm.qb.B$SERR(i16 5) cold
   unreachable
 
 b39:
-  %65 = tail call float @llvm.sin.f32(float %56)
-  %66 = fmul float %65, 6.300000e+01
-  %67 = tail call i16 @llvm.lrint.i16.f32(float %66)
-  %68 = getelementptr i8, ptr @"FSIN1%", i16 %52
-  %69 = getelementptr i8, ptr %68, i16 1134
-  store i16 %67, ptr %69, !tbaa !2
-  %70 = fdiv float %55, 3.500000e+01
-  %71 = tail call float @llvm.fabs.f32(float %70)
-  %72 = fcmp ogt float %71, 0x41E0000000000000
-  br i1 %72, label %b40, label %b37
+  %33 = tail call float @llvm.sin.f32(float %24)
+  %34 = fmul float %33, 6.300000e+01
+  %35 = tail call i16 @llvm.lrint.i16.f32(float %34)
+  %36 = getelementptr i8, ptr @"FSIN1%", i16 %20
+  %37 = getelementptr i8, ptr %36, i16 1134
+  store i16 %35, ptr %37, !tbaa !4
+  %38 = fdiv float %23, 3.500000e+01
+  %39 = tail call float @llvm.fabs.f32(float %38)
+  %40 = fcmp ogt float %39, 0x41E0000000000000
+  br i1 %40, label %b40, label %b37, !prof !83
 
 b40:
   tail call cc 1000 addrspace(1) void @llrm.qb.B$SERR(i16 5) cold
   unreachable
 
 b42:
-  %73 = sitofp i16 %53 to float
-  %74 = fdiv float %73, 2.500000e+01
-  %75 = tail call float @llvm.fabs.f32(float %74)
-  %76 = fcmp ogt float %75, 0x41E0000000000000
-  br i1 %76, label %b45, label %b46
+  %41 = sitofp i16 %21 to float
+  %42 = fdiv float %41, 2.500000e+01
+  %43 = tail call float @llvm.fabs.f32(float %42)
+  %44 = fcmp ogt float %43, 0x41E0000000000000
+  br i1 %44, label %b45, label %b46, !prof !83
 
 b44:
-  %77 = add nsw i16 %53, 1
-  %78 = add nsw i16 %52, 2
-  %exitcond17 = icmp eq i16 %78, 0
-  br i1 %exitcond17, label %79, label %b33
+  %45 = add nsw i16 %21, 1
+  %46 = add nsw i16 %20, 2
+  %exitcond5 = icmp eq i16 %46, 0
+  br i1 %exitcond5, label %47, label %b33
 
-79:
+47:
   br label %b50
 
 b45:
@@ -8776,227 +7399,192 @@ b45:
   unreachable
 
 b46:
-  %80 = tail call float @llvm.sin.f32(float %74)
-  %81 = fmul float %80, 3.100000e+01
-  %82 = tail call i16 @llvm.lrint.i16.f32(float %81)
-  %83 = getelementptr i8, ptr @"FSIN3%", i16 %52
-  %84 = getelementptr i8, ptr %83, i16 2318
-  store i16 %82, ptr %84, !tbaa !2
+  %48 = tail call float @llvm.sin.f32(float %42)
+  %49 = fmul float %48, 3.100000e+01
+  %50 = tail call i16 @llvm.lrint.i16.f32(float %49)
+  %51 = getelementptr i8, ptr @"FSIN3%", i16 %20
+  %52 = getelementptr i8, ptr %51, i16 2318
+  store i16 %50, ptr %52, !tbaa !4
   br label %b44
 
 b50:
-  %85 = phi i16 [ 64, %79 ], [ %103, %b50 ]
-  %86 = phi i16 [ 0, %79 ], [ %102, %b50 ]
-  %87 = phi i16 [ %spec.store.select1, %b50 ], [ -1, %79 ]
-  %88 = lshr i16 %85, 6
-  %89 = shl nuw nsw i16 %88, 6
-  %90 = add nsw i16 %89, -1
-  %91 = sub i16 %85, %89
-  %92 = add i16 %86, %90
-  %93 = shl nsw i16 %86, 1
-  %94 = getelementptr i8, ptr @"DT100%", i16 %93
-  %95 = getelementptr i8, ptr %94, i16 358
-  %96 = icmp eq i16 %87, 1
-  %spec.store.select5 = select i1 %96, i16 %92, i16 %91
-  store i16 %spec.store.select5, ptr %95
-  %97 = icmp eq i16 %spec.store.select5, 0
-  %98 = and i1 %96, %97
-  %spec.store.select = select i1 %98, i16 -1, i16 %87
-  %99 = icmp eq i16 %spec.store.select5, 63
-  %100 = icmp eq i16 %spec.store.select, -1
-  %101 = select i1 %99, i1 %100, i1 false
-  %spec.store.select1 = select i1 %101, i16 1, i16 %spec.store.select
-  %102 = add nsw i16 %86, -1
-  %103 = add nuw nsw i16 %85, 1
-  %104 = icmp samesign ugt i16 %102, -156
-  br i1 %104, label %b50, label %105
+  %53 = phi i16 [ 64, %47 ], [ %71, %b50 ]
+  %54 = phi i16 [ 312, %47 ], [ %70, %b50 ]
+  %55 = phi i16 [ %69, %b50 ], [ -1, %47 ]
+  %56 = phi i16 [ %spec.store.select1, %b50 ], [ -1, %47 ]
+  %57 = and i16 %53, -64
+  %58 = add i16 %55, %57
+  %59 = sub i16 %53, %57
+  %60 = getelementptr i8, ptr @"DT100%", i16 %54
+  %61 = getelementptr i8, ptr %60, i16 46
+  %62 = icmp eq i16 %56, 1
+  %63 = select i1 %62, i16 %58, i16 %59
+  store i16 %63, ptr %61, !tbaa !4
+  %64 = icmp eq i16 %63, 0
+  %65 = and i1 %62, %64
+  %spec.store.select = select i1 %65, i16 -1, i16 %56
+  %66 = icmp eq i16 %63, 63
+  %67 = icmp eq i16 %spec.store.select, -1
+  %68 = and i1 %66, %67
+  %spec.store.select1 = select i1 %68, i16 1, i16 %spec.store.select
+  %69 = add nsw i16 %55, -1
+  %70 = add nsw i16 %54, -2
+  %71 = add nuw nsw i16 %53, 1
+  %exitcond6 = icmp eq i16 %70, 0
+  br i1 %exitcond6, label %72, label %b50
 
-105:
+72:
   br label %b64
 
 b64:
-  %106 = phi i16 [ 63, %105 ], [ %133, %b68 ]
-  %107 = phi i16 [ -314, %105 ], [ %132, %b68 ]
-  %108 = phi i16 [ %131, %b68 ], [ 0, %105 ]
-  %109 = phi i16 [ %spec.store.select3, %b68 ], [ 1, %105 ]
-  %110 = lshr i16 %108, 6
-  %111 = shl nuw nsw i16 %110, 6
-  %112 = sub i16 %108, %111
-  %113 = add i16 %106, %111
-  %114 = and i16 %108, 192
-  %115 = sub nsw i16 %108, %114
-  %116 = getelementptr i8, ptr @"DT100%", i16 %107
-  %117 = getelementptr i8, ptr %116, i16 674
-  store i16 %112, ptr %117, !tbaa !2
-  %118 = icmp eq i16 %109, -1
-  br i1 %118, label %b66, label %b68
+  %73 = phi i16 [ -314, %72 ], [ %89, %b64 ]
+  %74 = phi i16 [ %88, %b64 ], [ 0, %72 ]
+  %75 = phi i16 [ %spec.store.select3, %b64 ], [ 1, %72 ]
+  %76 = and i16 %74, 63
+  %77 = getelementptr i8, ptr @"DT100%", i16 %73
+  %78 = getelementptr i8, ptr %77, i16 674
+  %79 = icmp eq i16 %75, -1
+  %80 = xor i16 %76, 63
+  %81 = select i1 %79, i16 %80, i16 %76
+  store i16 %81, ptr %78, !tbaa !4
+  %82 = icmp eq i16 %81, 63
+  %83 = icmp eq i16 %75, 1
+  %84 = and i1 %83, %82
+  %spec.store.select2 = select i1 %84, i16 -1, i16 %75
+  %85 = icmp eq i16 %81, 0
+  %86 = icmp eq i16 %spec.store.select2, -1
+  %87 = and i1 %85, %86
+  %spec.store.select3 = select i1 %87, i16 1, i16 %spec.store.select2
+  %88 = add nuw nsw i16 %74, 1
+  %89 = add nsw i16 %73, 2
+  %exitcond7 = icmp eq i16 %89, 0
+  br i1 %exitcond7, label %b65, label %b64
 
 b65:
   call cc 1000 addrspace(1) void @llrm.qb.B$DDIM(i16 0, i16 4095, i16 2, i16 257, ptr nonnull %0)
-  %119 = getelementptr i8, ptr %0, i16 2
-  %120 = load i16, ptr %119, !tbaa !2
-  br label %b78
+  %90 = getelementptr inbounds i8, ptr %0, i16 2
+  %91 = load i16, ptr %90, !tbaa !2
+  %92 = inttoptr i16 %91 to ptr addrspace(2), !llrm.descriptor !99
+  br label %93
 
-b66:
-  %121 = sub nsw i16 63, %115
-  %122 = getelementptr i8, ptr @"DT100%", i16 %107
-  %123 = getelementptr i8, ptr %122, i16 674
-  store i16 %113, ptr %123, !tbaa !2
-  br label %b68
-
-b68:
-  %124 = phi i16 [ %121, %b66 ], [ %112, %b64 ]
-  %125 = icmp eq i16 %124, 63
-  %126 = icmp eq i16 %109, 1
-  %127 = and i1 %125, %126
-  %spec.store.select2 = select i1 %127, i16 -1, i16 %109
-  %128 = icmp eq i16 %124, 0
-  %129 = icmp eq i16 %spec.store.select2, -1
-  %130 = select i1 %128, i1 %129, i1 false
-  %spec.store.select3 = select i1 %130, i16 1, i16 %spec.store.select2
-  %131 = add nuw nsw i16 %108, 1
-  %132 = add nsw i16 %107, 2
-  %133 = add nsw i16 %106, -1
-  %exitcond16 = icmp eq i16 %132, 0
-  br i1 %exitcond16, label %b65, label %b64
-
-b78:
-  %134 = phi i16 [ 0, %b65 ], [ %151, %b84 ]
-  %135 = phi i16 [ 0, %b65 ], [ %152, %b84 ]
-  %136 = inttoptr i16 %120 to ptr addrspace(2)
-  %137 = addrspacecast ptr addrspace(2) %136 to ptr addrspace(1)
-  %138 = sitofp i16 %134 to float
-  %139 = shl i16 %135, 1
-  %140 = getelementptr i8, ptr addrspace(1) %137, i16 %139
-  %141 = sub i16 -64, %135
+93:
+  %IV.S.1 = phi float [ 0.000000e+00, %b65 ], [ %IV.S.next.1, %b84 ]
+  %94 = phi i16 [ 0, %b65 ], [ %109, %b84 ]
+  %95 = phi i16 [ 0, %b65 ], [ %107, %b84 ]
   br label %b83
 
-b79:
-  %142 = tail call i32 @llvm.lrint.i32.f32(float 0x3FF4CCCCC0000000)
-  %143 = sitofp i32 %142 to float
-  br label %b88
+96:
+  %97 = tail call i32 @llvm.lrint.i32.f32(float 0x3FF4CCCCC0000000)
+  %98 = sitofp i32 %97 to float
+  br label %110
 
 b83:
-  %144 = phi i16 [ %150, %b83 ], [ -128, %b78 ]
-  %IV.S. = phi float [ 0.000000e+00, %b78 ], [ %IV.S.next., %b83 ]
-  %145 = getelementptr i8, ptr addrspace(1) %140, i16 %144
-  %146 = getelementptr i8, ptr addrspace(1) %145, i16 128
-  %147 = fdiv float %IV.S., 6.300000e+01
-  %148 = fmul float %147, %138
-  %149 = call i16 @llvm.lrint.i16.f32(float %148)
-  store i16 %149, ptr addrspace(1) %146, !tbaa !70
+  %99 = phi i16 [ %95, %93 ], [ %107, %b83 ]
+  %IV.S. = phi float [ 0.000000e+00, %93 ], [ %IV.S.next., %b83 ]
+  %100 = phi i16 [ 0, %93 ], [ %108, %b83 ]
+  %101 = addrspacecast ptr addrspace(2) %92 to ptr addrspace(1)
+  %102 = shl i16 %99, 1
+  %103 = getelementptr i8, ptr addrspace(1) %101, i16 %102
+  %104 = fdiv float %IV.S., 6.300000e+01
+  %105 = fmul float %104, %IV.S.1
+  %106 = call i16 @llvm.lrint.i16.f32(float %105)
+  store i16 %106, ptr addrspace(1) %103, !tbaa !74
+  %107 = add i16 %99, 1
   %IV.S.next. = fadd float %IV.S., 1.000000e+00
-  %150 = add nsw i16 %144, 2
-  %exitcond14 = icmp eq i16 %150, 0
-  br i1 %exitcond14, label %b84, label %b83
+  %108 = add nuw nsw i16 %100, 1
+  %exitcond8 = icmp eq i16 %108, 64
+  br i1 %exitcond8, label %b84, label %b83
 
 b84:
-  %151 = add nuw nsw i16 %134, 1
-  %exitcond15 = icmp eq i16 %151, 64
-  %152 = mul i16 %141, -1
-  br i1 %exitcond15, label %b79, label %b78
+  %IV.S.next.1 = fadd float %IV.S.1, 1.000000e+00
+  %109 = add nuw nsw i16 %94, 1
+  %exitcond9 = icmp eq i16 %109, 64
+  br i1 %exitcond9, label %96, label %93
 
-b88:
-  %153 = phi i16 [ 0, %b79 ], [ %169, %b94 ]
-  %154 = phi i16 [ 0, %b79 ], [ %168, %b94 ]
-  %155 = sub nuw nsw i16 99, %154
-  %156 = uitofp nneg i16 %155 to float
-  %157 = fpround float %156 to float
-  %158 = fmul float %157, %157
-  %159 = mul i16 %153, -1
-  %160 = shl i16 %153, 1
-  %161 = getelementptr i8, ptr @"SP%", i16 %160
+110:
+  %111 = phi i16 [ 0, %96 ], [ %155, %b94 ]
+  %112 = phi i16 [ 0, %96 ], [ %120, %b94 ]
+  %113 = sub nuw nsw i16 99, %112
+  %114 = mul nuw nsw i16 %113, %113
   br label %b93
 
 b93:
-  %162 = phi i16 [ %212, %b117 ], [ 159, %b88 ]
-  %163 = phi i16 [ %211, %b117 ], [ -320, %b88 ]
-  %164 = phi i16 [ %210, %b117 ], [ %159, %b88 ]
-  %165 = icmp eq i16 %154, 99
-  %166 = icmp eq i16 %162, 0
-  %167 = and i1 %165, %166
-  br i1 %167, label %b94.thread, label %b96
+  %115 = phi i16 [ %111, %110 ], [ %155, %b117 ]
+  %116 = phi i16 [ 0, %110 ], [ %156, %b117 ]
+  %117 = icmp eq i16 %112, 99
+  %118 = icmp eq i16 %116, 159
+  %119 = and i1 %117, %118
+  br i1 %119, label %b94.thread, label %b96
 
 b94:
-  %168 = add nuw nsw i16 %154, 1
-  %exitcond13 = icmp eq i16 %168, 100
-  %169 = mul i16 %210, -1
-  br i1 %exitcond13, label %174, label %b88
+  %120 = add nuw nsw i16 %112, 1
+  %exitcond11 = icmp eq i16 %120, 100
+  br i1 %exitcond11, label %122, label %110
 
 b94.thread:
-  %170 = shl i16 %153, 1
-  %171 = getelementptr i8, ptr @"SP%", i16 %170
-  %172 = getelementptr i8, ptr %171, i16 %163
-  %173 = getelementptr i8, ptr %172, i16 320
-  store i16 255, ptr %173, !tbaa !2
-  br label %174
+  %121 = getelementptr inbounds [2 x i8], ptr @"SP%", i16 %115
+  store i16 255, ptr %121, !tbaa !4
+  br label %122
 
-174:
+122:
   br label %b121
 
 b96:
-  %175 = uitofp nneg i16 %162 to float
-  %176 = fpround float %175 to float
-  %177 = fmul float %176, %176
-  %178 = fadd float %158, %177
-  %179 = call float @llvm.sqrt.f32(float %178)
-  %180 = fpround float %179 to float
-  %181 = fcmp ogt float %180, 0.000000e+00
-  br i1 %181, label %b98, label %b99
+  %123 = sub nuw nsw i16 159, %116
+  %124 = mul nuw nsw i16 %123, %123
+  %125 = add nuw i16 %114, %124
+  %126 = uitofp i16 %125 to float
+  %127 = call float @llvm.sqrt.f32(float %126)
+  %128 = fpround float %127 to float
+  %129 = fcmp ogt float %128, 0.000000e+00
+  br i1 %129, label %b98, label %b99
 
 b97:
-  %182 = sdiv i32 16384, %200
-  %183 = trunc nsw i32 %182 to i16
-  %184 = getelementptr i8, ptr @"SP%", i16 %160
-  %185 = getelementptr i8, ptr %184, i16 %163
-  %186 = getelementptr i8, ptr %185, i16 320
-  store i16 %183, ptr %186, !tbaa !2
-  %187 = icmp sgt i32 %182, 255
-  br i1 %187, label %b115, label %b117
+  %130 = sdiv i32 16384, %144
+  %131 = trunc nsw i32 %130 to i16
+  %132 = getelementptr inbounds [2 x i8], ptr @"SP%", i16 %115
+  store i16 %131, ptr %132, !tbaa !4
+  %133 = icmp sgt i32 %130, 255
+  br i1 %133, label %b115, label %b117
 
 b98:
-  %188 = call float @llvm.log2.f32(float %180)
-  %189 = fmul float %188, 0x3FF4CCCCC0000000
-  %190 = fcmp oge float %189, 3.276750e+04
-  br i1 %190, label %b107, label %b108
+  %134 = call float @llvm.log2.f32(float %128)
+  %135 = fmul float %134, 0x3FF4CCCCC0000000
+  %136 = fcmp ult float %135, 3.276750e+04
+  br i1 %136, label %b108, label %b107, !prof !111
 
 b99:
-  %191 = fcmp oeq float %180, 0.000000e+00
-  br i1 %191, label %b106, label %b102
+  %137 = fcmp oeq float %128, 0.000000e+00
+  br i1 %137, label %b106, label %b102
 
 b102:
-  %192 = fcmp oeq float %143, 0x3FF4CCCCC0000000
-  br i1 %192, label %b103, label %b105
+  %138 = fcmp oeq float %98, 0x3FF4CCCCC0000000
+  br i1 %138, label %b103, label %b105, !prof !84
 
 b103:
-  %193 = fneg float %180
-  %194 = call float @llvm.log2.f32(float %193)
-  %195 = fmul float %194, 0x3FF4CCCCC0000000
-  %196 = fcmp oge float %195, 3.276750e+04
-  br i1 %196, label %b111, label %b112
-
-b104:
-  %197 = fneg float %207
-  %198 = fpround float %197 to float
-  br label %b106
+  %139 = fneg float %128
+  %140 = call float @llvm.log2.f32(float %139)
+  %141 = fmul float %140, 0x3FF4CCCCC0000000
+  %142 = fcmp ult float %141, 3.276750e+04
+  br i1 %142, label %b112, label %b111, !prof !110
 
 b105:
   call cc 1000 addrspace(1) void @llrm.qb.B$SERR(i16 5) cold
   unreachable
 
 b106:
-  %199 = phi float [ %203, %b108 ], [ %207, %b112 ], [ %198, %b104 ], [ 0.000000e+00, %b99 ]
-  %200 = call i32 @llvm.lrint.i32.f32(float %199)
-  %201 = icmp eq i32 %200, 0
-  br i1 %201, label %b113, label %b97
+  %143 = phi float [ %147, %b108 ], [ %153, %b112 ], [ 0.000000e+00, %b99 ]
+  %144 = call i32 @llvm.lrint.i32.f32(float %143)
+  %145 = icmp eq i32 %144, 0
+  br i1 %145, label %b113, label %b97, !prof !83
 
 b107:
   call cc 1000 addrspace(1) void @llrm.qb.B$SERR(i16 6) cold
   unreachable
 
 b108:
-  %202 = call float @llvm.exp2.f32(float %189)
-  %203 = fpround float %202 to float
+  %146 = call float @llvm.exp2.f32(float %135)
+  %147 = fpround float %146 to float
   br label %b106
 
 b111:
@@ -9004,725 +7592,667 @@ b111:
   unreachable
 
 b112:
-  %204 = and i32 %142, 1
-  %205 = icmp eq i32 %204, 0
-  %206 = call float @llvm.exp2.f32(float %195)
-  %207 = fpround float %206 to float
-  br i1 %205, label %b106, label %b104
+  %148 = and i32 %97, 1
+  %149 = icmp eq i32 %148, 0
+  %150 = call float @llvm.exp2.f32(float %141)
+  %151 = fpround float %150 to float
+  %152 = fneg float %151
+  %153 = select i1 %149, float %151, float %152
+  br label %b106
 
 b113:
   call cc 1000 addrspace(1) void @llrm.qb.B$SERR(i16 11) cold
   unreachable
 
 b115:
-  %208 = getelementptr i8, ptr %161, i16 %163
-  %209 = getelementptr i8, ptr %208, i16 320
-  store i16 255, ptr %209, !tbaa !2
+  %154 = getelementptr inbounds [2 x i8], ptr @"SP%", i16 %115
+  store i16 255, ptr %154, !tbaa !4
   br label %b117
 
 b117:
-  %210 = add i16 %164, -1
-  %211 = add nsw i16 %163, 2
-  %212 = add nsw i16 %162, -1
-  %exitcond12 = icmp eq i16 %211, 0
-  br i1 %exitcond12, label %b94, label %b93
+  %155 = add i16 %115, 1
+  %156 = add nuw nsw i16 %116, 1
+  %exitcond10 = icmp eq i16 %156, 160
+  br i1 %exitcond10, label %b94, label %b93
 
 b121:
-  %213 = phi i16 [ 479, %174 ], [ %228, %b121 ]
-  %214 = phi i16 [ -1280, %174 ], [ %227, %b121 ]
-  %215 = phi i16 [ %226, %b121 ], [ -160, %174 ]
-  %216 = ashr i16 %215, 15
-  %217 = icmp sgt i16 %215, 319
-  %218 = sext i1 %217 to i16
-  %219 = or i16 %216, %218
-  %220 = icmp eq i16 %219, 0
-  %221 = icmp slt i16 %215, 160
-  %222 = select i1 %221, i16 %215, i16 %213
-  %223 = select i1 %220, i16 %222, i16 0
-  %224 = getelementptr i8, ptr @"FSIN4%", i16 %214
-  %225 = getelementptr i8, ptr %224, i16 1598
-  store i16 %223, ptr %225, !tbaa !2
-  %226 = add nsw i16 %215, 1
-  %227 = add nsw i16 %214, 2
-  %228 = add nsw i16 %213, -1
-  %exitcond11 = icmp eq i16 %227, 0
-  br i1 %exitcond11, label %229, label %b121
+  %157 = phi i16 [ 479, %122 ], [ %171, %b125 ]
+  %158 = phi i16 [ -1280, %122 ], [ %170, %b125 ]
+  %159 = phi i16 [ %169, %b125 ], [ -160, %122 ]
+  %160 = ashr i16 %159, 15
+  %161 = icmp sgt i16 %159, 319
+  %162 = sext i1 %161 to i16
+  %163 = or i16 %160, %162
+  %164 = icmp eq i16 %163, 0
+  br i1 %164, label %b124, label %b125
 
-229:
+b124:
+  %165 = icmp slt i16 %159, 160
+  %166 = select i1 %165, i16 %159, i16 %157
+  br label %b125
+
+b125:
+  %sink1 = phi i16 [ %166, %b124 ], [ 0, %b121 ]
+  %167 = getelementptr i8, ptr @"FSIN4%", i16 %158
+  %168 = getelementptr i8, ptr %167, i16 1598
+  store i16 %sink1, ptr %168, !tbaa !4
+  %169 = add nsw i16 %159, 1
+  %170 = add nsw i16 %158, 2
+  %171 = add nsw i16 %157, -1
+  %exitcond12 = icmp eq i16 %170, 0
+  br i1 %exitcond12, label %172, label %b121
+
+172:
   br label %b132
 
 b132:
-  %230 = phi i16 [ 299, %229 ], [ %246, %b132 ]
-  %231 = phi i16 [ -802, %229 ], [ %245, %b132 ]
-  %232 = phi i16 [ %244, %b132 ], [ -100, %229 ]
-  %233 = ashr i16 %232, 15
-  %234 = icmp sgt i16 %232, 199
-  %235 = sext i1 %234 to i16
-  %236 = or i16 %233, %235
-  %237 = icmp eq i16 %236, 0
-  %238 = icmp sgt i16 %232, 99
-  %239 = select i1 %238, i16 %230, i16 %232
-  %240 = select i1 %237, i16 %239, i16 0
-  %241 = getelementptr i8, ptr @"CY%", i16 %231
-  %242 = getelementptr i8, ptr %241, i16 802
-  %243 = mul i16 %240, 160
-  store i16 %243, ptr %242, !tbaa !2
-  %244 = add nsw i16 %232, 1
-  %245 = add nsw i16 %231, 2
-  %246 = add nsw i16 %230, -1
-  %exitcond10 = icmp eq i16 %245, 0
-  br i1 %exitcond10, label %247, label %b132
+  %173 = phi i16 [ 299, %172 ], [ %189, %b136 ]
+  %174 = phi i16 [ -802, %172 ], [ %188, %b136 ]
+  %175 = phi i16 [ %187, %b136 ], [ -100, %172 ]
+  %176 = ashr i16 %175, 15
+  %177 = icmp sgt i16 %175, 199
+  %178 = sext i1 %177 to i16
+  %179 = or i16 %176, %178
+  %180 = icmp eq i16 %179, 0
+  br i1 %180, label %b135, label %b136
 
-247:
+b135:
+  %181 = icmp sgt i16 %175, 99
+  %182 = select i1 %181, i16 %173, i16 %175
+  %183 = mul i16 %182, 160
+  br label %b136
+
+b136:
+  %184 = phi i16 [ 0, %b132 ], [ %183, %b135 ]
+  %185 = getelementptr i8, ptr @"CY%", i16 %174
+  %186 = getelementptr i8, ptr %185, i16 802
+  store i16 %184, ptr %186, !tbaa !4
+  %187 = add nsw i16 %175, 1
+  %188 = add nsw i16 %174, 2
+  %189 = add nsw i16 %173, -1
+  %exitcond13 = icmp eq i16 %188, 0
+  br i1 %exitcond13, label %190, label %b132
+
+190:
   br label %b143
 
 b143:
-  %248 = phi i16 [ -768, %247 ], [ %255, %b143 ]
-  %249 = phi i16 [ -1536, %247 ], [ %254, %b143 ]
-  %250 = add i16 %248, 768
-  %251 = getelementptr i8, ptr @"CD%", i16 %249
-  %252 = getelementptr i8, ptr %251, i16 1536
-  %253 = call i16 @llvm.umin.i16(i16 %250, i16 255)
-  store i16 %253, ptr %252, !tbaa !2
-  %254 = add nsw i16 %249, 2
-  %255 = add nsw i16 %248, 1
-  %exitcond9 = icmp eq i16 %254, 0
-  br i1 %exitcond9, label %256, label %b143
+  %191 = phi i16 [ -1536, %190 ], [ %197, %b143 ]
+  %192 = phi i16 [ %196, %b143 ], [ 0, %190 ]
+  %193 = call i16 @llvm.umin.i16(i16 %192, i16 255)
+  %194 = getelementptr i8, ptr @"CD%", i16 %191
+  %195 = getelementptr i8, ptr %194, i16 1536
+  store i16 %193, ptr %195, !tbaa !4
+  %196 = add nuw nsw i16 %192, 1
+  %197 = add nsw i16 %191, 2
+  %exitcond14 = icmp eq i16 %197, 0
+  br i1 %exitcond14, label %198, label %b143
 
-256:
+198:
   br label %b151
 
 b151:
-  %257 = phi i16 [ -12288, %256 ], [ %262, %b151 ]
-  %258 = phi i16 [ -512, %256 ], [ %261, %b151 ]
-  %259 = getelementptr i8, ptr @"DT%", i16 %258
-  %260 = getelementptr i8, ptr %259, i16 512
-  store i16 %257, ptr %260, !tbaa !2
-  %261 = add nsw i16 %258, 2
-  %262 = add nsw i16 %257, 64
-  %exitcond8 = icmp eq i16 %261, 0
-  br i1 %exitcond8, label %263, label %b151
+  %199 = phi i16 [ -12288, %198 ], [ %204, %b151 ]
+  %200 = phi i16 [ -512, %198 ], [ %203, %b151 ]
+  %201 = getelementptr i8, ptr @"DT%", i16 %200
+  %202 = getelementptr i8, ptr %201, i16 512
+  store i16 %199, ptr %202, !tbaa !4
+  %203 = add nsw i16 %200, 2
+  %204 = add nsw i16 %199, 64
+  %exitcond15 = icmp eq i16 %203, 0
+  br i1 %exitcond15, label %205, label %b151
 
-263:
+205:
   br label %b156
 
 b156:
-  %264 = phi i16 [ -6, %263 ], [ %313, %b156 ]
-  %265 = call cc 1000 addrspace(1) ptr @llrm.qb.B$RND0()
-  %266 = load float, ptr %265
-  %267 = fmul float %266, 4.500000e+01
-  %268 = fadd float %267, 4.500000e+01
-  %269 = call float @llvm.rint.f32(float %268)
-  %270 = fcmp olt float %268, %269
-  %271 = sext i1 %270 to i16
-  %272 = sitofp i16 %271 to float
-  %273 = fadd float %269, %272
-  %274 = call i16 @llvm.lrint.i16.f32(float %273)
-  %275 = getelementptr i8, ptr @"DSX%", i16 %264
-  %276 = getelementptr i8, ptr %275, i16 8
-  store i16 %274, ptr %276, !tbaa !2
-  %277 = call cc 1000 addrspace(1) ptr @llrm.qb.B$RND0()
-  %278 = load float, ptr %277
-  %279 = fmul float %278, 3.000000e+01
-  %280 = fadd float %279, 3.000000e+01
-  %281 = call float @llvm.rint.f32(float %280)
-  %282 = fcmp olt float %280, %281
-  %283 = sext i1 %282 to i16
-  %284 = sitofp i16 %283 to float
-  %285 = fadd float %281, %284
-  %286 = call i16 @llvm.lrint.i16.f32(float %285)
-  %287 = getelementptr i8, ptr @"DSY%", i16 %264
-  %288 = getelementptr i8, ptr %287, i16 8
-  store i16 %286, ptr %288, !tbaa !2
-  %289 = call cc 1000 addrspace(1) ptr @llrm.qb.B$RND0()
-  %290 = load float, ptr %289
-  %291 = fmul float %290, 8.000000e+01
-  %292 = fadd float %291, 8.000000e+01
-  %293 = call float @llvm.rint.f32(float %292)
-  %294 = fcmp olt float %292, %293
-  %295 = sext i1 %294 to i16
-  %296 = sitofp i16 %295 to float
-  %297 = fadd float %293, %296
-  %298 = call i16 @llvm.lrint.i16.f32(float %297)
-  %299 = getelementptr i8, ptr @"PSX%", i16 %264
-  %300 = getelementptr i8, ptr %299, i16 8
-  store i16 %298, ptr %300, !tbaa !2
-  %301 = call cc 1000 addrspace(1) ptr @llrm.qb.B$RND0()
-  %302 = load float, ptr %301
-  %303 = fmul float %302, 5.000000e+01
-  %304 = fadd float %303, 5.000000e+01
-  %305 = call float @llvm.rint.f32(float %304)
-  %306 = fcmp olt float %304, %305
-  %307 = sext i1 %306 to i16
-  %308 = sitofp i16 %307 to float
-  %309 = fadd float %305, %308
-  %310 = call i16 @llvm.lrint.i16.f32(float %309)
-  %311 = getelementptr i8, ptr @"PSY%", i16 %264
-  %312 = getelementptr i8, ptr %311, i16 8
-  store i16 %310, ptr %312, !tbaa !2
-  %313 = add nsw i16 %264, 2
-  %exitcond7 = icmp eq i16 %313, 0
-  br i1 %exitcond7, label %314, label %b156
+  %206 = phi i16 [ -6, %205 ], [ %251, %b156 ]
+  %207 = call cc 1000 addrspace(1) ptr @llrm.qb.B$RND0()
+  %208 = load float, ptr %207
+  %209 = fmul float %208, 4.500000e+01
+  %210 = fadd float %209, 4.500000e+01
+  %211 = call float @llvm.rint.f32(float %210)
+  %212 = fcmp olt float %210, %211
+  %213 = sitofp i1 %212 to float
+  %214 = fadd float %211, %213
+  %215 = call i16 @llvm.lrint.i16.f32(float %214)
+  %216 = getelementptr i8, ptr @"DSX%", i16 %206
+  %217 = getelementptr i8, ptr %216, i16 8
+  store i16 %215, ptr %217, !tbaa !4
+  %218 = call cc 1000 addrspace(1) ptr @llrm.qb.B$RND0()
+  %219 = load float, ptr %218
+  %220 = fmul float %219, 3.000000e+01
+  %221 = fadd float %220, 3.000000e+01
+  %222 = call float @llvm.rint.f32(float %221)
+  %223 = fcmp olt float %221, %222
+  %224 = sitofp i1 %223 to float
+  %225 = fadd float %222, %224
+  %226 = call i16 @llvm.lrint.i16.f32(float %225)
+  %227 = getelementptr i8, ptr @"DSY%", i16 %206
+  %228 = getelementptr i8, ptr %227, i16 8
+  store i16 %226, ptr %228, !tbaa !4
+  %229 = call cc 1000 addrspace(1) ptr @llrm.qb.B$RND0()
+  %230 = load float, ptr %229
+  %231 = fmul float %230, 8.000000e+01
+  %232 = fadd float %231, 8.000000e+01
+  %233 = call float @llvm.rint.f32(float %232)
+  %234 = fcmp olt float %232, %233
+  %235 = sitofp i1 %234 to float
+  %236 = fadd float %233, %235
+  %237 = call i16 @llvm.lrint.i16.f32(float %236)
+  %238 = getelementptr i8, ptr @"PSX%", i16 %206
+  %239 = getelementptr i8, ptr %238, i16 8
+  store i16 %237, ptr %239, !tbaa !4
+  %240 = call cc 1000 addrspace(1) ptr @llrm.qb.B$RND0()
+  %241 = load float, ptr %240
+  %242 = fmul float %241, 5.000000e+01
+  %243 = fadd float %242, 5.000000e+01
+  %244 = call float @llvm.rint.f32(float %243)
+  %245 = fcmp olt float %243, %244
+  %246 = sitofp i1 %245 to float
+  %247 = fadd float %244, %246
+  %248 = call i16 @llvm.lrint.i16.f32(float %247)
+  %249 = getelementptr i8, ptr @"PSY%", i16 %206
+  %250 = getelementptr i8, ptr %249, i16 8
+  store i16 %248, ptr %250, !tbaa !4
+  %251 = add nsw i16 %206, 2
+  %exitcond16 = icmp eq i16 %251, 0
+  br i1 %exitcond16, label %252, label %b156
 
-314:
-  %315 = getelementptr i8, ptr @"FSIN1%", i16 96
+252:
+  %253 = getelementptr i8, ptr @"FSIN1%", i16 96
   br label %b159
 
 b159:
-  %316 = phi i16 [ %329, %b222 ], [ %329, %575 ], [ 0, %314 ]
-  %317 = phi i16 [ %443, %b222 ], [ %443, %575 ], [ 0, %314 ]
-  %318 = phi i16 [ %442, %b222 ], [ %442, %575 ], [ 0, %314 ]
-  %319 = phi i16 [ %441, %b222 ], [ %441, %575 ], [ 0, %314 ]
-  %320 = phi i16 [ %440, %b222 ], [ %440, %575 ], [ 191, %314 ]
-  %321 = phi i16 [ %439, %b222 ], [ %439, %575 ], [ 128, %314 ]
-  %322 = phi i16 [ %399, %b222 ], [ %399, %575 ], [ 191, %314 ]
-  %323 = phi i16 [ %400, %b222 ], [ %400, %575 ], [ 128, %314 ]
-  %324 = phi i16 [ %3, %b222 ], [ %3, %575 ], [ 0, %314 ]
-  %325 = phi i16 [ %1, %b222 ], [ %1, %575 ], [ 0, %314 ]
-  %326 = phi i16 [ %spec.store.select4, %b222 ], [ %spec.store.select4, %575 ], [ 0, %314 ]
-  %327 = phi i16 [ %332, %b222 ], [ %332, %575 ], [ 0, %314 ]
-  %328 = phi i16 [ %403, %b222 ], [ %403, %575 ], [ 0, %314 ]
-  %329 = add i16 %316, 1
-  %330 = add i16 %326, 2
-  %331 = icmp sgt i16 %330, 156
-  %spec.store.select4 = select i1 %331, i16 0, i16 %330
-  %332 = add i16 %327, 1
-  %333 = sitofp i16 %332 to float
-  %334 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"DSX%", i16 2), !tbaa !2
-  %335 = sitofp i16 %334 to float
-  %336 = fdiv float %333, %335
-  %337 = call float @llvm.fabs.f32(float %336)
-  %338 = fcmp ogt float %337, 0x41E0000000000000
-  br i1 %338, label %b169, label %b170
+  %254 = phi i16 [ 0, %252 ], [ %266, %b222 ], [ %266, %b211 ]
+  %255 = phi i16 [ 0, %252 ], [ %315, %b222 ], [ %315, %b211 ]
+  %256 = phi i16 [ 0, %252 ], [ %314, %b222 ], [ %314, %b211 ]
+  %257 = phi i16 [ 0, %252 ], [ %313, %b222 ], [ %313, %b211 ]
+  %258 = phi i16 [ 191, %252 ], [ %312, %b222 ], [ %312, %b211 ]
+  %259 = phi i16 [ 128, %252 ], [ %311, %b222 ], [ %311, %b211 ]
+  %260 = phi i16 [ 191, %252 ], [ %279, %b222 ], [ %279, %b211 ]
+  %261 = phi i16 [ 128, %252 ], [ %280, %b222 ], [ %280, %b211 ]
+  %262 = phi i16 [ 0, %252 ], [ %3, %b222 ], [ %3, %b211 ]
+  %263 = phi i16 [ 0, %252 ], [ %1, %b222 ], [ %1, %b211 ]
+  %264 = phi i16 [ 0, %252 ], [ %spec.store.select4, %b222 ], [ %spec.store.select4, %b211 ]
+  %265 = phi i16 [ 0, %252 ], [ %283, %b222 ], [ %283, %b211 ]
+  %266 = add nuw nsw i16 %254, 1
+  %267 = add i16 %264, 2
+  %268 = icmp sgt i16 %267, 156
+  %spec.store.select4 = select i1 %268, i16 0, i16 %267
+  %269 = uitofp nneg i16 %266 to float
+  br label %b167
+
+b167:
+  %270 = phi i16 [ %309, %b172 ], [ -6, %b159 ]
+  %271 = getelementptr i8, ptr @"DSX%", i16 %270
+  %272 = getelementptr i8, ptr %271, i16 8
+  %273 = load i16, ptr %272, !tbaa !4
+  %274 = sitofp i16 %273 to float
+  %275 = fdiv float %269, %274
+  %276 = call float @llvm.fabs.f32(float %275)
+  %277 = fcmp ogt float %276, 0x41E0000000000000
+  br i1 %277, label %b169, label %b170, !prof !83
+
+b168:
+  %278 = icmp eq i16 %266, 51
+  %279 = select i1 %278, i16 255, i16 %260
+  %280 = select i1 %278, i16 192, i16 %261
+  %281 = select i1 %278, i16 0, i16 %263
+  %282 = icmp eq i16 %266, 151
+  %283 = select i1 %282, i16 1, i16 %265
+  switch i16 %266, label %b184 [
+    i16 250, label %b181.thread
+    i16 280, label %b4
+  ]
 
 b169:
   call cc 1000 addrspace(1) void @llrm.qb.B$SERR(i16 5) cold
   unreachable
 
 b170:
-  %339 = call float @llvm.sin.f32(float %336)
-  %340 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"PSX%", i16 2), !tbaa !2
-  %341 = sitofp i16 %340 to float
-  %342 = fmul float %339, %341
-  %343 = call i16 @llvm.lrint.i16.f32(float %342)
-  store i16 %343, ptr getelementptr inbounds nuw (i8, ptr @"XP1%", i16 2), !tbaa !2
-  %344 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"DSY%", i16 2), !tbaa !2
-  %345 = sitofp i16 %344 to float
-  %346 = fdiv float %333, %345
-  %347 = call float @llvm.fabs.f32(float %346)
-  %348 = fcmp ogt float %347, 0x41E0000000000000
-  br i1 %348, label %b171, label %b172
+  %284 = call float @llvm.sin.f32(float %275)
+  %285 = getelementptr i8, ptr @"PSX%", i16 %270
+  %286 = getelementptr i8, ptr %285, i16 8
+  %287 = load i16, ptr %286, !tbaa !4
+  %288 = sitofp i16 %287 to float
+  %289 = fmul float %284, %288
+  %290 = call i16 @llvm.lrint.i16.f32(float %289)
+  %291 = getelementptr i8, ptr @"XP1%", i16 %270
+  %292 = getelementptr i8, ptr %291, i16 8
+  store i16 %290, ptr %292, !tbaa !4
+  %293 = getelementptr i8, ptr @"DSY%", i16 %270
+  %294 = getelementptr i8, ptr %293, i16 8
+  %295 = load i16, ptr %294, !tbaa !4
+  %296 = sitofp i16 %295 to float
+  %297 = fdiv float %269, %296
+  %298 = call float @llvm.fabs.f32(float %297)
+  %299 = fcmp ogt float %298, 0x41E0000000000000
+  br i1 %299, label %b171, label %b172, !prof !83
 
 b171:
   call cc 1000 addrspace(1) void @llrm.qb.B$SERR(i16 5) cold
   unreachable
 
 b172:
-  %349 = call float @llvm.sin.f32(float %346)
-  %350 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"PSY%", i16 2), !tbaa !2
-  %351 = sitofp i16 %350 to float
-  %352 = fmul float %349, %351
-  %353 = call i16 @llvm.lrint.i16.f32(float %352)
-  store i16 %353, ptr getelementptr inbounds nuw (i8, ptr @"YP1%", i16 2), !tbaa !2
-  %354 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"DSX%", i16 4), !tbaa !2
-  %355 = sitofp i16 %354 to float
-  %356 = fdiv float %333, %355
-  %357 = call float @llvm.fabs.f32(float %356)
-  %358 = fcmp ogt float %357, 0x41E0000000000000
-  br i1 %358, label %b169, label %359
+  %300 = call float @llvm.sin.f32(float %297)
+  %301 = getelementptr i8, ptr @"PSY%", i16 %270
+  %302 = getelementptr i8, ptr %301, i16 8
+  %303 = load i16, ptr %302, !tbaa !4
+  %304 = sitofp i16 %303 to float
+  %305 = fmul float %300, %304
+  %306 = call i16 @llvm.lrint.i16.f32(float %305)
+  %307 = getelementptr i8, ptr @"YP1%", i16 %270
+  %308 = getelementptr i8, ptr %307, i16 8
+  store i16 %306, ptr %308, !tbaa !4
+  %309 = add nsw i16 %270, 2
+  %exitcond17 = icmp eq i16 %309, 0
+  br i1 %exitcond17, label %b168, label %b167
 
-359:
-  %360 = call float @llvm.sin.f32(float %356)
-  %361 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"PSX%", i16 4), !tbaa !2
-  %362 = sitofp i16 %361 to float
-  %363 = fmul float %360, %362
-  %364 = call i16 @llvm.lrint.i16.f32(float %363)
-  store i16 %364, ptr getelementptr inbounds nuw (i8, ptr @"XP1%", i16 4), !tbaa !2
-  %365 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"DSY%", i16 4), !tbaa !2
-  %366 = sitofp i16 %365 to float
-  %367 = fdiv float %333, %366
-  %368 = call float @llvm.fabs.f32(float %367)
-  %369 = fcmp ogt float %368, 0x41E0000000000000
-  br i1 %369, label %b171, label %370
-
-370:
-  %371 = call float @llvm.sin.f32(float %367)
-  %372 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"PSY%", i16 4), !tbaa !2
-  %373 = sitofp i16 %372 to float
-  %374 = fmul float %371, %373
-  %375 = call i16 @llvm.lrint.i16.f32(float %374)
-  store i16 %375, ptr getelementptr inbounds nuw (i8, ptr @"YP1%", i16 4), !tbaa !2
-  %376 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"DSX%", i16 6), !tbaa !2
-  %377 = sitofp i16 %376 to float
-  %378 = fdiv float %333, %377
-  %379 = call float @llvm.fabs.f32(float %378)
-  %380 = fcmp ogt float %379, 0x41E0000000000000
-  br i1 %380, label %b169, label %381
-
-381:
-  %382 = call float @llvm.sin.f32(float %378)
-  %383 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"PSX%", i16 6), !tbaa !2
-  %384 = sitofp i16 %383 to float
-  %385 = fmul float %382, %384
-  %386 = call i16 @llvm.lrint.i16.f32(float %385)
-  store i16 %386, ptr getelementptr inbounds nuw (i8, ptr @"XP1%", i16 6), !tbaa !2
-  %387 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"DSY%", i16 6), !tbaa !2
-  %388 = sitofp i16 %387 to float
-  %389 = fdiv float %333, %388
-  %390 = call float @llvm.fabs.f32(float %389)
-  %391 = fcmp ogt float %390, 0x41E0000000000000
-  br i1 %391, label %b171, label %392
-
-392:
-  %393 = call float @llvm.sin.f32(float %389)
-  %394 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"PSY%", i16 6), !tbaa !2
-  %395 = sitofp i16 %394 to float
-  %396 = fmul float %393, %395
-  %397 = call i16 @llvm.lrint.i16.f32(float %396)
-  store i16 %397, ptr getelementptr inbounds nuw (i8, ptr @"YP1%", i16 6), !tbaa !2
-  %398 = icmp eq i16 %329, 51
-  %399 = select i1 %398, i16 255, i16 %322
-  %400 = select i1 %398, i16 192, i16 %323
-  %401 = select i1 %398, i16 0, i16 %325
-  %402 = icmp eq i16 %329, 151
-  %403 = select i1 %402, i16 1, i16 %328
-  %404 = icmp eq i16 %329, 280
-  br i1 %404, label %b4, label %405
-
-405:
-  %406 = icmp eq i16 %329, 250
-  br i1 %406, label %407, label %b184
-
-407:
-  call void @llrm.ia16.out.i8(i16 967, i8 0) memory(inaccessiblemem: readwrite)
-  %408 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"R%", i16 2), !tbaa !2
-  %409 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"R%", i16 10), !tbaa !2
-  %410 = inttoptr i16 %408 to ptr addrspace(2)
-  %411 = addrspacecast ptr addrspace(2) %410 to ptr addrspace(1)
-  %412 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"G%", i16 2), !tbaa !2
-  %413 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"G%", i16 10), !tbaa !2
-  %414 = inttoptr i16 %412 to ptr addrspace(2)
-  %415 = addrspacecast ptr addrspace(2) %414 to ptr addrspace(1)
-  %416 = getelementptr i8, ptr addrspace(1) %415, i16 %413
-  %417 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"B%", i16 2), !tbaa !2
-  %418 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"B%", i16 10), !tbaa !2
-  %419 = inttoptr i16 %417 to ptr addrspace(2)
-  %420 = addrspacecast ptr addrspace(2) %419 to ptr addrspace(1)
-  %421 = getelementptr i8, ptr addrspace(1) %420, i16 %418
-  %422 = getelementptr i8, ptr addrspace(1) %411, i16 %409
-  br label %423
-
-423:
-  %424 = phi i16 [ %437, %423 ], [ -512, %407 ]
-  %425 = getelementptr i8, ptr addrspace(1) %422, i16 %424
-  %426 = getelementptr i8, ptr addrspace(1) %425, i16 512
-  %427 = call i8 @llrm.ia16.in.i8(i16 969) memory(inaccessiblemem: readwrite)
-  %428 = zext i8 %427 to i16
-  store i16 %428, ptr addrspace(1) %426, !tbaa !60
-  %429 = getelementptr i8, ptr addrspace(1) %416, i16 %424
-  %430 = getelementptr i8, ptr addrspace(1) %429, i16 512
-  %431 = call i8 @llrm.ia16.in.i8(i16 969) memory(inaccessiblemem: readwrite)
-  %432 = zext i8 %431 to i16
-  store i16 %432, ptr addrspace(1) %430, !tbaa !62
-  %433 = getelementptr i8, ptr addrspace(1) %421, i16 %424
-  %434 = getelementptr i8, ptr addrspace(1) %433, i16 512
-  %435 = call i8 @llrm.ia16.in.i8(i16 969) memory(inaccessiblemem: readwrite)
-  %436 = zext i8 %435 to i16
-  store i16 %436, ptr addrspace(1) %434, !tbaa !64
-  %437 = add nsw i16 %424, 2
-  %exitcond = icmp eq i16 %437, 0
-  br i1 %exitcond, label %b184, label %423
+b181.thread:
+  call cc 1000 addrspace(1) void @GETPAL()
+  br label %b184
 
 b184:
-  %438 = phi i16 [ %324, %405 ], [ 0, %423 ]
-  %439 = phi i16 [ %321, %405 ], [ 0, %423 ]
-  %440 = phi i16 [ %320, %405 ], [ 255, %423 ]
-  %441 = phi i16 [ %319, %405 ], [ 63, %423 ]
-  %442 = phi i16 [ %318, %405 ], [ 63, %423 ]
-  %443 = phi i16 [ %317, %405 ], [ 63, %423 ]
-  %444 = icmp slt i16 %401, 26
-  br i1 %444, label %b186, label %b2
+  %310 = phi i16 [ 0, %b181.thread ], [ %262, %b168 ]
+  %311 = phi i16 [ 0, %b181.thread ], [ %259, %b168 ]
+  %312 = phi i16 [ 255, %b181.thread ], [ %258, %b168 ]
+  %313 = phi i16 [ 63, %b181.thread ], [ %257, %b168 ]
+  %314 = phi i16 [ 63, %b181.thread ], [ %256, %b168 ]
+  %315 = phi i16 [ 63, %b181.thread ], [ %255, %b168 ]
+  %316 = icmp slt i16 %281, 26
+  br i1 %316, label %b186, label %b2
 
 b186:
-  %445 = add nsw i16 %401, 1
-  %446 = icmp ugt i16 %400, %399
-  br i1 %446, label %b2, label %447
+  %317 = add nsw i16 %281, 1
+  %318 = icmp samesign ugt i16 %280, %279
+  br i1 %318, label %b2, label %319
 
-447:
-  %448 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"R%", i16 2), !tbaa !2
-  %449 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"R%", i16 10), !tbaa !2
-  %450 = inttoptr i16 %448 to ptr addrspace(2)
-  %451 = addrspacecast ptr addrspace(2) %450 to ptr addrspace(1)
-  %452 = sitofp i16 %445 to float
-  %453 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"G%", i16 2), !tbaa !2
-  %454 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"G%", i16 10), !tbaa !2
-  %455 = inttoptr i16 %453 to ptr addrspace(2)
-  %456 = addrspacecast ptr addrspace(2) %455 to ptr addrspace(1)
-  %457 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"B%", i16 2), !tbaa !2
-  %458 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"B%", i16 10), !tbaa !2
-  %459 = inttoptr i16 %457 to ptr addrspace(2)
-  %460 = addrspacecast ptr addrspace(2) %459 to ptr addrspace(1)
-  %461 = getelementptr i8, ptr addrspace(1) %460, i16 %458
-  %462 = add nuw nsw i16 %399, 1
-  %463 = getelementptr i8, ptr addrspace(1) %456, i16 %454
-  %464 = getelementptr i8, ptr addrspace(1) %451, i16 %449
+319:
+  %320 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"R%", i16 2), !tbaa !2
+  %321 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"R%", i16 10), !tbaa !2
+  %322 = inttoptr i16 %320 to ptr addrspace(2), !llrm.descriptor !99
+  %323 = addrspacecast ptr addrspace(2) %322 to ptr addrspace(1)
+  %324 = sitofp i16 %317 to float
+  %325 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"G%", i16 2), !tbaa !2
+  %326 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"G%", i16 10), !tbaa !2
+  %327 = inttoptr i16 %325 to ptr addrspace(2), !llrm.descriptor !99
+  %328 = addrspacecast ptr addrspace(2) %327 to ptr addrspace(1)
+  %329 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"B%", i16 2), !tbaa !2
+  %330 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"B%", i16 10), !tbaa !2
+  %331 = inttoptr i16 %329 to ptr addrspace(2), !llrm.descriptor !99
+  %332 = addrspacecast ptr addrspace(2) %331 to ptr addrspace(1)
+  %333 = add i16 %279, 1
+  %334 = sub i16 %333, %280
+  %335 = shl nuw nsw i16 %280, 1
+  %336 = add i16 %330, %335
+  %337 = getelementptr i8, ptr addrspace(1) %332, i16 %336
+  %338 = add i16 %326, %335
+  %339 = getelementptr i8, ptr addrspace(1) %328, i16 %338
+  %340 = add i16 %321, %335
+  %341 = getelementptr i8, ptr addrspace(1) %323, i16 %340
+  %342 = trunc i16 %280 to i8
   br label %b193
 
 b193:
-  %465 = phi i16 [ %400, %447 ], [ %493, %b193 ]
-  %tmp1 = trunc i16 %465 to i8
-  call void @llrm.ia16.out.i8(i16 968, i8 %tmp1) memory(inaccessiblemem: readwrite)
-  %466 = shl nuw i16 %465, 1
-  %467 = getelementptr i8, ptr addrspace(1) %464, i16 %466
-  %468 = load i16, ptr addrspace(1) %467, !tbaa !60
-  %469 = sitofp i16 %468 to float
-  %470 = fdiv float %469, 2.600000e+01
-  %471 = fmul float %470, %452
-  %472 = fadd float %471, 0.000000e+00
-  %473 = call i16 @llvm.lrint.i16.f32(float %472)
-  %474 = trunc i16 %473 to i8
-  call void @llrm.ia16.out.i8(i16 969, i8 %474) memory(inaccessiblemem: readwrite)
-  %475 = shl nuw i16 %465, 1
-  %476 = getelementptr i8, ptr addrspace(1) %463, i16 %475
-  %477 = load i16, ptr addrspace(1) %476, !tbaa !62
-  %478 = sitofp i16 %477 to float
-  %479 = fdiv float %478, 2.600000e+01
-  %480 = fmul float %479, %452
-  %481 = fadd float %480, 0.000000e+00
-  %482 = call i16 @llvm.lrint.i16.f32(float %481)
-  %483 = trunc i16 %482 to i8
-  call void @llrm.ia16.out.i8(i16 969, i8 %483) memory(inaccessiblemem: readwrite)
-  %484 = shl nuw i16 %465, 1
-  %485 = getelementptr i8, ptr addrspace(1) %461, i16 %484
-  %486 = load i16, ptr addrspace(1) %485, !tbaa !64
-  %487 = sitofp i16 %486 to float
-  %488 = fdiv float %487, 2.600000e+01
-  %489 = fmul float %488, %452
-  %490 = fadd float %489, 0.000000e+00
-  %491 = call i16 @llvm.lrint.i16.f32(float %490)
-  %492 = trunc i16 %491 to i8
-  call void @llrm.ia16.out.i8(i16 969, i8 %492) memory(inaccessiblemem: readwrite)
-  %493 = add nuw i16 %465, 1
-  %494 = icmp eq i16 %462, %493
-  br i1 %494, label %b2, label %b193
+  %343 = phi i8 [ %373, %b193 ], [ %342, %319 ]
+  %344 = phi ptr addrspace(1) [ %372, %b193 ], [ %341, %319 ]
+  %345 = phi ptr addrspace(1) [ %371, %b193 ], [ %339, %319 ]
+  %346 = phi ptr addrspace(1) [ %370, %b193 ], [ %337, %319 ]
+  %347 = phi i16 [ %369, %b193 ], [ %334, %319 ]
+  call void @llrm.ia16.out.i8(i16 968, i8 %343) memory(inaccessiblemem: readwrite)
+  %348 = load i16, ptr addrspace(1) %344, !tbaa !64
+  %349 = sitofp i16 %348 to float
+  %350 = fdiv float %349, 2.600000e+01
+  %351 = fmul float %350, %324
+  %352 = fadd float %351, 0.000000e+00
+  %353 = call i16 @llvm.lrint.i16.f32(float %352)
+  %354 = trunc i16 %353 to i8
+  call void @llrm.ia16.out.i8(i16 969, i8 %354) memory(inaccessiblemem: readwrite)
+  %355 = load i16, ptr addrspace(1) %345, !tbaa !66
+  %356 = sitofp i16 %355 to float
+  %357 = fdiv float %356, 2.600000e+01
+  %358 = fmul float %357, %324
+  %359 = fadd float %358, 0.000000e+00
+  %360 = call i16 @llvm.lrint.i16.f32(float %359)
+  %361 = trunc i16 %360 to i8
+  call void @llrm.ia16.out.i8(i16 969, i8 %361) memory(inaccessiblemem: readwrite)
+  %362 = load i16, ptr addrspace(1) %346, !tbaa !68
+  %363 = sitofp i16 %362 to float
+  %364 = fdiv float %363, 2.600000e+01
+  %365 = fmul float %364, %324
+  %366 = fadd float %365, 0.000000e+00
+  %367 = call i16 @llvm.lrint.i16.f32(float %366)
+  %368 = trunc i16 %367 to i8
+  call void @llrm.ia16.out.i8(i16 969, i8 %368) memory(inaccessiblemem: readwrite)
+  %369 = add i16 %347, -1
+  %370 = getelementptr i8, ptr addrspace(1) %346, i16 2
+  %371 = getelementptr i8, ptr addrspace(1) %345, i16 2
+  %372 = getelementptr i8, ptr addrspace(1) %344, i16 2
+  %373 = add i8 %343, 1
+  %374 = icmp eq i16 %369, 0
+  br i1 %374, label %b2, label %b193
 
-495:
-  %496 = icmp slt i16 %438, 26
-  %497 = zext i1 %496 to i16
-  %498 = add nsw i16 %438, %497
-  %499 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"R%", i16 2), !tbaa !2
-  %500 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"R%", i16 10), !tbaa !2
-  %501 = inttoptr i16 %499 to ptr addrspace(2)
-  %502 = addrspacecast ptr addrspace(2) %501 to ptr addrspace(1)
-  %503 = sitofp i16 %498 to float
-  %504 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"G%", i16 2), !tbaa !2
-  %505 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"G%", i16 10), !tbaa !2
-  %506 = inttoptr i16 %504 to ptr addrspace(2)
-  %507 = addrspacecast ptr addrspace(2) %506 to ptr addrspace(1)
-  %508 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"B%", i16 2), !tbaa !2
-  %509 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"B%", i16 10), !tbaa !2
-  %510 = inttoptr i16 %508 to ptr addrspace(2)
-  %511 = addrspacecast ptr addrspace(2) %510 to ptr addrspace(1)
-  %512 = getelementptr i8, ptr addrspace(1) %511, i16 %509
-  %513 = add nuw nsw i16 %440, 1
-  %514 = getelementptr i8, ptr addrspace(1) %507, i16 %505
-  %515 = getelementptr i8, ptr addrspace(1) %502, i16 %500
+375:
+  %376 = icmp slt i16 %310, 26
+  %377 = zext i1 %376 to i16
+  %378 = add nsw i16 %310, %377
+  %379 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"R%", i16 2), !tbaa !2
+  %380 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"R%", i16 10), !tbaa !2
+  %381 = inttoptr i16 %379 to ptr addrspace(2), !llrm.descriptor !99
+  %382 = addrspacecast ptr addrspace(2) %381 to ptr addrspace(1)
+  %383 = sitofp i16 %378 to float
+  %384 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"G%", i16 2), !tbaa !2
+  %385 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"G%", i16 10), !tbaa !2
+  %386 = inttoptr i16 %384 to ptr addrspace(2), !llrm.descriptor !99
+  %387 = addrspacecast ptr addrspace(2) %386 to ptr addrspace(1)
+  %388 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"B%", i16 2), !tbaa !2
+  %389 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"B%", i16 10), !tbaa !2
+  %390 = inttoptr i16 %388 to ptr addrspace(2), !llrm.descriptor !99
+  %391 = addrspacecast ptr addrspace(2) %390 to ptr addrspace(1)
+  %392 = add i16 %312, 1
+  %393 = sub i16 %392, %311
+  %394 = shl nuw nsw i16 %311, 1
+  %395 = add i16 %389, %394
+  %396 = getelementptr i8, ptr addrspace(1) %391, i16 %395
+  %397 = add i16 %385, %394
+  %398 = getelementptr i8, ptr addrspace(1) %387, i16 %397
+  %399 = add i16 %380, %394
+  %400 = getelementptr i8, ptr addrspace(1) %382, i16 %399
+  %401 = trunc i16 %311 to i8
   br label %b205
 
 b205:
-  %516 = phi i16 [ %439, %495 ], [ %550, %b205 ]
-  %tmp = trunc i16 %516 to i8
-  call void @llrm.ia16.out.i8(i16 968, i8 %tmp) memory(inaccessiblemem: readwrite)
-  %517 = shl nuw nsw i16 %516, 1
-  %518 = getelementptr i8, ptr addrspace(1) %515, i16 %517
-  %519 = load i16, ptr addrspace(1) %518, !tbaa !60
-  %520 = sub i16 %441, %519
-  %521 = sitofp i16 %520 to float
-  %522 = fdiv float %521, 2.600000e+01
-  %523 = fmul float %522, %503
-  %524 = sitofp i16 %519 to float
-  %525 = fadd float %523, %524
-  %526 = call i16 @llvm.lrint.i16.f32(float %525)
-  %527 = trunc i16 %526 to i8
-  call void @llrm.ia16.out.i8(i16 969, i8 %527) memory(inaccessiblemem: readwrite)
-  %528 = shl nuw nsw i16 %516, 1
-  %529 = getelementptr i8, ptr addrspace(1) %514, i16 %528
-  %530 = load i16, ptr addrspace(1) %529, !tbaa !62
-  %531 = sub i16 %442, %530
-  %532 = sitofp i16 %531 to float
-  %533 = fdiv float %532, 2.600000e+01
-  %534 = fmul float %533, %503
-  %535 = sitofp i16 %530 to float
-  %536 = fadd float %534, %535
-  %537 = call i16 @llvm.lrint.i16.f32(float %536)
-  %538 = trunc i16 %537 to i8
-  call void @llrm.ia16.out.i8(i16 969, i8 %538) memory(inaccessiblemem: readwrite)
-  %539 = shl nuw nsw i16 %516, 1
-  %540 = getelementptr i8, ptr addrspace(1) %512, i16 %539
-  %541 = load i16, ptr addrspace(1) %540, !tbaa !64
-  %542 = sub i16 %443, %541
-  %543 = sitofp i16 %542 to float
-  %544 = fdiv float %543, 2.600000e+01
-  %545 = fmul float %544, %503
-  %546 = sitofp i16 %541 to float
-  %547 = fadd float %545, %546
-  %548 = call i16 @llvm.lrint.i16.f32(float %547)
-  %549 = trunc i16 %548 to i8
-  call void @llrm.ia16.out.i8(i16 969, i8 %549) memory(inaccessiblemem: readwrite)
-  %550 = add nuw nsw i16 %516, 1
-  %551 = icmp eq i16 %513, %550
-  br i1 %551, label %b3, label %b205
+  %402 = phi i8 [ %438, %b205 ], [ %401, %375 ]
+  %403 = phi ptr addrspace(1) [ %437, %b205 ], [ %400, %375 ]
+  %404 = phi ptr addrspace(1) [ %436, %b205 ], [ %398, %375 ]
+  %405 = phi ptr addrspace(1) [ %435, %b205 ], [ %396, %375 ]
+  %406 = phi i16 [ %434, %b205 ], [ %393, %375 ]
+  call void @llrm.ia16.out.i8(i16 968, i8 %402) memory(inaccessiblemem: readwrite)
+  %407 = load i16, ptr addrspace(1) %403, !tbaa !64
+  %408 = sub i16 %313, %407
+  %409 = sitofp i16 %408 to float
+  %410 = fdiv float %409, 2.600000e+01
+  %411 = fmul float %410, %383
+  %412 = sitofp i16 %407 to float
+  %413 = fadd float %411, %412
+  %414 = call i16 @llvm.lrint.i16.f32(float %413)
+  %415 = trunc i16 %414 to i8
+  call void @llrm.ia16.out.i8(i16 969, i8 %415) memory(inaccessiblemem: readwrite)
+  %416 = load i16, ptr addrspace(1) %404, !tbaa !66
+  %417 = sub i16 %314, %416
+  %418 = sitofp i16 %417 to float
+  %419 = fdiv float %418, 2.600000e+01
+  %420 = fmul float %419, %383
+  %421 = sitofp i16 %416 to float
+  %422 = fadd float %420, %421
+  %423 = call i16 @llvm.lrint.i16.f32(float %422)
+  %424 = trunc i16 %423 to i8
+  call void @llrm.ia16.out.i8(i16 969, i8 %424) memory(inaccessiblemem: readwrite)
+  %425 = load i16, ptr addrspace(1) %405, !tbaa !68
+  %426 = sub i16 %315, %425
+  %427 = sitofp i16 %426 to float
+  %428 = fdiv float %427, 2.600000e+01
+  %429 = fmul float %428, %383
+  %430 = sitofp i16 %425 to float
+  %431 = fadd float %429, %430
+  %432 = call i16 @llvm.lrint.i16.f32(float %431)
+  %433 = trunc i16 %432 to i8
+  call void @llrm.ia16.out.i8(i16 969, i8 %433) memory(inaccessiblemem: readwrite)
+  %434 = add i16 %406, -1
+  %435 = getelementptr i8, ptr addrspace(1) %405, i16 2
+  %436 = getelementptr i8, ptr addrspace(1) %404, i16 2
+  %437 = getelementptr i8, ptr addrspace(1) %403, i16 2
+  %438 = add i8 %402, 1
+  %439 = icmp eq i16 %434, 0
+  br i1 %439, label %b3, label %b205
 
 b210:
-  %552 = phi ptr [ %617, %b216 ], [ %315, %b3 ]
-  %553 = phi i16 [ 0, %b3 ], [ %616, %b216 ]
-  %554 = phi i16 [ 0, %b3 ], [ %556, %b216 ]
-  %555 = add nuw nsw i16 %554, -24576
-  store i16 %555, ptr @b$seg, !tbaa !2
-  %556 = add nuw nsw i16 %554, 20
-  %557 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"YP1%", i16 2), !tbaa !2
-  %558 = sub i16 %553, %557
-  %559 = getelementptr [2 x i8], ptr @"CY%", i16 %558
-  %560 = getelementptr i8, ptr %559, i16 200
-  %561 = load i16, ptr %560, !tbaa !2
-  store i16 %561, ptr @"YY%.0", !tbaa !2
-  %562 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"YP1%", i16 4), !tbaa !2
-  %563 = sub i16 %553, %562
-  %564 = getelementptr [2 x i8], ptr @"CY%", i16 %563
-  %565 = getelementptr i8, ptr %564, i16 200
-  %566 = load i16, ptr %565, !tbaa !2
-  store i16 %566, ptr @"YY%.1", !tbaa !2
-  %567 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"YP1%", i16 6), !tbaa !2
-  %568 = sub i16 %553, %567
-  %569 = getelementptr [2 x i8], ptr @"CY%", i16 %568
-  %570 = getelementptr i8, ptr %569, i16 200
-  %571 = load i16, ptr %570, !tbaa !2
-  store i16 %571, ptr @"YY%.2", !tbaa !2
-  %572 = sub i16 %553, %spec.store.select4
+  %440 = phi ptr [ %502, %b216 ], [ %253, %b3 ]
+  %441 = phi i16 [ 0, %b3 ], [ %501, %b216 ]
+  %442 = phi i16 [ 0, %b3 ], [ %500, %b216 ]
+  %443 = add nuw nsw i16 %442, -24576
+  store i16 %443, ptr @b$seg, !tbaa !2
+  %444 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"YP1%", i16 2), !tbaa !4
+  %445 = sub i16 %441, %444
+  %446 = getelementptr [2 x i8], ptr @"CY%", i16 %445
+  %447 = getelementptr i8, ptr %446, i16 200
+  %448 = load i16, ptr %447, !tbaa !4
+  store i16 %448, ptr getelementptr inbounds nuw (i8, ptr @"YY%", i16 2), !tbaa !4
+  %449 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"YP1%", i16 4), !tbaa !4
+  %450 = sub i16 %441, %449
+  %451 = getelementptr [2 x i8], ptr @"CY%", i16 %450
+  %452 = getelementptr i8, ptr %451, i16 200
+  %453 = load i16, ptr %452, !tbaa !4
+  store i16 %453, ptr getelementptr inbounds nuw (i8, ptr @"YY%", i16 4), !tbaa !4
+  %454 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"YP1%", i16 6), !tbaa !4
+  %455 = sub i16 %441, %454
+  %456 = getelementptr [2 x i8], ptr @"CY%", i16 %455
+  %457 = getelementptr i8, ptr %456, i16 200
+  %458 = load i16, ptr %457, !tbaa !4
+  store i16 %458, ptr getelementptr inbounds nuw (i8, ptr @"YY%", i16 6), !tbaa !4
+  %459 = sub i16 %441, %spec.store.select4
   br label %b215
 
 b211:
-  %573 = load i16, ptr @"XIT%", !tbaa !2
-  %574 = icmp eq i16 %573, 0
-  br i1 %574, label %667, label %575
-
-575:
-  %576 = icmp eq i16 %573, 1
-  br i1 %576, label %b4, label %b159
+  %460 = load i16, ptr @"XIT%", !tbaa !2
+  switch i16 %460, label %b159 [
+    i16 0, label %b220
+    i16 1, label %b4
+  ]
 
 b215:
-  %577 = phi i16 [ 0, %b210 ], [ %666, %b219 ]
-  %578 = load i16, ptr @"YY%.0", !tbaa !2
-  %579 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"XP1%", i16 2), !tbaa !2
-  %580 = mul i16 %579, -2
-  %581 = shl nuw nsw i16 %577, 1
-  %582 = add i16 %580, %581
-  %583 = getelementptr i8, ptr @"FSIN4%", i16 %582
-  %584 = getelementptr i8, ptr %583, i16 638
-  %585 = load i16, ptr %584, !tbaa !2
-  %586 = getelementptr [2 x i8], ptr @"SP%", i16 %578
-  %587 = getelementptr [2 x i8], ptr %586, i16 %585
-  %588 = load i16, ptr %587, !tbaa !2
-  %589 = load i16, ptr @"YY%.1", !tbaa !2
-  %590 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"XP1%", i16 4), !tbaa !2
-  %591 = mul i16 %590, -2
-  %592 = shl nuw nsw i16 %577, 1
-  %593 = add i16 %591, %592
-  %594 = getelementptr i8, ptr @"FSIN4%", i16 %593
-  %595 = getelementptr i8, ptr %594, i16 638
-  %596 = load i16, ptr %595, !tbaa !2
-  %597 = getelementptr [2 x i8], ptr @"SP%", i16 %589
-  %598 = getelementptr [2 x i8], ptr %597, i16 %596
-  %599 = load i16, ptr %598, !tbaa !2
-  %600 = load i16, ptr @"YY%.2", !tbaa !2
-  %601 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"XP1%", i16 6), !tbaa !2
-  %602 = mul i16 %601, -2
-  %603 = shl nuw nsw i16 %577, 1
-  %604 = add i16 %602, %603
-  %605 = getelementptr i8, ptr @"FSIN4%", i16 %604
-  %606 = getelementptr i8, ptr %605, i16 638
-  %607 = load i16, ptr %606, !tbaa !2
-  %608 = getelementptr [2 x i8], ptr @"SP%", i16 %600
-  %609 = getelementptr [2 x i8], ptr %608, i16 %607
-  %610 = load i16, ptr %609, !tbaa !2
-  %611 = getelementptr [2 x i8], ptr @"CD%", i16 %588
-  %612 = getelementptr [2 x i8], ptr %611, i16 %599
-  %613 = getelementptr [2 x i8], ptr %612, i16 %610
-  %614 = load i16, ptr %613, !tbaa !2
-  %615 = icmp slt i16 %614, 192
-  br i1 %615, label %b217, label %b218
+  %461 = phi i16 [ 0, %b210 ], [ %551, %b219 ]
+  %462 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"YY%", i16 2), !tbaa !4
+  %463 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"XP1%", i16 2), !tbaa !4
+  %464 = mul i16 %463, -2
+  %465 = shl nuw nsw i16 %461, 1
+  %466 = add i16 %464, %465
+  %467 = getelementptr i8, ptr @"FSIN4%", i16 %466
+  %468 = getelementptr i8, ptr %467, i16 638
+  %469 = load i16, ptr %468, !tbaa !4
+  %470 = getelementptr [2 x i8], ptr @"SP%", i16 %462
+  %471 = getelementptr [2 x i8], ptr %470, i16 %469
+  %472 = load i16, ptr %471, !tbaa !4
+  %473 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"YY%", i16 4), !tbaa !4
+  %474 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"XP1%", i16 4), !tbaa !4
+  %475 = mul i16 %474, -2
+  %476 = shl nuw nsw i16 %461, 1
+  %477 = add i16 %475, %476
+  %478 = getelementptr i8, ptr @"FSIN4%", i16 %477
+  %479 = getelementptr i8, ptr %478, i16 638
+  %480 = load i16, ptr %479, !tbaa !4
+  %481 = getelementptr [2 x i8], ptr @"SP%", i16 %473
+  %482 = getelementptr [2 x i8], ptr %481, i16 %480
+  %483 = load i16, ptr %482, !tbaa !4
+  %484 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"YY%", i16 6), !tbaa !4
+  %485 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"XP1%", i16 6), !tbaa !4
+  %486 = mul i16 %485, -2
+  %487 = shl nuw nsw i16 %461, 1
+  %488 = add i16 %486, %487
+  %489 = getelementptr i8, ptr @"FSIN4%", i16 %488
+  %490 = getelementptr i8, ptr %489, i16 638
+  %491 = load i16, ptr %490, !tbaa !4
+  %492 = getelementptr [2 x i8], ptr @"SP%", i16 %484
+  %493 = getelementptr [2 x i8], ptr %492, i16 %491
+  %494 = load i16, ptr %493, !tbaa !4
+  %495 = getelementptr [2 x i8], ptr @"CD%", i16 %472
+  %496 = getelementptr [2 x i8], ptr %495, i16 %483
+  %497 = getelementptr [2 x i8], ptr %496, i16 %494
+  %498 = load i16, ptr %497, !tbaa !4
+  %499 = icmp slt i16 %498, 192
+  br i1 %499, label %b217, label %b218
 
 b216:
-  %616 = add nuw nsw i16 %553, 1
-  %exitcond3 = icmp eq i16 %616, 200
-  %617 = getelementptr i8, ptr %552, i16 2
-  br i1 %exitcond3, label %b211, label %b210
+  %500 = add nuw nsw i16 %442, 20
+  %501 = add nuw nsw i16 %441, 1
+  %502 = getelementptr i8, ptr %440, i16 2
+  %exitcond21 = icmp eq i16 %501, 200
+  br i1 %exitcond21, label %b211, label %b210
 
 b217:
-  %618 = trunc i16 %614 to i8
+  %503 = trunc i16 %498 to i8
   br label %b219
 
 b218:
-  %619 = shl nuw nsw i16 %577, 1
-  %620 = getelementptr i8, ptr @"FSIN3%", i16 %4
-  %621 = getelementptr i8, ptr %620, i16 %619
-  %622 = getelementptr i8, ptr %621, i16 1280
-  %623 = load i16, ptr %622, !tbaa !2
-  %624 = mul i16 %553, 2
-  %625 = getelementptr i8, ptr @"FSIN3%", i16 %624
-  %626 = getelementptr i8, ptr %625, i16 1280
-  %627 = load i16, ptr %626, !tbaa !2
-  %628 = shl nuw nsw i16 %577, 1
-  %629 = getelementptr i8, ptr %552, i16 %628
-  %630 = load i16, ptr %629, !tbaa !2
-  %631 = mul i16 %572, 2
-  %632 = getelementptr i8, ptr @"FSIN3%", i16 %631
-  %633 = getelementptr i8, ptr %632, i16 1280
-  %634 = load i16, ptr %633, !tbaa !2
-  %635 = shl nuw nsw i16 %577, 1
-  %636 = getelementptr i8, ptr @"FSIN2%", i16 %635
-  %637 = getelementptr i8, ptr %636, i16 1280
-  %638 = load i16, ptr %637, !tbaa !2
-  %639 = getelementptr [2 x i8], ptr @"FSIN3%", i16 %634
-  %640 = getelementptr [2 x i8], ptr %639, i16 %638
-  %641 = getelementptr [2 x i8], ptr %640, i16 %spec.store.select4
-  %642 = getelementptr i8, ptr %641, i16 1280
-  %643 = load i16, ptr %642, !tbaa !2
-  %644 = getelementptr [2 x i8], ptr @"DT100%", i16 %623
-  %645 = getelementptr [2 x i8], ptr %644, i16 %627
-  %646 = getelementptr [2 x i8], ptr %645, i16 %630
-  %647 = getelementptr [2 x i8], ptr %646, i16 %643
-  %648 = getelementptr i8, ptr %647, i16 360
-  %649 = load i16, ptr %648, !tbaa !2
-  %650 = getelementptr inbounds nuw [2 x i8], ptr @"DT%", i16 %614
-  %651 = load i16, ptr %650, !tbaa !2
-  %652 = add i16 %651, %649
-  %653 = shl i16 %652, 1
-  %654 = getelementptr i8, ptr %0, i16 2
-  %655 = load i16, ptr %654, !tbaa !2
-  %656 = inttoptr i16 %655 to ptr addrspace(2)
-  %657 = addrspacecast ptr addrspace(2) %656 to ptr addrspace(1)
-  %658 = getelementptr i8, ptr addrspace(1) %657, i16 %653
-  %659 = load i16, ptr addrspace(1) %658, !tbaa !70
-  %660 = trunc i16 %659 to i8
-  %661 = add i8 %660, -64
+  %504 = shl nuw nsw i16 %461, 1
+  %505 = getelementptr i8, ptr @"FSIN3%", i16 %4
+  %506 = getelementptr i8, ptr %505, i16 %504
+  %507 = getelementptr i8, ptr %506, i16 1280
+  %508 = load i16, ptr %507, !tbaa !4
+  %509 = mul i16 %441, 2
+  %510 = getelementptr inbounds i8, ptr @"FSIN3%", i16 %509
+  %511 = getelementptr inbounds i8, ptr %510, i16 1280
+  %512 = load i16, ptr %511, !tbaa !4
+  %513 = shl nuw nsw i16 %461, 1
+  %514 = getelementptr i8, ptr %440, i16 %513
+  %515 = load i16, ptr %514, !tbaa !4
+  %516 = mul i16 %459, 2
+  %517 = getelementptr i8, ptr @"FSIN3%", i16 %516
+  %518 = getelementptr i8, ptr %517, i16 1280
+  %519 = load i16, ptr %518, !tbaa !4
+  %520 = shl nuw nsw i16 %461, 1
+  %521 = getelementptr i8, ptr @"FSIN2%", i16 %520
+  %522 = getelementptr i8, ptr %521, i16 1280
+  %523 = load i16, ptr %522, !tbaa !4
+  %524 = getelementptr [2 x i8], ptr @"FSIN3%", i16 %519
+  %525 = getelementptr [2 x i8], ptr %524, i16 %523
+  %526 = getelementptr [2 x i8], ptr %525, i16 %spec.store.select4
+  %527 = getelementptr i8, ptr %526, i16 1280
+  %528 = load i16, ptr %527, !tbaa !4
+  %529 = getelementptr [2 x i8], ptr @"DT100%", i16 %508
+  %530 = getelementptr [2 x i8], ptr %529, i16 %512
+  %531 = getelementptr [2 x i8], ptr %530, i16 %515
+  %532 = getelementptr [2 x i8], ptr %531, i16 %528
+  %533 = getelementptr i8, ptr %532, i16 360
+  %534 = load i16, ptr %533, !tbaa !4
+  %535 = getelementptr inbounds nuw [2 x i8], ptr @"DT%", i16 %498
+  %536 = load i16, ptr %535, !tbaa !4
+  %537 = add i16 %536, %534
+  %538 = shl i16 %537, 1
+  %539 = getelementptr inbounds i8, ptr %0, i16 2
+  %540 = load i16, ptr %539, !tbaa !2
+  %541 = inttoptr i16 %540 to ptr addrspace(2), !llrm.descriptor !99
+  %542 = addrspacecast ptr addrspace(2) %541 to ptr addrspace(1)
+  %543 = getelementptr i8, ptr addrspace(1) %542, i16 %538
+  %544 = load i16, ptr addrspace(1) %543, !tbaa !74
+  %545 = trunc i16 %544 to i8
+  %546 = add i8 %545, -64
   br label %b219
 
 b219:
-  %sink4 = phi i8 [ %618, %b217 ], [ %661, %b218 ]
-  %662 = load i16, ptr @b$seg, !tbaa !2
-  %663 = inttoptr i16 %662 to ptr addrspace(2)
-  %664 = addrspacecast ptr addrspace(2) %663 to ptr addrspace(1)
-  %665 = getelementptr i8, ptr addrspace(1) %664, i16 %577
-  store volatile i8 %sink4, ptr addrspace(1) %665
-  %666 = add nuw nsw i16 %577, 1
-  %exitcond2 = icmp eq i16 %666, 320
-  br i1 %exitcond2, label %b216, label %b215
+  %sink4 = phi i8 [ %503, %b217 ], [ %546, %b218 ]
+  %547 = load i16, ptr @b$seg, !tbaa !2
+  %548 = inttoptr i16 %547 to ptr addrspace(2)
+  %549 = addrspacecast ptr addrspace(2) %548 to ptr addrspace(1)
+  %550 = getelementptr i8, ptr addrspace(1) %549, i16 %461
+  store volatile i8 %sink4, ptr addrspace(1) %550
+  %551 = add nuw nsw i16 %461, 1
+  %exitcond20 = icmp eq i16 %551, 320
+  br i1 %exitcond20, label %b216, label %b215
 
-667:
-  %668 = call i8 @llrm.ia16.in.i8(i16 96) memory(inaccessiblemem: readwrite)
-  %669 = icmp eq i8 %668, 1
-  br i1 %669, label %b222.thread, label %b222
+b220:
+  %552 = call i8 @llrm.ia16.in.i8(i16 96) memory(inaccessiblemem: readwrite)
+  %553 = icmp eq i8 %552, 1
+  br i1 %553, label %b222.thread, label %b222
 
 b222.thread:
   store i16 1, ptr @"XIT%", !tbaa !2
   br label %b4
 
 b222:
-  %670 = icmp eq i16 %573, 1
-  br i1 %670, label %b4, label %b159
+  %554 = icmp eq i16 %460, 1
+  br i1 %554, label %b4, label %b159
 }
 
-define cc 1000 void @PRECALCULATIONS() addrspace(1) "llrm-fp-eval"="x87-extended" norecurse {
+define cc 1000 void @PRECALCULATIONS() addrspace(1) "llrm-fp-eval"="x87-extended" norecurse llrm-end-biased {
 b1:
   br label %b5
 
 b5:
-  %0 = phi i16 [ %7, %b5 ], [ -256, %b1 ]
-  %1 = phi i16 [ %6, %b5 ], [ -512, %b1 ]
-  %2 = add i16 %0, 256
-  %3 = lshr i16 %2, 1
-  %4 = getelementptr i8, ptr @"DIV2%", i16 %1
-  %5 = getelementptr i8, ptr %4, i16 512
-  store i16 %3, ptr %5, !tbaa !2
-  %6 = add nsw i16 %1, 2
-  %7 = add nsw i16 %0, 1
-  %exitcond6 = icmp eq i16 %6, 0
-  br i1 %exitcond6, label %8, label %b5
+  %0 = phi i16 [ %6, %b5 ], [ -512, %b1 ]
+  %1 = phi i16 [ 0, %b1 ], [ %5, %b5 ]
+  %2 = lshr i16 %1, 1
+  %3 = getelementptr i8, ptr @"DIV2%", i16 %0
+  %4 = getelementptr i8, ptr %3, i16 512
+  store i16 %2, ptr %4, !tbaa !4
+  %5 = add nuw nsw i16 %1, 1
+  %6 = add nsw i16 %0, 2
+  %exitcond = icmp eq i16 %6, 0
+  br i1 %exitcond, label %7, label %b5
 
-8:
+7:
   br label %b15
 
 b15:
-  %9 = phi ptr [ @"MUL32%", %8 ], [ %12, %b15 ]
-  %10 = phi i16 [ 0, %8 ], [ %11, %b15 ]
-  store i16 %10, ptr %9, !tbaa !2
-  %11 = add nuw nsw i16 %10, 32
-  %12 = getelementptr i8, ptr %9, i16 2
-  %exitcond4 = icmp eq i16 %11, 1056
-  br i1 %exitcond4, label %13, label %b15
+  %8 = phi i16 [ 0, %7 ], [ %13, %b15 ]
+  %9 = phi i16 [ -66, %7 ], [ %12, %b15 ]
+  %10 = getelementptr i8, ptr @"MUL32%", i16 %9
+  %11 = getelementptr i8, ptr %10, i16 66
+  store i16 %8, ptr %11, !tbaa !4
+  %12 = add nsw i16 %9, 2
+  %13 = add nuw nsw i16 %8, 32
+  %exitcond2 = icmp eq i16 %12, 0
+  br i1 %exitcond2, label %14, label %b15
 
-13:
+14:
   br label %b20
 
 b20:
-  %14 = phi ptr [ @"MUL128%", %13 ], [ %17, %b20 ]
-  %15 = phi i16 [ 0, %13 ], [ %16, %b20 ]
-  store i16 %15, ptr %14, !tbaa !2
-  %16 = add nuw nsw i16 %15, 128
-  %17 = getelementptr i8, ptr %14, i16 2
-  %exitcond3 = icmp eq i16 %16, 16384
-  br i1 %exitcond3, label %18, label %b20
+  %15 = phi i16 [ 0, %14 ], [ %20, %b20 ]
+  %16 = phi i16 [ -256, %14 ], [ %19, %b20 ]
+  %17 = getelementptr i8, ptr @"MUL128%", i16 %16
+  %18 = getelementptr i8, ptr %17, i16 256
+  store i16 %15, ptr %18, !tbaa !4
+  %19 = add nsw i16 %16, 2
+  %20 = add nuw nsw i16 %15, 128
+  %exitcond3 = icmp eq i16 %19, 0
+  br i1 %exitcond3, label %21, label %b20
 
-18:
-  br label %b25
+21:
+  br label %22
 
-b25:
-  %19 = phi i16 [ %38, %b31 ], [ 0, %18 ]
-  %20 = phi i16 [ %37, %b31 ], [ 0, %18 ]
-  %21 = shl nuw nsw i16 %20, 3
-  %22 = and i16 %21, 992
-  %23 = getelementptr inbounds nuw [2 x i8], ptr @"CD%", i16 %22
-  %24 = shl i16 %19, 1
-  %25 = sub i16 -128, %19
+22:
+  %23 = phi i16 [ %35, %b31 ], [ 0, %21 ]
+  %24 = phi i16 [ %37, %b31 ], [ 0, %21 ]
+  %25 = shl nuw nsw i16 %24, 3
+  %26 = and i16 %25, 992
+  %27 = getelementptr inbounds nuw [2 x i8], ptr @"CD%", i16 %26
   br label %b30
 
 b30:
-  %26 = phi i16 [ %36, %b30 ], [ -256, %b25 ]
-  %27 = phi i16 [ 0, %b25 ], [ %35, %b30 ]
-  %28 = lshr i16 %27, 2
-  %29 = getelementptr inbounds nuw [2 x i8], ptr %23, i16 %28
-  %30 = load i16, ptr %29, !tbaa !2
-  %31 = shl i16 %30, 7
-  %32 = getelementptr i8, ptr @"SP%", i16 %24
-  %33 = getelementptr i8, ptr %32, i16 %26
-  %34 = getelementptr i8, ptr %33, i16 256
-  store i16 %31, ptr %34, !tbaa !2
-  %35 = add nuw nsw i16 %27, 1
-  %36 = add nsw i16 %26, 2
-  %exitcond1 = icmp eq i16 %36, 0
-  br i1 %exitcond1, label %b31, label %b30
+  %28 = phi i16 [ %23, %22 ], [ %35, %b30 ]
+  %29 = phi i16 [ 0, %22 ], [ %36, %b30 ]
+  %30 = lshr i16 %29, 2
+  %31 = getelementptr inbounds nuw [2 x i8], ptr %27, i16 %30
+  %32 = load i16, ptr %31, !tbaa !4
+  %33 = shl i16 %32, 7
+  %34 = getelementptr inbounds [2 x i8], ptr @"SP%", i16 %28
+  store i16 %33, ptr %34, !tbaa !4
+  %35 = add i16 %28, 1
+  %36 = add nuw nsw i16 %29, 1
+  %exitcond4 = icmp eq i16 %36, 128
+  br i1 %exitcond4, label %b31, label %b30
 
 b31:
-  %37 = add nuw nsw i16 %20, 1
-  %exitcond2 = icmp eq i16 %37, 128
-  %38 = mul i16 %25, -1
-  br i1 %exitcond2, label %39, label %b25
+  %37 = add nuw nsw i16 %24, 1
+  %exitcond5 = icmp eq i16 %37, 128
+  br i1 %exitcond5, label %38, label %22
 
-39:
-  %40 = getelementptr i8, ptr @"FS%", i16 200
+38:
+  %39 = getelementptr i8, ptr @"FS%", i16 200
   br label %b35
 
 b35:
-  %41 = phi ptr [ %40, %39 ], [ %62, %b41 ]
-  %42 = phi i16 [ 200, %39 ], [ %61, %b41 ]
-  %43 = phi float [ %60, %b41 ], [ 0.000000e+00, %39 ]
-  %44 = fcmp oeq float %43, 0.000000e+00
-  %45 = select i1 %44, float 0x3F847AE140000000, float %43
-  %46 = fdiv float %45, 0x404CA66660000000
-  %47 = tail call float @llvm.fabs.f32(float %46)
-  %48 = fcmp ogt float %47, 0x41E0000000000000
-  br i1 %48, label %b40, label %b41
+  %40 = phi ptr [ %39, %38 ], [ %61, %b41 ]
+  %41 = phi i16 [ 200, %38 ], [ %60, %b41 ]
+  %42 = phi float [ %59, %b41 ], [ 0.000000e+00, %38 ]
+  %43 = fcmp oeq float %42, 0.000000e+00
+  %44 = select i1 %43, float 0x3F847AE140000000, float %42
+  %45 = fdiv float %44, 0x404CA66660000000
+  %46 = tail call float @llvm.fabs.f32(float %45)
+  %47 = fcmp ogt float %46, 0x41E0000000000000
+  br i1 %47, label %b40, label %b41, !prof !83
 
 b36:
   ret void
@@ -9732,27 +8262,27 @@ b40:
   unreachable
 
 b41:
-  %49 = tail call float @llvm.sin.f32(float %46)
-  %50 = fdiv float 2.400000e+01, %49
-  %51 = fpround float %50 to float
-  %52 = fsub float 2.550000e+02, %51
-  %53 = fpround float %52 to float
-  %54 = fcmp olt float %53, 0.000000e+00
-  %55 = tail call i16 @llvm.lrint.i16.f32(float %53)
-  %56 = select i1 %54, i16 0, i16 %55
-  %57 = getelementptr i8, ptr @"FS%", i16 %42
-  %58 = getelementptr i8, ptr %57, i16 -2
-  store i16 %56, ptr %58, !tbaa !2
-  store i16 %56, ptr %41, !tbaa !2
-  %59 = fadd float %45, 0x3FD47AE140000000
-  %60 = fpround float %59 to float
-  %61 = add nsw i16 %42, -2
-  %62 = getelementptr i8, ptr %41, i16 2
-  %exitcond = icmp eq i16 %61, 0
-  br i1 %exitcond, label %b36, label %b35
+  %48 = tail call float @llvm.sin.f32(float %45)
+  %49 = fdiv float 2.400000e+01, %48
+  %50 = fpround float %49 to float
+  %51 = fsub float 2.550000e+02, %50
+  %52 = fpround float %51 to float
+  %53 = fcmp olt float %52, 0.000000e+00
+  %54 = tail call i16 @llvm.lrint.i16.f32(float %52)
+  %55 = select i1 %53, i16 0, i16 %54
+  %56 = getelementptr i8, ptr @"FS%", i16 %41
+  %57 = getelementptr i8, ptr %56, i16 -2
+  store i16 %55, ptr %57, !tbaa !4
+  store i16 %55, ptr %40, !tbaa !4
+  %58 = fadd float %44, 0x3FD47AE140000000
+  %59 = fpround float %58 to float
+  %60 = add nsw i16 %41, -2
+  %61 = getelementptr i8, ptr %40, i16 2
+  %exitcond6 = icmp eq i16 %60, 0
+  br i1 %exitcond6, label %b36, label %b35
 }
 
-define cc 1000 void @PREHISTORICODE() addrspace(1) noinline "llrm-fp-eval"="x87-extended" norecurse {
+define cc 1000 void @PREHISTORICODE() addrspace(1) noinline runtimeframe "llrm-fp-eval"="x87-extended" norecurse {
 b1:
   %slot = alloca i8
   %view = alloca [4 x i8]
@@ -9761,24 +8291,31 @@ b1:
   %0 = alloca [4 x i8]
   call void @llvm.memset.p0.i16(ptr nonnull %0, i8 0, i16 4, i1 false)
   tail call cc 1000 addrspace(1) void @llrm.qb.B$CSCN(i16 1, i16 12, i16 2)
-  %1 = tail call i8 @llrm.ia16.in.i8(i16 96) memory(inaccessiblemem: readwrite)
-  %2 = icmp eq i8 %1, 1
-  br i1 %2, label %12, label %3
+  br label %1
 
-3:
-  br label %4
+1:
+  %2 = phi i16 [ %60, %b19 ], [ 0, %b1 ]
+  %3 = phi i16 [ %61, %b19 ], [ 0, %b1 ]
+  %4 = phi i16 [ %62, %b19 ], [ 0, %b1 ]
+  %5 = phi i16 [ %63, %b19 ], [ 0, %b1 ]
+  %6 = phi i16 [ %64, %b19 ], [ 15, %b1 ]
+  %7 = add i16 %5, 1
+  br label %b2
 
-4:
-  %5 = phi i16 [ 15, %3 ], [ %48, %43 ]
-  %6 = phi i16 [ 0, %3 ], [ %47, %43 ]
-  %7 = phi i16 [ 0, %3 ], [ %46, %43 ]
-  %8 = phi i16 [ 0, %3 ], [ %45, %43 ]
-  %9 = phi i16 [ 0, %3 ], [ %44, %43 ]
-  %10 = load i16, ptr @"XIT%", !tbaa !2
-  %11 = icmp eq i16 %10, 1
-  br i1 %11, label %b3, label %13
+b2:
+  %8 = phi i16 [ 1, %b12 ], [ %2, %1 ]
+  %9 = phi i16 [ 1, %b12 ], [ %7, %1 ]
+  %10 = phi i16 [ 0, %b12 ], [ %6, %1 ]
+  %11 = call i8 @llrm.ia16.in.i8(i16 96) memory(inaccessiblemem: readwrite)
+  %12 = icmp eq i8 %11, 1
+  br i1 %12, label %16, label %13
 
-12:
+13:
+  %14 = load i16, ptr @"XIT%", !tbaa !2
+  %15 = icmp eq i16 %14, 1
+  br i1 %15, label %b3, label %b6
+
+16:
   store i16 1, ptr @"XIT%", !tbaa !2
   br label %b3
 
@@ -9786,161 +8323,145 @@ b3:
   call cc 1000 addrspace(1) void @llrm.qb.B$STDL(ptr nonnull %0)
   ret void
 
-13:
+b6:
   call cc 1000 addrspace(1) void @llrm.qb.B$COLR(i16 1, i16 15, i16 2)
   call cc 1000 addrspace(1) void @llrm.qb.B$LOCT(i16 1, i16 15, i16 1, i16 18, i16 4)
   store i8 34, ptr %slot1
   store i16 1, ptr %view1
-  %14 = getelementptr i8, ptr %view1, i16 2
-  store ptr %slot1, ptr %14
-  %15 = call cc 1000 addrspace(1) ptr @llrm.qb.B$SCAT(ptr @$string232, ptr nonnull %view1)
-  %16 = call cc 1000 addrspace(1) ptr @llrm.qb.B$SCAT(ptr %15, ptr @$string233)
+  %17 = getelementptr inbounds i8, ptr %view1, i16 2
+  store ptr %slot1, ptr %17
+  %18 = call cc 1000 addrspace(1) ptr @llrm.qb.B$SCAT(ptr @$string232, ptr nonnull %view1)
+  %19 = call cc 1000 addrspace(1) ptr @llrm.qb.B$SCAT(ptr %18, ptr @$string233)
   store i8 34, ptr %slot
   store i16 1, ptr %view
-  %17 = getelementptr i8, ptr %view, i16 2
-  store ptr %slot, ptr %17
-  %18 = call cc 1000 addrspace(1) ptr @llrm.qb.B$SCAT(ptr %16, ptr nonnull %view)
-  %19 = call cc 1000 addrspace(1) ptr @llrm.qb.B$SCAT(ptr %18, ptr @$string234)
-  call cc 1000 addrspace(1) void @llrm.qb.B$PESD(ptr %19)
-  %20 = call cc 1000 addrspace(1) ptr @llrm.qb.B$RND0()
-  %21 = load float, ptr %20
-  %22 = fmul float %21, 6.300000e+01
-  %23 = fadd float %22, 1.000000e+00
-  %24 = call float @llvm.rint.f32(float %23)
-  %25 = fcmp olt float %23, %24
-  %26 = sext i1 %25 to i16
-  %27 = sitofp i16 %26 to float
-  %28 = fadd float %24, %27
-  %29 = call i16 @llvm.lrint.i16.f32(float %28)
-  %30 = sitofp i16 %29 to float
+  %20 = getelementptr inbounds i8, ptr %view, i16 2
+  store ptr %slot, ptr %20
+  %21 = call cc 1000 addrspace(1) ptr @llrm.qb.B$SCAT(ptr %19, ptr nonnull %view)
+  %22 = call cc 1000 addrspace(1) ptr @llrm.qb.B$SCAT(ptr %21, ptr @$string234)
+  call cc 1000 addrspace(1) void @llrm.qb.B$PESD(ptr %22)
+  %23 = call cc 1000 addrspace(1) ptr @llrm.qb.B$RND0()
+  %24 = load float, ptr %23
+  %25 = fmul float %24, 6.300000e+01
+  %26 = fadd float %25, 1.000000e+00
+  %27 = call float @llvm.rint.f32(float %26)
+  %28 = fcmp olt float %26, %27
+  %29 = sitofp i1 %28 to float
+  %30 = fadd float %27, %29
+  %31 = call i16 @llvm.lrint.i16.f32(float %30)
+  %32 = sitofp i16 %31 to float
   br label %b11
 
 b11:
-  %31 = phi i16 [ 479, %13 ], [ %37, %b11 ]
-  %32 = phi i16 [ -14, %13 ], [ %36, %b11 ]
-  %IV.S. = phi float [ 1.000000e+00, %13 ], [ %IV.S.next., %b11 ]
-  %33 = add i16 %32, 15
-  call cc 1000 addrspace(1) void @llrm.qb.B$N1I2(i16 %33, i16 480)
-  call cc 1000 addrspace(1) void @llrm.qb.B$N2I2(i16 640, i16 %31)
-  %34 = fdiv float %IV.S., %30
-  %35 = call i16 @llvm.lrint.i16.f32(float %34)
-  call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %35, i16 -1, i16 0)
+  %33 = phi i16 [ %38, %b11 ], [ 479, %b6 ]
+  %IV.S. = phi float [ 1.000000e+00, %b6 ], [ %IV.S.next., %b11 ]
+  %34 = phi i16 [ 1, %b6 ], [ %37, %b11 ]
+  call cc 1000 addrspace(1) void @llrm.qb.B$N1I2(i16 %34, i16 480)
+  call cc 1000 addrspace(1) void @llrm.qb.B$N2I2(i16 640, i16 %33)
+  %35 = fdiv float %IV.S., %32
+  %36 = call i16 @llvm.lrint.i16.f32(float %35)
+  call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %36, i16 -1, i16 0)
   %IV.S.next. = fadd float %IV.S., 1.500000e+01
-  %36 = add nsw i16 %32, 15
-  %37 = add nsw i16 %31, -15
-  %38 = icmp samesign ult i16 %36, 626
-  br i1 %38, label %b11, label %b12
+  %37 = add nuw nsw i16 %34, 15
+  %38 = add nsw i16 %33, -15
+  %exitcond = icmp eq i16 %38, -166
+  br i1 %exitcond, label %b12, label %b11
 
 b12:
-  %39 = add i16 %6, 1
-  call cc 1000 addrspace(1) void @llrm.qb.B$N1I2(i16 %7, i16 %8)
-  %40 = sitofp i16 %39 to float
-  %41 = fpround float %40 to float
-  call cc 1000 addrspace(1) void @llrm.qb.B$CIRC(float %41, i16 %5)
-  %42 = icmp eq i16 %39, 30
-  br i1 %42, label %43, label %b15
-
-43:
-  %44 = phi i16 [ %73, %b19 ], [ 1, %b12 ]
-  %45 = phi i16 [ %74, %b19 ], [ %8, %b12 ]
-  %46 = phi i16 [ %75, %b19 ], [ %7, %b12 ]
-  %47 = phi i16 [ %76, %b19 ], [ 0, %b12 ]
-  %48 = phi i16 [ %77, %b19 ], [ 0, %b12 ]
-  %49 = call i8 @llrm.ia16.in.i8(i16 96) memory(inaccessiblemem: readwrite)
-  %50 = icmp eq i8 %49, 1
-  br i1 %50, label %12, label %4
+  call cc 1000 addrspace(1) void @llrm.qb.B$N1I2(i16 %4, i16 %3)
+  %39 = sitofp i16 %9 to float
+  call cc 1000 addrspace(1) void @llrm.qb.B$CIRC(float %39, i16 %10)
+  %40 = icmp eq i16 %9, 30
+  br i1 %40, label %b2, label %b15
 
 b15:
-  %51 = sub nsw i16 0, %9
-  %52 = icmp eq i16 %39, 29
-  %53 = select i1 %52, i16 %51, i16 0
-  %54 = icmp eq i16 %53, 0
-  br i1 %54, label %b19, label %b17
+  %41 = icmp ne i16 %9, 29
+  %42 = icmp eq i16 %8, 0
+  %43 = select i1 %41, i1 true, i1 %42
+  br i1 %43, label %b19, label %b17
 
 b17:
-  %55 = call cc 1000 addrspace(1) ptr @llrm.qb.B$RND0()
-  %56 = load float, ptr %55
-  %57 = fmul float %56, 6.400000e+02
-  %58 = call float @llvm.rint.f32(float %57)
-  %59 = fcmp olt float %57, %58
-  %60 = sext i1 %59 to i16
-  %61 = sitofp i16 %60 to float
-  %62 = fadd float %58, %61
-  %63 = call i16 @llvm.lrint.i16.f32(float %62)
-  %64 = call cc 1000 addrspace(1) ptr @llrm.qb.B$RND0()
-  %65 = load float, ptr %64
-  %66 = fmul float %65, 4.800000e+02
-  %67 = call float @llvm.rint.f32(float %66)
-  %68 = fcmp olt float %66, %67
-  %69 = sext i1 %68 to i16
-  %70 = sitofp i16 %69 to float
-  %71 = fadd float %67, %70
-  %72 = call i16 @llvm.lrint.i16.f32(float %71)
+  %44 = call cc 1000 addrspace(1) ptr @llrm.qb.B$RND0()
+  %45 = load float, ptr %44
+  %46 = fmul float %45, 6.400000e+02
+  %47 = call float @llvm.rint.f32(float %46)
+  %48 = fcmp olt float %46, %47
+  %49 = sitofp i1 %48 to float
+  %50 = fadd float %47, %49
+  %51 = call i16 @llvm.lrint.i16.f32(float %50)
+  %52 = call cc 1000 addrspace(1) ptr @llrm.qb.B$RND0()
+  %53 = load float, ptr %52
+  %54 = fmul float %53, 4.800000e+02
+  %55 = call float @llvm.rint.f32(float %54)
+  %56 = fcmp olt float %54, %55
+  %57 = sitofp i1 %56 to float
+  %58 = fadd float %55, %57
+  %59 = call i16 @llvm.lrint.i16.f32(float %58)
   br label %b19
 
 b19:
-  %73 = phi i16 [ 0, %b17 ], [ %9, %b15 ]
-  %74 = phi i16 [ %72, %b17 ], [ %8, %b15 ]
-  %75 = phi i16 [ %63, %b17 ], [ %7, %b15 ]
-  %76 = phi i16 [ 0, %b17 ], [ %39, %b15 ]
-  %77 = phi i16 [ 15, %b17 ], [ %5, %b15 ]
-  %78 = call cc 1000 addrspace(1) ptr @llrm.qb.B$INKY()
-  call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr %78, ptr nonnull %0)
-  %79 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %0, ptr @$string235)
-  %80 = icmp eq i16 %79, 0
-  br i1 %80, label %43, label %b22
+  %60 = phi i16 [ 0, %b17 ], [ %8, %b15 ]
+  %61 = phi i16 [ %59, %b17 ], [ %3, %b15 ]
+  %62 = phi i16 [ %51, %b17 ], [ %4, %b15 ]
+  %63 = phi i16 [ 0, %b17 ], [ %9, %b15 ]
+  %64 = phi i16 [ 15, %b17 ], [ %10, %b15 ]
+  %65 = call cc 1000 addrspace(1) ptr @llrm.qb.B$INKY()
+  call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr %65, ptr nonnull %0)
+  %66 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr nonnull %0, ptr @$string235)
+  %67 = icmp eq i16 %66, 0
+  br i1 %67, label %1, label %68
 
-b22:
-  %81 = load i16, ptr @"XIT%", !tbaa !2
-  br label %82
+68:
+  %69 = load i16, ptr @"XIT%", !tbaa !2
+  %70 = call i8 @llrm.ia16.in.i8(i16 96) memory(inaccessiblemem: readwrite)
+  %71 = icmp eq i8 %70, 1
+  br i1 %71, label %16, label %76
 
-82:
-  %83 = phi i16 [ 1, %b22 ], [ %94, %b31 ]
-  %84 = call i8 @llrm.ia16.in.i8(i16 96) memory(inaccessiblemem: readwrite)
-  %85 = icmp eq i8 %84, 1
-  br i1 %85, label %12, label %86
+72:
+  %73 = phi i16 [ 2, %78 ], [ %84, %b31 ]
+  %74 = call i8 @llrm.ia16.in.i8(i16 96) memory(inaccessiblemem: readwrite)
+  %75 = icmp eq i8 %74, 1
+  br i1 %75, label %16, label %b31
 
-86:
-  %87 = icmp eq i16 %81, 1
-  br i1 %87, label %b3, label %b31
+76:
+  %77 = icmp eq i16 %69, 1
+  br i1 %77, label %b3, label %78
 
-b28:
-  %88 = load i16, ptr @"XIT%", !tbaa !2
-  br label %95
+78:
+  %79 = tail call i16 @llvm.lrint.i16.f32(float 3.093750e+01)
+  call cc 1000 addrspace(1) void @llrm.qb.B$N1I2(i16 320, i16 240)
+  call cc 1000 addrspace(1) void @llrm.qb.B$CIRC(float 1.000000e+00, i16 %79)
+  br label %72
 
 b31:
-  %89 = uitofp nneg i16 %83 to float
-  %90 = fmul float %89, 6.250000e-02
-  %91 = fsub float 3.100000e+01, %90
-  %92 = call i16 @llvm.lrint.i16.f32(float %91)
+  %80 = uitofp nneg i16 %73 to float
+  %81 = fmul float %80, 6.250000e-02
+  %82 = fsub float 3.100000e+01, %81
+  %83 = call i16 @llvm.lrint.i16.f32(float %82)
   call cc 1000 addrspace(1) void @llrm.qb.B$N1I2(i16 320, i16 240)
-  %93 = fpround float %89 to float
-  call cc 1000 addrspace(1) void @llrm.qb.B$CIRC(float %93, i16 %92)
-  %94 = add nuw nsw i16 %83, 1
-  %exitcond1 = icmp eq i16 %94, 481
-  br i1 %exitcond1, label %b28, label %82
+  call cc 1000 addrspace(1) void @llrm.qb.B$CIRC(float %80, i16 %83)
+  %84 = add nuw nsw i16 %73, 1
+  %exitcond1 = icmp eq i16 %84, 481
+  br i1 %exitcond1, label %85, label %72
 
-95:
-  %96 = phi i16 [ 1, %b28 ], [ %103, %b45 ]
-  %97 = call i8 @llrm.ia16.in.i8(i16 96) memory(inaccessiblemem: readwrite)
-  %98 = icmp eq i8 %97, 1
-  br i1 %98, label %12, label %99
+85:
+  br label %b41
 
-99:
-  %100 = icmp eq i16 %88, 1
-  br i1 %100, label %b3, label %b45
+b41:
+  %86 = phi i16 [ %90, %b45 ], [ 1, %85 ]
+  %87 = call i8 @llrm.ia16.in.i8(i16 96) memory(inaccessiblemem: readwrite)
+  %88 = icmp eq i8 %87, 1
+  br i1 %88, label %16, label %b45
 
 b45:
   call cc 1000 addrspace(1) void @llrm.qb.B$N1I2(i16 320, i16 240)
-  %101 = uitofp nneg i16 %96 to float
-  %102 = fpround float %101 to float
-  call cc 1000 addrspace(1) void @llrm.qb.B$CIRC(float %102, i16 0)
-  %103 = add nuw nsw i16 %96, 1
-  %exitcond = icmp eq i16 %103, 641
-  br i1 %exitcond, label %b3, label %95
+  %89 = uitofp nneg i16 %86 to float
+  call cc 1000 addrspace(1) void @llrm.qb.B$CIRC(float %89, i16 0)
+  %90 = add nuw nsw i16 %86, 1
+  %exitcond2 = icmp eq i16 %90, 641
+  br i1 %exitcond2, label %b3, label %b41
 }
 
-define cc 1000 void @RGBLIGHTS() addrspace(1) "llrm-fp-eval"="x87-extended" norecurse {
+define cc 1000 void @RGBLIGHTS() addrspace(1) "llrm-fp-eval"="x87-extended" norecurse llrm-end-biased {
 b1:
   br label %b6
 
@@ -9955,217 +8476,177 @@ b6:
   tail call void @llrm.ia16.out.i8(i16 969, i8 0) memory(inaccessiblemem: readwrite)
   tail call void @llrm.ia16.out.i8(i16 969, i8 0) memory(inaccessiblemem: readwrite)
   %1 = add nuw nsw i16 %0, 1
-  %exitcond13 = icmp eq i16 %1, 128
-  br i1 %exitcond13, label %b7, label %b6
+  %exitcond = icmp eq i16 %1, 128
+  br i1 %exitcond, label %b7, label %b6
 
 b7:
   tail call void @llrm.ia16.out.i8(i16 968, i8 0) memory(inaccessiblemem: readwrite)
   %2 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"R1%", i16 2), !tbaa !2
   %3 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"R1%", i16 10), !tbaa !2
-  %4 = inttoptr i16 %2 to ptr addrspace(2)
+  %4 = inttoptr i16 %2 to ptr addrspace(2), !llrm.descriptor !100
   %5 = addrspacecast ptr addrspace(2) %4 to ptr addrspace(1)
-  %6 = tail call i16 @llvm.lrint.i16.f32(float 0x4029333340000000)
-  %7 = trunc i16 %6 to i8
-  %8 = tail call i16 @llvm.lrint.i16.f32(float 0x4039333340000000)
-  %9 = trunc i16 %8 to i8
-  %10 = fmul float 3.000000e+00, 0x4029333340000000
-  %11 = tail call i16 @llvm.lrint.i16.f32(float %10)
-  %12 = trunc i16 %11 to i8
-  %13 = tail call i16 @llvm.lrint.i16.f32(float 0x4049333340000000)
-  %14 = trunc i16 %13 to i8
-  %15 = fmul float 5.000000e+00, 0x4029333340000000
-  %16 = tail call i16 @llvm.lrint.i16.f32(float %15)
-  %17 = trunc i16 %16 to i8
-  %18 = getelementptr i8, ptr addrspace(1) %5, i16 10
-  %19 = getelementptr i8, ptr addrspace(1) %18, i16 %3
-  br label %b11
+  %6 = getelementptr i8, ptr addrspace(1) %5, i16 12
+  %7 = getelementptr i8, ptr addrspace(1) %6, i16 %3
+  br label %8
 
-b11:
-  %20 = phi i16 [ 0, %b7 ], [ %55, %b17 ]
-  %21 = phi i16 [ 0, %b7 ], [ %58, %b17 ]
-  %22 = sitofp i16 %21 to float
-  %23 = fmul float %22, 0x4029333340000000
-  %24 = tail call i16 @llvm.lrint.i16.f32(float %23)
-  %25 = trunc i16 %24 to i8
-  br label %b16
+8:
+  %9 = phi i16 [ 0, %b7 ], [ %30, %b17 ]
+  %IV.S.2 = phi float [ 0.000000e+00, %b7 ], [ %IV.S.next.2, %b17 ]
+  %10 = phi i16 [ 0, %b7 ], [ %22, %b17 ]
+  %11 = fmul float %IV.S.2, 0x4029333340000000
+  %12 = tail call i16 @llvm.lrint.i16.f32(float %11)
+  %13 = trunc i16 %12 to i8
+  br label %14
 
-b12:
-  store i32 393216, ptr @"EPI6%"
-  store i32 2359296, ptr @"EPI36%"
-  store i32 1179660, ptr getelementptr inbounds nuw (i8, ptr @"EPI6%", i16 4)
-  store i32 7077960, ptr getelementptr inbounds nuw (i8, ptr @"EPI36%", i16 4)
-  store i32 1966104, ptr getelementptr inbounds nuw (i8, ptr @"EPI6%", i16 8)
-  store i32 11796624, ptr getelementptr inbounds nuw (i8, ptr @"EPI36%", i16 8)
-  %26 = tail call i32 @llvm.lrint.i32.f32(float 0x40019999A0000000)
-  %27 = sitofp i32 %26 to float
-  br label %b31
-
-b16:
-  %28 = phi i16 [ %56, %b16 ], [ 6, %b11 ]
-  %29 = phi i16 [ %20, %b11 ], [ %57, %b16 ]
-  %IV.S. = phi float [ 0.000000e+00, %b11 ], [ %IV.S.next., %b16 ]
-  %30 = fmul float %IV.S., 0x4029333340000000
-  %31 = tail call i16 @llvm.lrint.i16.f32(float %30)
-  %32 = trunc i16 %31 to i8
-  tail call void @llrm.ia16.out.i8(i16 969, i8 %25) memory(inaccessiblemem: readwrite)
-  tail call void @llrm.ia16.out.i8(i16 969, i8 %32) memory(inaccessiblemem: readwrite)
-  tail call void @llrm.ia16.out.i8(i16 969, i8 0) memory(inaccessiblemem: readwrite)
-  %33 = shl i16 %29, 1
-  %34 = getelementptr i8, ptr addrspace(1) %19, i16 %33
-  %35 = getelementptr i8, ptr addrspace(1) %34, i16 -10
-  store i16 %29, ptr addrspace(1) %35, !tbaa !72
-  tail call void @llrm.ia16.out.i8(i16 969, i8 %25) memory(inaccessiblemem: readwrite)
-  tail call void @llrm.ia16.out.i8(i16 969, i8 %32) memory(inaccessiblemem: readwrite)
-  tail call void @llrm.ia16.out.i8(i16 969, i8 %7) memory(inaccessiblemem: readwrite)
-  %36 = shl i16 %29, 1
-  %37 = getelementptr i8, ptr addrspace(1) %19, i16 %36
-  %38 = getelementptr i8, ptr addrspace(1) %37, i16 -8
-  %39 = add i16 %29, 1
-  store i16 %39, ptr addrspace(1) %38, !tbaa !72
-  tail call void @llrm.ia16.out.i8(i16 969, i8 %25) memory(inaccessiblemem: readwrite)
-  tail call void @llrm.ia16.out.i8(i16 969, i8 %32) memory(inaccessiblemem: readwrite)
-  tail call void @llrm.ia16.out.i8(i16 969, i8 %9) memory(inaccessiblemem: readwrite)
-  %40 = shl i16 %29, 1
-  %41 = getelementptr i8, ptr addrspace(1) %19, i16 %40
-  %42 = getelementptr i8, ptr addrspace(1) %41, i16 -6
-  %43 = add i16 %39, 1
-  store i16 %43, ptr addrspace(1) %42, !tbaa !72
-  tail call void @llrm.ia16.out.i8(i16 969, i8 %25) memory(inaccessiblemem: readwrite)
-  tail call void @llrm.ia16.out.i8(i16 969, i8 %32) memory(inaccessiblemem: readwrite)
-  tail call void @llrm.ia16.out.i8(i16 969, i8 %12) memory(inaccessiblemem: readwrite)
-  %44 = shl i16 %29, 1
-  %45 = getelementptr i8, ptr addrspace(1) %19, i16 %44
-  %46 = getelementptr i8, ptr addrspace(1) %45, i16 -4
-  %47 = add i16 %43, 1
-  store i16 %47, ptr addrspace(1) %46, !tbaa !72
-  tail call void @llrm.ia16.out.i8(i16 969, i8 %25) memory(inaccessiblemem: readwrite)
-  tail call void @llrm.ia16.out.i8(i16 969, i8 %32) memory(inaccessiblemem: readwrite)
-  tail call void @llrm.ia16.out.i8(i16 969, i8 %14) memory(inaccessiblemem: readwrite)
-  %48 = shl i16 %29, 1
-  %49 = getelementptr i8, ptr addrspace(1) %19, i16 %48
-  %50 = getelementptr i8, ptr addrspace(1) %49, i16 -2
-  %51 = add i16 %47, 1
-  store i16 %51, ptr addrspace(1) %50, !tbaa !72
-  tail call void @llrm.ia16.out.i8(i16 969, i8 %25) memory(inaccessiblemem: readwrite)
-  tail call void @llrm.ia16.out.i8(i16 969, i8 %32) memory(inaccessiblemem: readwrite)
-  tail call void @llrm.ia16.out.i8(i16 969, i8 %17) memory(inaccessiblemem: readwrite)
-  %52 = shl i16 %29, 1
-  %53 = getelementptr i8, ptr addrspace(1) %19, i16 %52
-  %54 = add i16 %51, 1
-  store i16 %54, ptr addrspace(1) %53, !tbaa !72
-  %55 = add i16 %29, 6
-  %IV.S.next. = fadd float %IV.S., 1.000000e+00
-  %56 = add nsw i16 %28, -1
-  %exitcond11 = icmp eq i16 %56, 0
-  %57 = add i16 %54, 1
-  br i1 %exitcond11, label %b17, label %b16
+14:
+  %15 = phi i16 [ %9, %8 ], [ %30, %b22 ]
+  %IV.S.1 = phi float [ 0.000000e+00, %8 ], [ %IV.S.next.1, %b22 ]
+  %16 = phi i16 [ 0, %8 ], [ %32, %b22 ]
+  %17 = fmul float %IV.S.1, 0x4029333340000000
+  %18 = tail call i16 @llvm.lrint.i16.f32(float %17)
+  %19 = trunc i16 %18 to i8
+  %20 = shl i16 %15, 1
+  %21 = getelementptr i8, ptr addrspace(1) %7, i16 %20
+  br label %b21
 
 b17:
-  %58 = add nuw nsw i16 %21, 1
-  %exitcond12 = icmp eq i16 %58, 6
-  br i1 %exitcond12, label %b12, label %b11
+  %IV.S.next.2 = fadd float %IV.S.2, 1.000000e+00
+  %22 = add nuw nsw i16 %10, 1
+  %exitcond3 = icmp eq i16 %22, 6
+  br i1 %exitcond3, label %23, label %8
 
-b31:
-  %59 = phi i16 [ 0, %b12 ], [ %75, %b37 ]
-  %60 = phi i16 [ 0, %b12 ], [ %74, %b37 ]
-  %61 = sub nuw nsw i16 99, %60
-  %62 = uitofp nneg i16 %61 to float
-  %63 = fpround float %62 to float
-  %64 = fmul float %63, %63
-  %65 = mul i16 %59, -1
-  %66 = shl i16 %59, 1
-  %67 = getelementptr i8, ptr @"SP%", i16 %66
+23:
+  br label %b26
+
+b21:
+  %24 = phi i16 [ %31, %b21 ], [ -12, %14 ]
+  %25 = phi i16 [ %15, %14 ], [ %30, %b21 ]
+  %IV.S. = phi float [ 0.000000e+00, %14 ], [ %IV.S.next., %b21 ]
+  tail call void @llrm.ia16.out.i8(i16 969, i8 %13) memory(inaccessiblemem: readwrite)
+  tail call void @llrm.ia16.out.i8(i16 969, i8 %19) memory(inaccessiblemem: readwrite)
+  %26 = fmul float %IV.S., 0x4029333340000000
+  %27 = tail call i16 @llvm.lrint.i16.f32(float %26)
+  %28 = trunc i16 %27 to i8
+  tail call void @llrm.ia16.out.i8(i16 969, i8 %28) memory(inaccessiblemem: readwrite)
+  %29 = getelementptr i8, ptr addrspace(1) %21, i16 %24
+  store i16 %25, ptr addrspace(1) %29, !tbaa !76
+  %30 = add i16 %25, 1
+  %IV.S.next. = fadd float %IV.S., 1.000000e+00
+  %31 = add nsw i16 %24, 2
+  %exitcond1 = icmp eq i16 %31, 0
+  br i1 %exitcond1, label %b22, label %b21
+
+b22:
+  %IV.S.next.1 = fadd float %IV.S.1, 1.000000e+00
+  %32 = add nuw nsw i16 %16, 1
+  %exitcond2 = icmp eq i16 %32, 6
+  br i1 %exitcond2, label %b17, label %14
+
+33:
+  %34 = tail call i32 @llvm.lrint.i32.f32(float 0x40019999A0000000)
+  %35 = sitofp i32 %34 to float
+  br label %46
+
+b26:
+  %36 = phi i16 [ 0, %23 ], [ %45, %b26 ]
+  %37 = phi i16 [ 0, %23 ], [ %44, %b26 ]
+  %38 = phi i16 [ -12, %23 ], [ %43, %b26 ]
+  %39 = getelementptr i8, ptr @"EPI6%", i16 %38
+  %40 = getelementptr i8, ptr %39, i16 12
+  store i16 %36, ptr %40, !tbaa !4
+  %41 = getelementptr i8, ptr @"EPI36%", i16 %38
+  %42 = getelementptr i8, ptr %41, i16 12
+  store i16 %37, ptr %42, !tbaa !4
+  %43 = add nsw i16 %38, 2
+  %44 = add nuw nsw i16 %37, 36
+  %45 = add nuw nsw i16 %36, 6
+  %exitcond4 = icmp eq i16 %43, 0
+  br i1 %exitcond4, label %33, label %b26
+
+46:
+  %47 = phi i16 [ 0, %33 ], [ %91, %b37 ]
+  %48 = phi i16 [ 0, %33 ], [ %56, %b37 ]
+  %49 = sub nuw nsw i16 99, %48
+  %50 = mul nuw nsw i16 %49, %49
   br label %b36
 
 b36:
-  %68 = phi i16 [ %118, %b60 ], [ 159, %b31 ]
-  %69 = phi i16 [ %117, %b60 ], [ -320, %b31 ]
-  %70 = phi i16 [ %116, %b60 ], [ %65, %b31 ]
-  %71 = icmp eq i16 %60, 99
-  %72 = icmp eq i16 %68, 0
-  %73 = and i1 %71, %72
-  br i1 %73, label %b37.thread, label %b39
+  %51 = phi i16 [ %47, %46 ], [ %91, %b60 ]
+  %52 = phi i16 [ 0, %46 ], [ %92, %b60 ]
+  %53 = icmp eq i16 %48, 99
+  %54 = icmp eq i16 %52, 159
+  %55 = and i1 %53, %54
+  br i1 %55, label %b37.thread, label %b39
 
 b37:
-  %74 = add nuw nsw i16 %60, 1
-  %exitcond8 = icmp eq i16 %74, 100
-  %75 = mul i16 %116, -1
-  br i1 %exitcond8, label %80, label %b31
+  %56 = add nuw nsw i16 %48, 1
+  %exitcond6 = icmp eq i16 %56, 100
+  br i1 %exitcond6, label %58, label %46
 
 b37.thread:
-  %76 = shl i16 %59, 1
-  %77 = getelementptr i8, ptr @"SP%", i16 %76
-  %78 = getelementptr i8, ptr %77, i16 %69
-  %79 = getelementptr i8, ptr %78, i16 320
-  store i16 255, ptr %79, !tbaa !2
-  br label %80
+  %57 = getelementptr inbounds [2 x i8], ptr @"SP%", i16 %51
+  store i16 255, ptr %57, !tbaa !4
+  br label %58
 
-80:
+58:
   br label %b64
 
 b39:
-  %81 = uitofp nneg i16 %68 to float
-  %82 = fpround float %81 to float
-  %83 = fmul float %82, %82
-  %84 = fadd float %64, %83
-  %85 = tail call float @llvm.sqrt.f32(float %84)
-  %86 = fpround float %85 to float
-  %87 = fcmp ogt float %86, 0.000000e+00
-  br i1 %87, label %b41, label %b42
+  %59 = sub nuw nsw i16 159, %52
+  %60 = mul nuw nsw i16 %59, %59
+  %61 = add nuw i16 %50, %60
+  %62 = uitofp i16 %61 to float
+  %63 = tail call float @llvm.sqrt.f32(float %62)
+  %64 = fpround float %63 to float
+  %65 = fcmp ogt float %64, 0.000000e+00
+  br i1 %65, label %b41, label %b42
 
 b40:
-  %88 = sdiv i32 16384, %106
-  %89 = trunc nsw i32 %88 to i16
-  %90 = getelementptr i8, ptr @"SP%", i16 %66
-  %91 = getelementptr i8, ptr %90, i16 %69
-  %92 = getelementptr i8, ptr %91, i16 320
-  store i16 %89, ptr %92, !tbaa !2
-  %93 = icmp sgt i32 %88, 255
-  br i1 %93, label %b58, label %b60
+  %66 = sdiv i32 16384, %80
+  %67 = trunc nsw i32 %66 to i16
+  %68 = getelementptr inbounds [2 x i8], ptr @"SP%", i16 %51
+  store i16 %67, ptr %68, !tbaa !4
+  %69 = icmp sgt i32 %66, 255
+  br i1 %69, label %b58, label %b60
 
 b41:
-  %94 = tail call float @llvm.log2.f32(float %86)
-  %95 = fmul float %94, 0x40019999A0000000
-  %96 = fcmp oge float %95, 3.276750e+04
-  br i1 %96, label %b50, label %b51
+  %70 = tail call float @llvm.log2.f32(float %64)
+  %71 = fmul float %70, 0x40019999A0000000
+  %72 = fcmp ult float %71, 3.276750e+04
+  br i1 %72, label %b51, label %b50, !prof !113
 
 b42:
-  %97 = fcmp oeq float %86, 0.000000e+00
-  br i1 %97, label %b49, label %b45
+  %73 = fcmp oeq float %64, 0.000000e+00
+  br i1 %73, label %b49, label %b45
 
 b45:
-  %98 = fcmp oeq float %27, 0x40019999A0000000
-  br i1 %98, label %b46, label %b48
+  %74 = fcmp oeq float %35, 0x40019999A0000000
+  br i1 %74, label %b46, label %b48, !prof !84
 
 b46:
-  %99 = fneg float %86
-  %100 = tail call float @llvm.log2.f32(float %99)
-  %101 = fmul float %100, 0x40019999A0000000
-  %102 = fcmp oge float %101, 3.276750e+04
-  br i1 %102, label %b54, label %b55
-
-b47:
-  %103 = fneg float %113
-  %104 = fpround float %103 to float
-  br label %b49
+  %75 = fneg float %64
+  %76 = tail call float @llvm.log2.f32(float %75)
+  %77 = fmul float %76, 0x40019999A0000000
+  %78 = fcmp ult float %77, 3.276750e+04
+  br i1 %78, label %b55, label %b54, !prof !112
 
 b48:
   tail call cc 1000 addrspace(1) void @llrm.qb.B$SERR(i16 5) cold
   unreachable
 
 b49:
-  %105 = phi float [ %109, %b51 ], [ %113, %b55 ], [ %104, %b47 ], [ 0.000000e+00, %b42 ]
-  %106 = tail call i32 @llvm.lrint.i32.f32(float %105)
-  %107 = icmp eq i32 %106, 0
-  br i1 %107, label %b56, label %b40
+  %79 = phi float [ %83, %b51 ], [ %89, %b55 ], [ 0.000000e+00, %b42 ]
+  %80 = tail call i32 @llvm.lrint.i32.f32(float %79)
+  %81 = icmp eq i32 %80, 0
+  br i1 %81, label %b56, label %b40, !prof !83
 
 b50:
   tail call cc 1000 addrspace(1) void @llrm.qb.B$SERR(i16 6) cold
   unreachable
 
 b51:
-  %108 = tail call float @llvm.exp2.f32(float %95)
-  %109 = fpround float %108 to float
+  %82 = tail call float @llvm.exp2.f32(float %71)
+  %83 = fpround float %82 to float
   br label %b49
 
 b54:
@@ -10173,429 +8654,385 @@ b54:
   unreachable
 
 b55:
-  %110 = and i32 %26, 1
-  %111 = icmp eq i32 %110, 0
-  %112 = tail call float @llvm.exp2.f32(float %101)
-  %113 = fpround float %112 to float
-  br i1 %111, label %b49, label %b47
+  %84 = and i32 %34, 1
+  %85 = icmp eq i32 %84, 0
+  %86 = tail call float @llvm.exp2.f32(float %77)
+  %87 = fpround float %86 to float
+  %88 = fneg float %87
+  %89 = select i1 %85, float %87, float %88
+  br label %b49
 
 b56:
   tail call cc 1000 addrspace(1) void @llrm.qb.B$SERR(i16 11) cold
   unreachable
 
 b58:
-  %114 = getelementptr i8, ptr %67, i16 %69
-  %115 = getelementptr i8, ptr %114, i16 320
-  store i16 255, ptr %115, !tbaa !2
+  %90 = getelementptr inbounds [2 x i8], ptr @"SP%", i16 %51
+  store i16 255, ptr %90, !tbaa !4
   br label %b60
 
 b60:
-  %116 = add i16 %70, -1
-  %117 = add nsw i16 %69, 2
-  %118 = add nsw i16 %68, -1
-  %exitcond7 = icmp eq i16 %117, 0
-  br i1 %exitcond7, label %b37, label %b36
+  %91 = add i16 %51, 1
+  %92 = add nuw nsw i16 %52, 1
+  %exitcond5 = icmp eq i16 %92, 160
+  br i1 %exitcond5, label %b37, label %b36
 
 b64:
-  %119 = phi i16 [ 639, %80 ], [ %134, %b64 ]
-  %120 = phi i16 [ -1920, %80 ], [ %133, %b64 ]
-  %121 = phi i16 [ %132, %b64 ], [ -320, %80 ]
-  %122 = ashr i16 %121, 15
-  %123 = icmp sgt i16 %121, 319
-  %124 = sext i1 %123 to i16
-  %125 = or i16 %122, %124
-  %126 = icmp eq i16 %125, 0
-  %127 = icmp slt i16 %121, 160
-  %128 = select i1 %127, i16 %121, i16 %119
-  %129 = select i1 %126, i16 %128, i16 0
-  %130 = getelementptr i8, ptr @"FSIN3%", i16 %120
-  %131 = getelementptr i8, ptr %130, i16 2560
-  store i16 %129, ptr %131, !tbaa !2
-  %132 = add nsw i16 %121, 1
-  %133 = add nsw i16 %120, 2
-  %134 = add nsw i16 %119, -1
-  %exitcond6 = icmp eq i16 %133, 0
-  br i1 %exitcond6, label %135, label %b64
+  %93 = phi i16 [ 639, %58 ], [ %107, %b68 ]
+  %94 = phi i16 [ -1920, %58 ], [ %106, %b68 ]
+  %95 = phi i16 [ %105, %b68 ], [ -320, %58 ]
+  %96 = ashr i16 %95, 15
+  %97 = icmp sgt i16 %95, 319
+  %98 = sext i1 %97 to i16
+  %99 = or i16 %96, %98
+  %100 = icmp eq i16 %99, 0
+  br i1 %100, label %b67, label %b68
 
-135:
+b67:
+  %101 = icmp slt i16 %95, 160
+  %102 = select i1 %101, i16 %95, i16 %93
+  br label %b68
+
+b68:
+  %sink1 = phi i16 [ %102, %b67 ], [ 0, %b64 ]
+  %103 = getelementptr i8, ptr @"FSIN3%", i16 %94
+  %104 = getelementptr i8, ptr %103, i16 2560
+  store i16 %sink1, ptr %104, !tbaa !4
+  %105 = add nsw i16 %95, 1
+  %106 = add nsw i16 %94, 2
+  %107 = add nsw i16 %93, -1
+  %exitcond7 = icmp eq i16 %106, 0
+  br i1 %exitcond7, label %108, label %b64
+
+108:
   br label %b75
 
 b75:
-  %136 = phi i16 [ 499, %135 ], [ %152, %b75 ]
-  %137 = phi i16 [ -1602, %135 ], [ %151, %b75 ]
-  %138 = phi i16 [ %150, %b75 ], [ -300, %135 ]
-  %139 = ashr i16 %138, 15
-  %140 = icmp sgt i16 %138, 199
-  %141 = sext i1 %140 to i16
-  %142 = or i16 %139, %141
-  %143 = icmp eq i16 %142, 0
-  %144 = icmp sgt i16 %138, 99
-  %145 = select i1 %144, i16 %136, i16 %138
-  %146 = select i1 %143, i16 %145, i16 0
-  %147 = getelementptr i8, ptr @"FSIN4%", i16 %137
-  %148 = getelementptr i8, ptr %147, i16 1640
-  %149 = mul i16 %146, 160
-  store i16 %149, ptr %148, !tbaa !2
-  %150 = add nsw i16 %138, 1
-  %151 = add nsw i16 %137, 2
-  %152 = add nsw i16 %136, -1
-  %exitcond5 = icmp eq i16 %151, 0
-  br i1 %exitcond5, label %413, label %b75
+  %109 = phi i16 [ 499, %108 ], [ %125, %b79 ]
+  %110 = phi i16 [ -1602, %108 ], [ %124, %b79 ]
+  %111 = phi i16 [ %123, %b79 ], [ -300, %108 ]
+  %112 = ashr i16 %111, 15
+  %113 = icmp sgt i16 %111, 199
+  %114 = sext i1 %113 to i16
+  %115 = or i16 %112, %114
+  %116 = icmp eq i16 %115, 0
+  br i1 %116, label %b78, label %b79
 
-b90:
-  %153 = phi i16 [ %156, %b90 ], [ -3574, %413 ]
-  %154 = getelementptr i8, ptr @"CD%", i16 %153
-  %155 = getelementptr i8, ptr %154, i16 3586
-  store i16 5, ptr %155, !tbaa !2
-  %156 = add nsw i16 %153, 2
-  %exitcond4 = icmp eq i16 %156, 0
-  br i1 %exitcond4, label %157, label %b90
+b78:
+  %117 = icmp sgt i16 %111, 99
+  %118 = select i1 %117, i16 %109, i16 %111
+  %119 = mul i16 %118, 160
+  br label %b79
 
-157:
+b79:
+  %120 = phi i16 [ 0, %b75 ], [ %119, %b78 ]
+  %121 = getelementptr i8, ptr @"FSIN4%", i16 %110
+  %122 = getelementptr i8, ptr %121, i16 1640
+  store i16 %120, ptr %122, !tbaa !4
+  %123 = add nsw i16 %111, 1
+  %124 = add nsw i16 %110, 2
+  %125 = add nsw i16 %109, -1
+  %exitcond8 = icmp eq i16 %124, 0
+  br i1 %exitcond8, label %126, label %b75
+
+126:
+  br label %b86
+
+b86:
+  %127 = phi i16 [ -3586, %126 ], [ %133, %b86 ]
+  %128 = phi i16 [ %132, %b86 ], [ 0, %126 ]
+  %129 = tail call i16 @llvm.umin.i16(i16 %128, i16 5)
+  %130 = getelementptr i8, ptr @"CD%", i16 %127
+  %131 = getelementptr i8, ptr %130, i16 3586
+  store i16 %129, ptr %131, !tbaa !4
+  %132 = add nuw nsw i16 %128, 1
+  %133 = add nsw i16 %127, 2
+  %exitcond9 = icmp eq i16 %133, 0
+  br i1 %exitcond9, label %134, label %b86
+
+134:
   br label %b94
 
 b94:
-  %158 = phi i16 [ -6, %157 ], [ %207, %b94 ]
-  %159 = tail call cc 1000 addrspace(1) ptr @llrm.qb.B$RND0()
-  %160 = load float, ptr %159
-  %161 = fmul float %160, 3.500000e+01
-  %162 = fadd float %161, 1.500000e+01
-  %163 = tail call float @llvm.rint.f32(float %162)
-  %164 = fcmp olt float %162, %163
-  %165 = sext i1 %164 to i16
-  %166 = sitofp i16 %165 to float
-  %167 = fadd float %163, %166
-  %168 = tail call i16 @llvm.lrint.i16.f32(float %167)
-  %169 = getelementptr i8, ptr @"DSX%", i16 %158
-  %170 = getelementptr i8, ptr %169, i16 8
-  store i16 %168, ptr %170, !tbaa !2
-  %171 = tail call cc 1000 addrspace(1) ptr @llrm.qb.B$RND0()
-  %172 = load float, ptr %171
-  %173 = fmul float %172, 3.500000e+01
-  %174 = fadd float %173, 1.500000e+01
-  %175 = tail call float @llvm.rint.f32(float %174)
-  %176 = fcmp olt float %174, %175
-  %177 = sext i1 %176 to i16
-  %178 = sitofp i16 %177 to float
-  %179 = fadd float %175, %178
-  %180 = tail call i16 @llvm.lrint.i16.f32(float %179)
-  %181 = getelementptr i8, ptr @"DSY%", i16 %158
-  %182 = getelementptr i8, ptr %181, i16 8
-  store i16 %180, ptr %182, !tbaa !2
-  %183 = tail call cc 1000 addrspace(1) ptr @llrm.qb.B$RND0()
-  %184 = load float, ptr %183
-  %185 = fmul float %184, 8.000000e+01
-  %186 = fadd float %185, 8.000000e+01
-  %187 = tail call float @llvm.rint.f32(float %186)
-  %188 = fcmp olt float %186, %187
-  %189 = sext i1 %188 to i16
-  %190 = sitofp i16 %189 to float
-  %191 = fadd float %187, %190
-  %192 = tail call i16 @llvm.lrint.i16.f32(float %191)
-  %193 = getelementptr i8, ptr @"PSX%", i16 %158
-  %194 = getelementptr i8, ptr %193, i16 8
-  store i16 %192, ptr %194, !tbaa !2
-  %195 = tail call cc 1000 addrspace(1) ptr @llrm.qb.B$RND0()
-  %196 = load float, ptr %195
-  %197 = fmul float %196, 5.000000e+01
-  %198 = fadd float %197, 5.000000e+01
-  %199 = tail call float @llvm.rint.f32(float %198)
-  %200 = fcmp olt float %198, %199
-  %201 = sext i1 %200 to i16
-  %202 = sitofp i16 %201 to float
-  %203 = fadd float %199, %202
-  %204 = tail call i16 @llvm.lrint.i16.f32(float %203)
-  %205 = getelementptr i8, ptr @"PSY%", i16 %158
-  %206 = getelementptr i8, ptr %205, i16 8
-  store i16 %204, ptr %206, !tbaa !2
-  %207 = add nsw i16 %158, 2
-  %exitcond3 = icmp eq i16 %207, 0
-  br i1 %exitcond3, label %208, label %b94
+  %135 = phi i16 [ -6, %134 ], [ %180, %b94 ]
+  %136 = tail call cc 1000 addrspace(1) ptr @llrm.qb.B$RND0()
+  %137 = load float, ptr %136
+  %138 = fmul float %137, 3.500000e+01
+  %139 = fadd float %138, 1.500000e+01
+  %140 = tail call float @llvm.rint.f32(float %139)
+  %141 = fcmp olt float %139, %140
+  %142 = sitofp i1 %141 to float
+  %143 = fadd float %140, %142
+  %144 = tail call i16 @llvm.lrint.i16.f32(float %143)
+  %145 = getelementptr i8, ptr @"DSX%", i16 %135
+  %146 = getelementptr i8, ptr %145, i16 8
+  store i16 %144, ptr %146, !tbaa !4
+  %147 = tail call cc 1000 addrspace(1) ptr @llrm.qb.B$RND0()
+  %148 = load float, ptr %147
+  %149 = fmul float %148, 3.500000e+01
+  %150 = fadd float %149, 1.500000e+01
+  %151 = tail call float @llvm.rint.f32(float %150)
+  %152 = fcmp olt float %150, %151
+  %153 = sitofp i1 %152 to float
+  %154 = fadd float %151, %153
+  %155 = tail call i16 @llvm.lrint.i16.f32(float %154)
+  %156 = getelementptr i8, ptr @"DSY%", i16 %135
+  %157 = getelementptr i8, ptr %156, i16 8
+  store i16 %155, ptr %157, !tbaa !4
+  %158 = tail call cc 1000 addrspace(1) ptr @llrm.qb.B$RND0()
+  %159 = load float, ptr %158
+  %160 = fmul float %159, 8.000000e+01
+  %161 = fadd float %160, 8.000000e+01
+  %162 = tail call float @llvm.rint.f32(float %161)
+  %163 = fcmp olt float %161, %162
+  %164 = sitofp i1 %163 to float
+  %165 = fadd float %162, %164
+  %166 = tail call i16 @llvm.lrint.i16.f32(float %165)
+  %167 = getelementptr i8, ptr @"PSX%", i16 %135
+  %168 = getelementptr i8, ptr %167, i16 8
+  store i16 %166, ptr %168, !tbaa !4
+  %169 = tail call cc 1000 addrspace(1) ptr @llrm.qb.B$RND0()
+  %170 = load float, ptr %169
+  %171 = fmul float %170, 5.000000e+01
+  %172 = fadd float %171, 5.000000e+01
+  %173 = tail call float @llvm.rint.f32(float %172)
+  %174 = fcmp olt float %172, %173
+  %175 = sitofp i1 %174 to float
+  %176 = fadd float %173, %175
+  %177 = tail call i16 @llvm.lrint.i16.f32(float %176)
+  %178 = getelementptr i8, ptr @"PSY%", i16 %135
+  %179 = getelementptr i8, ptr %178, i16 8
+  store i16 %177, ptr %179, !tbaa !4
+  %180 = add nsw i16 %135, 2
+  %exitcond10 = icmp eq i16 %180, 0
+  br i1 %exitcond10, label %181, label %b94
 
-208:
+181:
   br label %b97
 
 b97:
-  %209 = phi i16 [ %212, %b139 ], [ %212, %345 ], [ 40, %208 ]
-  %210 = phi float [ %232, %b139 ], [ %232, %345 ], [ 8.000000e+00, %208 ]
-  %211 = phi float [ %233, %b139 ], [ %233, %345 ], [ 8.000000e+00, %208 ]
-  %212 = add nuw nsw i16 %209, 1
-  %213 = fcmp ogt float %210, 1.000000e+00
-  %214 = icmp ult i16 %209, 101
-  %215 = sext i1 %214 to i16
-  %216 = select i1 %213, i16 %215, i16 0
-  %217 = icmp eq i16 %216, 0
-  %218 = fsub float %210, 2.500000e-01
-  %219 = fpround float %218 to float
-  %220 = select i1 %217, float %210, float %219
-  %221 = fcmp ogt float %211, 1.000000e+00
-  %222 = select i1 %221, i16 %215, i16 0
-  %223 = icmp eq i16 %222, 0
-  %224 = fsub float %211, 2.500000e-01
-  %225 = fpround float %224 to float
-  %226 = select i1 %223, float %211, float %225
-  %227 = icmp ugt i16 %209, 101
-  %228 = fadd float %220, 0x3FB99999A0000000
-  %229 = fpround float %228 to float
-  %230 = fadd float %226, 0x3FB99999A0000000
-  %231 = fpround float %230 to float
-  %232 = select i1 %227, float %229, float %220
-  %233 = select i1 %227, float %231, float %226
-  %234 = icmp eq i16 %212, 122
-  br i1 %234, label %b2, label %b110
+  %182 = phi i16 [ 40, %181 ], [ %185, %b139 ], [ %185, %b131 ]
+  %183 = phi float [ 8.000000e+00, %181 ], [ %205, %b139 ], [ %205, %b131 ]
+  %184 = phi float [ 8.000000e+00, %181 ], [ %204, %b139 ], [ %204, %b131 ]
+  %185 = add nuw nsw i16 %182, 1
+  %186 = fcmp ogt float %183, 1.000000e+00
+  %187 = icmp samesign ult i16 %182, 101
+  %188 = and i1 %186, %187
+  %189 = fadd float %183, -2.500000e-01
+  %190 = fpround float %189 to float
+  %191 = select i1 %188, float %190, float %183
+  %192 = fcmp ogt float %184, 1.000000e+00
+  %193 = and i1 %187, %192
+  %194 = fadd float %184, -2.500000e-01
+  %195 = fpround float %194 to float
+  %196 = select i1 %193, float %195, float %184
+  %197 = icmp samesign ugt i16 %182, 101
+  br i1 %197, label %b107, label %203
 
-b110:
-  %235 = sitofp i16 %212 to float
-  %236 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"PSY%", i16 2), !tbaa !2
-  %237 = sitofp i16 %236 to float
-  %238 = fmul float %233, %237
-  %239 = tail call i16 @llvm.lrint.i16.f32(float %238)
-  %240 = tail call i16 @llvm.smin.i16(i16 %239, i16 300)
-  %241 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"DSX%", i16 2), !tbaa !2
-  %242 = sitofp i16 %241 to float
-  %243 = fdiv float %235, %242
-  %244 = tail call float @llvm.fabs.f32(float %243)
-  %245 = fcmp ogt float %244, 0x41E0000000000000
-  br i1 %245, label %b123, label %b124
+b107:
+  %198 = fadd float %191, 0x3FB99999A0000000
+  %199 = fpround float %198 to float
+  %200 = fadd float %196, 0x3FB99999A0000000
+  %201 = fpround float %200 to float
+  %202 = icmp eq i16 %185, 122
+  br i1 %202, label %b2, label %203
+
+203:
+  %204 = phi float [ %201, %b107 ], [ %196, %b97 ]
+  %205 = phi float [ %199, %b107 ], [ %191, %b97 ]
+  %206 = uitofp nneg i16 %185 to float
+  br label %b115
+
+b115:
+  %207 = phi i16 [ %248, %b126 ], [ -6, %203 ]
+  %208 = getelementptr i8, ptr @"PSY%", i16 %207
+  %209 = getelementptr i8, ptr %208, i16 8
+  %210 = load i16, ptr %209, !tbaa !4
+  %211 = sitofp i16 %210 to float
+  %212 = fmul float %204, %211
+  %213 = tail call i16 @llvm.lrint.i16.f32(float %212)
+  %214 = tail call i16 @llvm.smin.i16(i16 %213, i16 300)
+  %215 = getelementptr i8, ptr @"DSX%", i16 %207
+  %216 = getelementptr i8, ptr %215, i16 8
+  %217 = load i16, ptr %216, !tbaa !4
+  %218 = sitofp i16 %217 to float
+  %219 = fdiv float %206, %218
+  %220 = tail call float @llvm.fabs.f32(float %219)
+  %221 = fcmp ogt float %220, 0x41E0000000000000
+  br i1 %221, label %b123, label %b124, !prof !83
 
 b123:
   tail call cc 1000 addrspace(1) void @llrm.qb.B$SERR(i16 5) cold
   unreachable
 
 b124:
-  %246 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"PSX%", i16 2), !tbaa !2
-  %247 = sitofp i16 %246 to float
-  %248 = fmul float %232, %247
-  %249 = tail call i16 @llvm.lrint.i16.f32(float %248)
-  %250 = tail call i16 @llvm.smin.i16(i16 %249, i16 320)
-  %251 = tail call float @llvm.sin.f32(float %243)
-  %252 = sitofp i16 %250 to float
-  %253 = fmul float %251, %252
-  %254 = tail call i16 @llvm.lrint.i16.f32(float %253)
-  store i16 %254, ptr getelementptr inbounds nuw (i8, ptr @"XP1%", i16 2), !tbaa !2
-  %255 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"DSY%", i16 2), !tbaa !2
-  %256 = sitofp i16 %255 to float
-  %257 = fdiv float %235, %256
-  %258 = tail call float @llvm.fabs.f32(float %257)
-  %259 = fcmp ogt float %258, 0x41E0000000000000
-  br i1 %259, label %b125, label %b126
+  %222 = getelementptr i8, ptr @"PSX%", i16 %207
+  %223 = getelementptr i8, ptr %222, i16 8
+  %224 = load i16, ptr %223, !tbaa !4
+  %225 = sitofp i16 %224 to float
+  %226 = fmul float %205, %225
+  %227 = tail call i16 @llvm.lrint.i16.f32(float %226)
+  %228 = tail call i16 @llvm.smin.i16(i16 %227, i16 320)
+  %229 = tail call float @llvm.sin.f32(float %219)
+  %230 = sitofp i16 %228 to float
+  %231 = fmul float %229, %230
+  %232 = tail call i16 @llvm.lrint.i16.f32(float %231)
+  %233 = getelementptr i8, ptr @"XP1%", i16 %207
+  %234 = getelementptr i8, ptr %233, i16 8
+  store i16 %232, ptr %234, !tbaa !4
+  %235 = getelementptr i8, ptr @"DSY%", i16 %207
+  %236 = getelementptr i8, ptr %235, i16 8
+  %237 = load i16, ptr %236, !tbaa !4
+  %238 = sitofp i16 %237 to float
+  %239 = fdiv float %206, %238
+  %240 = tail call float @llvm.fabs.f32(float %239)
+  %241 = fcmp ogt float %240, 0x41E0000000000000
+  br i1 %241, label %b125, label %b126, !prof !83
 
 b125:
   tail call cc 1000 addrspace(1) void @llrm.qb.B$SERR(i16 5) cold
   unreachable
 
 b126:
-  %260 = tail call float @llvm.sin.f32(float %257)
-  %261 = sitofp i16 %240 to float
-  %262 = fmul float %260, %261
-  %263 = tail call i16 @llvm.lrint.i16.f32(float %262)
-  store i16 %263, ptr getelementptr inbounds nuw (i8, ptr @"YP1%", i16 2), !tbaa !2
-  %264 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"PSY%", i16 4), !tbaa !2
-  %265 = sitofp i16 %264 to float
-  %266 = fmul float %233, %265
-  %267 = tail call i16 @llvm.lrint.i16.f32(float %266)
-  %268 = tail call i16 @llvm.smin.i16(i16 %267, i16 300)
-  %269 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"DSX%", i16 4), !tbaa !2
-  %270 = sitofp i16 %269 to float
-  %271 = fdiv float %235, %270
-  %272 = tail call float @llvm.fabs.f32(float %271)
-  %273 = fcmp ogt float %272, 0x41E0000000000000
-  br i1 %273, label %b123, label %274
+  %242 = tail call float @llvm.sin.f32(float %239)
+  %243 = sitofp i16 %214 to float
+  %244 = fmul float %242, %243
+  %245 = tail call i16 @llvm.lrint.i16.f32(float %244)
+  %246 = getelementptr i8, ptr @"YP1%", i16 %207
+  %247 = getelementptr i8, ptr %246, i16 8
+  store i16 %245, ptr %247, !tbaa !4
+  %248 = add nsw i16 %207, 2
+  %exitcond11 = icmp eq i16 %248, 0
+  br i1 %exitcond11, label %249, label %b115
 
-274:
-  %275 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"PSX%", i16 4), !tbaa !2
-  %276 = sitofp i16 %275 to float
-  %277 = fmul float %232, %276
-  %278 = tail call i16 @llvm.lrint.i16.f32(float %277)
-  %279 = tail call i16 @llvm.smin.i16(i16 %278, i16 320)
-  %280 = tail call float @llvm.sin.f32(float %271)
-  %281 = sitofp i16 %279 to float
-  %282 = fmul float %280, %281
-  %283 = tail call i16 @llvm.lrint.i16.f32(float %282)
-  store i16 %283, ptr getelementptr inbounds nuw (i8, ptr @"XP1%", i16 4), !tbaa !2
-  %284 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"DSY%", i16 4), !tbaa !2
-  %285 = sitofp i16 %284 to float
-  %286 = fdiv float %235, %285
-  %287 = tail call float @llvm.fabs.f32(float %286)
-  %288 = fcmp ogt float %287, 0x41E0000000000000
-  br i1 %288, label %b125, label %289
-
-289:
-  %290 = tail call float @llvm.sin.f32(float %286)
-  %291 = sitofp i16 %268 to float
-  %292 = fmul float %290, %291
-  %293 = tail call i16 @llvm.lrint.i16.f32(float %292)
-  store i16 %293, ptr getelementptr inbounds nuw (i8, ptr @"YP1%", i16 4), !tbaa !2
-  %294 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"PSY%", i16 6), !tbaa !2
-  %295 = sitofp i16 %294 to float
-  %296 = fmul float %233, %295
-  %297 = tail call i16 @llvm.lrint.i16.f32(float %296)
-  %298 = tail call i16 @llvm.smin.i16(i16 %297, i16 300)
-  %299 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"DSX%", i16 6), !tbaa !2
-  %300 = sitofp i16 %299 to float
-  %301 = fdiv float %235, %300
-  %302 = tail call float @llvm.fabs.f32(float %301)
-  %303 = fcmp ogt float %302, 0x41E0000000000000
-  br i1 %303, label %b123, label %304
-
-304:
-  %305 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"PSX%", i16 6), !tbaa !2
-  %306 = sitofp i16 %305 to float
-  %307 = fmul float %232, %306
-  %308 = tail call i16 @llvm.lrint.i16.f32(float %307)
-  %309 = tail call i16 @llvm.smin.i16(i16 %308, i16 320)
-  %310 = tail call float @llvm.sin.f32(float %301)
-  %311 = sitofp i16 %309 to float
-  %312 = fmul float %310, %311
-  %313 = tail call i16 @llvm.lrint.i16.f32(float %312)
-  store i16 %313, ptr getelementptr inbounds nuw (i8, ptr @"XP1%", i16 6), !tbaa !2
-  %314 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"DSY%", i16 6), !tbaa !2
-  %315 = sitofp i16 %314 to float
-  %316 = fdiv float %235, %315
-  %317 = tail call float @llvm.fabs.f32(float %316)
-  %318 = fcmp ogt float %317, 0x41E0000000000000
-  br i1 %318, label %b125, label %319
-
-319:
-  %320 = tail call float @llvm.sin.f32(float %316)
-  %321 = sitofp i16 %298 to float
-  %322 = fmul float %320, %321
-  %323 = tail call i16 @llvm.lrint.i16.f32(float %322)
-  store i16 %323, ptr getelementptr inbounds nuw (i8, ptr @"YP1%", i16 6), !tbaa !2
+249:
   br label %b130
 
 b130:
-  %324 = phi i16 [ 0, %319 ], [ %327, %b136 ]
-  %325 = phi i16 [ 0, %319 ], [ %408, %b136 ]
-  %326 = add nuw nsw i16 %324, -24576
-  store i16 %326, ptr @b$seg, !tbaa !2
-  %327 = add nuw nsw i16 %324, 20
-  %328 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"YP1%", i16 2), !tbaa !2
-  %329 = sub i16 %325, %328
-  %330 = getelementptr [2 x i8], ptr @"FSIN4%", i16 %329
-  %331 = getelementptr i8, ptr %330, i16 638
-  %332 = load i16, ptr %331, !tbaa !2
-  store i16 %332, ptr @"YY%.0", !tbaa !2
-  %333 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"YP1%", i16 4), !tbaa !2
-  %334 = sub i16 %325, %333
-  %335 = getelementptr [2 x i8], ptr @"FSIN4%", i16 %334
-  %336 = getelementptr i8, ptr %335, i16 638
-  %337 = load i16, ptr %336, !tbaa !2
-  store i16 %337, ptr @"YY%.1", !tbaa !2
-  %338 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"YP1%", i16 6), !tbaa !2
-  %339 = sub i16 %325, %338
-  %340 = getelementptr [2 x i8], ptr @"FSIN4%", i16 %339
-  %341 = getelementptr i8, ptr %340, i16 638
-  %342 = load i16, ptr %341, !tbaa !2
-  store i16 %342, ptr @"YY%.2", !tbaa !2
+  %250 = phi i16 [ %330, %b136 ], [ 0, %249 ]
+  %251 = phi i16 [ %331, %b136 ], [ 0, %249 ]
+  %252 = add nuw nsw i16 %250, -24576
+  store i16 %252, ptr @b$seg, !tbaa !2
+  %253 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"YP1%", i16 2), !tbaa !4
+  %254 = sub i16 %251, %253
+  %255 = getelementptr [2 x i8], ptr @"FSIN4%", i16 %254
+  %256 = getelementptr i8, ptr %255, i16 638
+  %257 = load i16, ptr %256, !tbaa !4
+  store i16 %257, ptr getelementptr inbounds nuw (i8, ptr @"YY%", i16 2), !tbaa !4
+  %258 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"YP1%", i16 4), !tbaa !4
+  %259 = sub i16 %251, %258
+  %260 = getelementptr [2 x i8], ptr @"FSIN4%", i16 %259
+  %261 = getelementptr i8, ptr %260, i16 638
+  %262 = load i16, ptr %261, !tbaa !4
+  store i16 %262, ptr getelementptr inbounds nuw (i8, ptr @"YY%", i16 4), !tbaa !4
+  %263 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"YP1%", i16 6), !tbaa !4
+  %264 = sub i16 %251, %263
+  %265 = getelementptr [2 x i8], ptr @"FSIN4%", i16 %264
+  %266 = getelementptr i8, ptr %265, i16 638
+  %267 = load i16, ptr %266, !tbaa !4
+  store i16 %267, ptr getelementptr inbounds nuw (i8, ptr @"YY%", i16 6), !tbaa !4
   br label %b135
 
 b131:
-  %343 = load i16, ptr @"XIT%", !tbaa !2
-  %344 = icmp eq i16 %343, 0
-  br i1 %344, label %409, label %345
-
-345:
-  %346 = icmp eq i16 %343, 1
-  br i1 %346, label %b2, label %b97
+  %268 = load i16, ptr @"XIT%", !tbaa !2
+  switch i16 %268, label %b97 [
+    i16 0, label %b137
+    i16 1, label %b2
+  ]
 
 b135:
-  %347 = phi i16 [ %407, %b135 ], [ -320, %b130 ]
-  %348 = load i16, ptr @"YY%.0", !tbaa !2
-  %349 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"XP1%", i16 2), !tbaa !2
-  %350 = mul i16 %349, -2
-  %351 = shl nsw i16 %347, 1
-  %352 = add i16 %350, %351
-  %353 = getelementptr i8, ptr @"FSIN3%", i16 %352
-  %354 = getelementptr i8, ptr %353, i16 1920
-  %355 = load i16, ptr %354, !tbaa !2
-  %356 = getelementptr [2 x i8], ptr @"SP%", i16 %348
-  %357 = getelementptr [2 x i8], ptr %356, i16 %355
-  %358 = load i16, ptr %357, !tbaa !2
-  %359 = getelementptr inbounds [2 x i8], ptr @"CD%", i16 %358
-  %360 = load i16, ptr %359, !tbaa !2
-  %361 = load i16, ptr @"YY%.1", !tbaa !2
-  %362 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"XP1%", i16 4), !tbaa !2
-  %363 = mul i16 %362, -2
-  %364 = shl nsw i16 %347, 1
-  %365 = add i16 %363, %364
-  %366 = getelementptr i8, ptr @"FSIN3%", i16 %365
-  %367 = getelementptr i8, ptr %366, i16 1920
-  %368 = load i16, ptr %367, !tbaa !2
-  %369 = getelementptr [2 x i8], ptr @"SP%", i16 %361
-  %370 = getelementptr [2 x i8], ptr %369, i16 %368
-  %371 = load i16, ptr %370, !tbaa !2
-  %372 = getelementptr inbounds [2 x i8], ptr @"CD%", i16 %371
-  %373 = load i16, ptr %372, !tbaa !2
-  %374 = load i16, ptr @"YY%.2", !tbaa !2
-  %375 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"XP1%", i16 6), !tbaa !2
-  %376 = mul i16 %375, -2
-  %377 = shl nsw i16 %347, 1
-  %378 = add i16 %376, %377
-  %379 = getelementptr i8, ptr @"FSIN3%", i16 %378
-  %380 = getelementptr i8, ptr %379, i16 1920
-  %381 = load i16, ptr %380, !tbaa !2
-  %382 = getelementptr [2 x i8], ptr @"SP%", i16 %374
-  %383 = getelementptr [2 x i8], ptr %382, i16 %381
-  %384 = load i16, ptr %383, !tbaa !2
-  %385 = getelementptr inbounds [2 x i8], ptr @"CD%", i16 %384
-  %386 = load i16, ptr %385, !tbaa !2
-  %387 = getelementptr inbounds [2 x i8], ptr @"EPI6%", i16 %373
-  %388 = load i16, ptr %387, !tbaa !2
-  %389 = add i16 %388, %360
-  %390 = getelementptr inbounds [2 x i8], ptr @"EPI36%", i16 %386
-  %391 = load i16, ptr %390, !tbaa !2
-  %392 = add i16 %389, %391
-  %393 = shl i16 %392, 1
-  %394 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"R1%", i16 2), !tbaa !2
-  %395 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"R1%", i16 10), !tbaa !2
-  %396 = inttoptr i16 %394 to ptr addrspace(2)
-  %397 = addrspacecast ptr addrspace(2) %396 to ptr addrspace(1)
-  %398 = getelementptr i8, ptr addrspace(1) %397, i16 %395
-  %399 = getelementptr i8, ptr addrspace(1) %398, i16 %393
-  %400 = load i16, ptr addrspace(1) %399, !tbaa !72
-  %401 = trunc i16 %400 to i8
-  %402 = load i16, ptr @b$seg, !tbaa !2
-  %403 = inttoptr i16 %402 to ptr addrspace(2)
-  %404 = addrspacecast ptr addrspace(2) %403 to ptr addrspace(1)
-  %405 = getelementptr i8, ptr addrspace(1) %404, i16 %347
-  %406 = getelementptr i8, ptr addrspace(1) %405, i16 320
-  store volatile i8 %401, ptr addrspace(1) %406
-  %407 = add nsw i16 %347, 1
-  %exitcond = icmp eq i16 %407, 0
-  br i1 %exitcond, label %b136, label %b135
+  %269 = phi i16 [ %math, %b135 ], [ -320, %b130 ]
+  %270 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"YY%", i16 2), !tbaa !4
+  %271 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"XP1%", i16 2), !tbaa !4
+  %272 = mul i16 %271, -2
+  %273 = shl nsw i16 %269, 1
+  %274 = add i16 %272, %273
+  %275 = getelementptr i8, ptr @"FSIN3%", i16 %274
+  %276 = getelementptr i8, ptr %275, i16 1920
+  %277 = load i16, ptr %276, !tbaa !4
+  %278 = getelementptr [2 x i8], ptr @"SP%", i16 %270
+  %279 = getelementptr [2 x i8], ptr %278, i16 %277
+  %280 = load i16, ptr %279, !tbaa !4
+  %281 = getelementptr inbounds [2 x i8], ptr @"CD%", i16 %280
+  %282 = load i16, ptr %281, !tbaa !4
+  %283 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"YY%", i16 4), !tbaa !4
+  %284 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"XP1%", i16 4), !tbaa !4
+  %285 = mul i16 %284, -2
+  %286 = shl nsw i16 %269, 1
+  %287 = add i16 %285, %286
+  %288 = getelementptr i8, ptr @"FSIN3%", i16 %287
+  %289 = getelementptr i8, ptr %288, i16 1920
+  %290 = load i16, ptr %289, !tbaa !4
+  %291 = getelementptr [2 x i8], ptr @"SP%", i16 %283
+  %292 = getelementptr [2 x i8], ptr %291, i16 %290
+  %293 = load i16, ptr %292, !tbaa !4
+  %294 = getelementptr inbounds [2 x i8], ptr @"CD%", i16 %293
+  %295 = load i16, ptr %294, !tbaa !4
+  %296 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"YY%", i16 6), !tbaa !4
+  %297 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"XP1%", i16 6), !tbaa !4
+  %298 = mul i16 %297, -2
+  %299 = shl nsw i16 %269, 1
+  %300 = add i16 %298, %299
+  %301 = getelementptr i8, ptr @"FSIN3%", i16 %300
+  %302 = getelementptr i8, ptr %301, i16 1920
+  %303 = load i16, ptr %302, !tbaa !4
+  %304 = getelementptr [2 x i8], ptr @"SP%", i16 %296
+  %305 = getelementptr [2 x i8], ptr %304, i16 %303
+  %306 = load i16, ptr %305, !tbaa !4
+  %307 = getelementptr inbounds [2 x i8], ptr @"CD%", i16 %306
+  %308 = load i16, ptr %307, !tbaa !4
+  %309 = getelementptr inbounds [2 x i8], ptr @"EPI6%", i16 %295
+  %310 = load i16, ptr %309, !tbaa !4
+  %311 = add i16 %310, %282
+  %312 = getelementptr inbounds [2 x i8], ptr @"EPI36%", i16 %308
+  %313 = load i16, ptr %312, !tbaa !4
+  %314 = add i16 %311, %313
+  %315 = shl i16 %314, 1
+  %316 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"R1%", i16 2), !tbaa !2
+  %317 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"R1%", i16 10), !tbaa !2
+  %318 = inttoptr i16 %316 to ptr addrspace(2), !llrm.descriptor !100
+  %319 = addrspacecast ptr addrspace(2) %318 to ptr addrspace(1)
+  %320 = getelementptr i8, ptr addrspace(1) %319, i16 %317
+  %321 = getelementptr i8, ptr addrspace(1) %320, i16 %315
+  %322 = load i16, ptr addrspace(1) %321, !tbaa !76
+  %323 = trunc i16 %322 to i8
+  %324 = load i16, ptr @b$seg, !tbaa !2
+  %325 = inttoptr i16 %324 to ptr addrspace(2)
+  %326 = addrspacecast ptr addrspace(2) %325 to ptr addrspace(1)
+  %327 = getelementptr i8, ptr addrspace(1) %326, i16 %269
+  %328 = getelementptr i8, ptr addrspace(1) %327, i16 320
+  store volatile i8 %323, ptr addrspace(1) %328
+  %329 = call { i16, i1 } @llvm.uadd.with.overflow.i16(i16 %269, i16 1)
+  %math = extractvalue { i16, i1 } %329, 0
+  %ov = extractvalue { i16, i1 } %329, 1
+  br i1 %ov, label %b136, label %b135
 
 b136:
-  %408 = add nuw nsw i16 %325, 1
-  %exitcond1 = icmp eq i16 %408, 200
-  br i1 %exitcond1, label %b131, label %b130
+  %330 = add nuw nsw i16 %250, 20
+  %331 = add nuw nsw i16 %251, 1
+  %exitcond13 = icmp eq i16 %330, 4000
+  br i1 %exitcond13, label %b131, label %b130
 
-409:
-  %410 = tail call i8 @llrm.ia16.in.i8(i16 96) memory(inaccessiblemem: readwrite)
-  %411 = icmp eq i8 %410, 1
-  br i1 %411, label %b139.thread, label %b139
+b137:
+  %332 = tail call i8 @llrm.ia16.in.i8(i16 96) memory(inaccessiblemem: readwrite)
+  %333 = icmp eq i8 %332, 1
+  br i1 %333, label %b139.thread, label %b139
 
 b139.thread:
   store i16 1, ptr @"XIT%", !tbaa !2
   br label %b2
 
 b139:
-  %412 = icmp eq i16 %343, 1
-  br i1 %412, label %b2, label %b97
-
-413:
-  store i32 65536, ptr @"CD%"
-  store i32 196610, ptr getelementptr inbounds nuw (i8, ptr @"CD%", i16 4)
-  store i32 327684, ptr getelementptr inbounds nuw (i8, ptr @"CD%", i16 8)
-  br label %b90
+  %334 = icmp eq i16 %268, 1
+  br i1 %334, label %b2, label %b97
 }
 
-define cc 1000 void @ROTATE3D(ptr dereferenceable(4) nocapture readonly %0, ptr dereferenceable(4) nocapture readonly %1, ptr dereferenceable(4) nocapture readonly %2) addrspace(1) "llrm-fp-eval"="x87-extended" norecurse {
+define cc 1000 void @ROTATE3D(ptr dereferenceable(4) nonnull noundef nocapture nofree readonly "llrm.reads"="0:4" "llrm.writes"="" %0, ptr dereferenceable(4) nonnull noundef nocapture nofree readonly "llrm.reads"="0:4" "llrm.writes"="" %1, ptr dereferenceable(4) nonnull noundef nocapture nofree readonly "llrm.reads"="0:4" "llrm.writes"="" %2) addrspace(1) "llrm-fp-eval"="x87-extended" norecurse llrm-end-biased {
 b1:
   %3 = load float, ptr %0
   %4 = tail call float @llvm.fabs.f32(float %3)
   %5 = fcmp ogt float %4, 0x41E0000000000000
-  br i1 %5, label %b2, label %b3
+  br i1 %5, label %b2, label %b3, !prof !83
 
 b2:
   tail call cc 1000 addrspace(1) void @llrm.qb.B$SERR(i16 5) cold
@@ -10607,7 +9044,7 @@ b3:
   %8 = load float, ptr %1
   %9 = tail call float @llvm.fabs.f32(float %8)
   %10 = fcmp ogt float %9, 0x41E0000000000000
-  br i1 %10, label %b4, label %b5
+  br i1 %10, label %b4, label %b5, !prof !83
 
 b4:
   tail call cc 1000 addrspace(1) void @llrm.qb.B$SERR(i16 5) cold
@@ -10619,13 +9056,13 @@ b5:
   %13 = load float, ptr %2
   %14 = tail call float @llvm.fabs.f32(float %13)
   %15 = fcmp ogt float %14, 0x41E0000000000000
-  br i1 %15, label %b6, label %b13
+  br i1 %15, label %b6, label %b7, !prof !83
 
 b6:
   tail call cc 1000 addrspace(1) void @llrm.qb.B$SERR(i16 5) cold
   unreachable
 
-b13:
+b7:
   %16 = tail call float @llvm.cos.f32(float %13)
   %17 = fpround float %16 to float
   %18 = tail call float @llvm.sin.f32(float %3)
@@ -10641,17 +9078,17 @@ b13:
 
 27:
   %28 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"X!", i16 2), !tbaa !2
-  %29 = inttoptr i16 %28 to ptr addrspace(2)
+  %29 = inttoptr i16 %28 to ptr addrspace(2), !llrm.descriptor !101
   %30 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"XO%", i16 2), !tbaa !2
-  %31 = inttoptr i16 %30 to ptr addrspace(2)
+  %31 = inttoptr i16 %30 to ptr addrspace(2), !llrm.descriptor !101
   %32 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"ZO%", i16 2), !tbaa !2
-  %33 = inttoptr i16 %32 to ptr addrspace(2)
+  %33 = inttoptr i16 %32 to ptr addrspace(2), !llrm.descriptor !101
   %34 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"Z!", i16 2), !tbaa !2
-  %35 = inttoptr i16 %34 to ptr addrspace(2)
+  %35 = inttoptr i16 %34 to ptr addrspace(2), !llrm.descriptor !101
   %36 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"Y!", i16 2), !tbaa !2
-  %37 = inttoptr i16 %36 to ptr addrspace(2)
+  %37 = inttoptr i16 %36 to ptr addrspace(2), !llrm.descriptor !101
   %38 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"YO%", i16 2), !tbaa !2
-  %39 = inttoptr i16 %38 to ptr addrspace(2)
+  %39 = inttoptr i16 %38 to ptr addrspace(2), !llrm.descriptor !101
   br label %b17
 
 b17:
@@ -10666,11 +9103,11 @@ b17:
   %48 = shl i16 %40, 1
   %49 = getelementptr i8, ptr addrspace(1) %47, i16 %48
   %50 = getelementptr i8, ptr addrspace(1) %46, i16 %40
-  %51 = load i16, ptr addrspace(1) %50, !tbaa !16
+  %51 = load i16, ptr addrspace(1) %50, !tbaa !20
   %52 = sitofp i16 %51 to float
   %53 = fmul float %12, %52
   %54 = getelementptr i8, ptr addrspace(1) %45, i16 %40
-  %55 = load i16, ptr addrspace(1) %54, !tbaa !18
+  %55 = load i16, ptr addrspace(1) %54, !tbaa !22
   %56 = sitofp i16 %55 to float
   %57 = fmul float %21, %56
   %58 = fsub float %53, %57
@@ -10684,7 +9121,7 @@ b17:
   %66 = shl i16 %40, 1
   %67 = getelementptr i8, ptr addrspace(1) %43, i16 %66
   %68 = getelementptr i8, ptr addrspace(1) %42, i16 %40
-  %69 = load i16, ptr addrspace(1) %68, !tbaa !20
+  %69 = load i16, ptr addrspace(1) %68, !tbaa !24
   %70 = sitofp i16 %69 to float
   %71 = fmul float %7, %70
   %72 = fmul float %19, %65
@@ -10694,17 +9131,17 @@ b17:
   %76 = fmul float %7, %65
   %77 = fadd float %76, %75
   %78 = fpround float %77 to float
-  store float %78, ptr addrspace(1) %61, !tbaa !56
+  store float %78, ptr addrspace(1) %61, !tbaa !60
   %79 = fmul float %17, %59
   %80 = fmul float %23, %74
   %81 = fsub float %79, %80
   %82 = fpround float %81 to float
-  store float %82, ptr addrspace(1) %49, !tbaa !54
+  store float %82, ptr addrspace(1) %49, !tbaa !58
   %83 = fmul float %23, %59
   %84 = fmul float %17, %74
   %85 = fadd float %83, %84
   %86 = fpround float %85 to float
-  store float %86, ptr addrspace(1) %67, !tbaa !58
+  store float %86, ptr addrspace(1) %67, !tbaa !62
   %87 = add i16 %41, -1
   %88 = add i16 %40, 2
   %exitcond = icmp eq i16 %87, 0
@@ -10714,7 +9151,8 @@ b18:
   ret void
 }
 
-define cc 1000 void @SAVERECORD() addrspace(1) "llrm-fp-eval"="x87-extended" norecurse {
+define cc 1000 void @SAVERECORD() addrspace(1) mustprogress "llrm-fp-eval"="x87-extended" norecurse {
+b1:
   %slot = alloca i8
   %view = alloca [4 x i8]
   %slot1 = alloca i8
@@ -10723,144 +9161,153 @@ define cc 1000 void @SAVERECORD() addrspace(1) "llrm-fp-eval"="x87-extended" nor
   %view2 = alloca [4 x i8]
   %slot3 = alloca i8
   %view3 = alloca [4 x i8]
-  %1 = load i16, ptr @"KON%.3", !tbaa !2
-  %2 = trunc i16 %1 to i8
-  store i8 %2, ptr %slot3
+  %0 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"KON%", i16 150), !tbaa !4
+  %1 = trunc i16 %0 to i8
+  store i8 %1, ptr %slot3
   store i16 1, ptr %view3
-  %3 = getelementptr inbounds nuw i8, ptr %view3, i16 2
-  store ptr %slot3, ptr %3
+  %2 = getelementptr inbounds nuw i8, ptr %view3, i16 2
+  store ptr %slot3, ptr %2
   call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr nonnull %view3, ptr @K$)
   call cc 1000 addrspace(1) void @llrm.qb.B$PUT3(i16 2, ptr addrspace(1) addrspacecast (ptr @K$ to ptr addrspace(1)), i16 0)
-  %4 = load i16, ptr @"KON%.4", !tbaa !2
-  %5 = trunc i16 %4 to i8
-  store i8 %5, ptr %slot2
+  %3 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"KON%", i16 154), !tbaa !4
+  %4 = trunc i16 %3 to i8
+  store i8 %4, ptr %slot2
   store i16 1, ptr %view2
-  %6 = getelementptr inbounds nuw i8, ptr %view2, i16 2
-  store ptr %slot2, ptr %6
+  %5 = getelementptr inbounds nuw i8, ptr %view2, i16 2
+  store ptr %slot2, ptr %5
   call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr nonnull %view2, ptr @K$)
   call cc 1000 addrspace(1) void @llrm.qb.B$PUT3(i16 2, ptr addrspace(1) addrspacecast (ptr @K$ to ptr addrspace(1)), i16 0)
-  %7 = load i16, ptr @"KON%.2", !tbaa !2
-  %8 = trunc i16 %7 to i8
-  store i8 %8, ptr %slot1
+  %6 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"KON%", i16 144), !tbaa !4
+  %7 = trunc i16 %6 to i8
+  store i8 %7, ptr %slot1
   store i16 1, ptr %view1
-  %9 = getelementptr inbounds nuw i8, ptr %view1, i16 2
-  store ptr %slot1, ptr %9
+  %8 = getelementptr inbounds nuw i8, ptr %view1, i16 2
+  store ptr %slot1, ptr %8
   call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr nonnull %view1, ptr @K$)
   call cc 1000 addrspace(1) void @llrm.qb.B$PUT3(i16 2, ptr addrspace(1) addrspacecast (ptr @K$ to ptr addrspace(1)), i16 0)
-  %10 = load i16, ptr @"KON%.5", !tbaa !2
-  %11 = trunc i16 %10 to i8
-  store i8 %11, ptr %slot
+  %9 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"KON%", i16 160), !tbaa !4
+  %10 = trunc i16 %9 to i8
+  store i8 %10, ptr %slot
   store i16 1, ptr %view
-  %12 = getelementptr inbounds nuw i8, ptr %view, i16 2
-  store ptr %slot, ptr %12
+  %11 = getelementptr inbounds nuw i8, ptr %view, i16 2
+  store ptr %slot, ptr %11
   call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr nonnull %view, ptr @K$)
   call cc 1000 addrspace(1) void @llrm.qb.B$PUT3(i16 2, ptr addrspace(1) addrspacecast (ptr @K$ to ptr addrspace(1)), i16 0)
   ret void
 }
 
-define cc 1000 void @SETCROSFADEPAL(ptr dereferenceable(18) nocapture readonly %0, ptr dereferenceable(18) nocapture readonly %1, ptr dereferenceable(18) nocapture readonly %2, ptr dereferenceable(18) nocapture readonly %3, ptr dereferenceable(18) nocapture readonly %4, ptr dereferenceable(18) nocapture readonly %5) addrspace(1) "llrm-fp-eval"="x87-extended" memory(write, argmem: readwrite, inaccessiblemem: readwrite) nounwind nofree norecurse willreturn {
+define cc 1000 void @SETCROSFADEPAL(ptr dereferenceable(18) nonnull noundef nocapture nofree readonly "llrm.reads"="2:4,10:12" "llrm.writes"="" %0, ptr dereferenceable(18) nonnull noundef nocapture nofree readonly "llrm.reads"="2:4,10:12" "llrm.writes"="" %1, ptr dereferenceable(18) nonnull noundef nocapture nofree readonly "llrm.reads"="2:4,10:12" "llrm.writes"="" %2, ptr dereferenceable(18) nonnull noundef nocapture nofree readonly "llrm.reads"="2:4,10:12" "llrm.writes"="" %3, ptr dereferenceable(18) nonnull noundef nocapture nofree readonly "llrm.reads"="2:4,10:12" "llrm.writes"="" %4, ptr dereferenceable(18) nonnull noundef nocapture nofree readonly "llrm.reads"="2:4,10:12" "llrm.writes"="" %5) addrspace(1) "llrm-fp-eval"="x87-extended" memory(write, argmem: readwrite, inaccessiblemem: readwrite) nounwind nofree norecurse llrm-end-biased {
 b1:
   tail call void @llrm.ia16.out.i8(i16 968, i8 0) memory(inaccessiblemem: readwrite)
-  br label %b5
+  %6 = getelementptr inbounds nuw i8, ptr %0, i16 2
+  %7 = load i16, ptr %6, !tbaa !2
+  %8 = getelementptr inbounds nuw i8, ptr %0, i16 10
+  %9 = load i16, ptr %8, !tbaa !2
+  %10 = inttoptr i16 %7 to ptr addrspace(2), !llrm.descriptor !102
+  %11 = addrspacecast ptr addrspace(2) %10 to ptr addrspace(1)
+  %12 = getelementptr inbounds nuw i8, ptr %2, i16 2
+  %13 = load i16, ptr %12, !tbaa !2
+  %14 = getelementptr inbounds nuw i8, ptr %2, i16 10
+  %15 = load i16, ptr %14, !tbaa !2
+  %16 = inttoptr i16 %13 to ptr addrspace(2), !llrm.descriptor !102
+  %17 = addrspacecast ptr addrspace(2) %16 to ptr addrspace(1)
+  %18 = getelementptr inbounds nuw i8, ptr %4, i16 2
+  %19 = load i16, ptr %18, !tbaa !2
+  %20 = getelementptr inbounds nuw i8, ptr %4, i16 10
+  %21 = load i16, ptr %20, !tbaa !2
+  %22 = inttoptr i16 %19 to ptr addrspace(2), !llrm.descriptor !102
+  %23 = addrspacecast ptr addrspace(2) %22 to ptr addrspace(1)
+  %24 = getelementptr i8, ptr addrspace(1) %23, i16 32
+  %25 = getelementptr i8, ptr addrspace(1) %24, i16 %21
+  %26 = getelementptr i8, ptr addrspace(1) %17, i16 32
+  %27 = getelementptr i8, ptr addrspace(1) %26, i16 %15
+  %28 = getelementptr i8, ptr addrspace(1) %11, i16 32
+  %29 = getelementptr i8, ptr addrspace(1) %28, i16 %9
+  br label %30
 
-b5:
-  %6 = phi i16 [ %37, %b11 ], [ 0, %b1 ]
-  %7 = phi i16 [ 0, %b1 ], [ %36, %b11 ]
+30:
+  %31 = phi ptr addrspace(1) [ %70, %b11 ], [ %29, %b1 ]
+  %32 = phi ptr addrspace(1) [ %69, %b11 ], [ %27, %b1 ]
+  %33 = phi ptr addrspace(1) [ %68, %b11 ], [ %25, %b1 ]
+  %34 = phi i16 [ 0, %b1 ], [ %67, %b11 ]
   br label %b10
 
-b6:
+35:
+  %36 = getelementptr inbounds nuw i8, ptr %1, i16 2
+  %37 = load i16, ptr %36, !tbaa !2
+  %38 = getelementptr inbounds nuw i8, ptr %1, i16 10
+  %39 = load i16, ptr %38, !tbaa !2
+  %40 = inttoptr i16 %37 to ptr addrspace(2), !llrm.descriptor !102
+  %41 = addrspacecast ptr addrspace(2) %40 to ptr addrspace(1)
+  %42 = getelementptr inbounds nuw i8, ptr %3, i16 2
+  %43 = load i16, ptr %42, !tbaa !2
+  %44 = getelementptr inbounds nuw i8, ptr %3, i16 10
+  %45 = load i16, ptr %44, !tbaa !2
+  %46 = inttoptr i16 %43 to ptr addrspace(2), !llrm.descriptor !102
+  %47 = addrspacecast ptr addrspace(2) %46 to ptr addrspace(1)
+  %48 = getelementptr inbounds nuw i8, ptr %5, i16 2
+  %49 = load i16, ptr %48, !tbaa !2
+  %50 = getelementptr inbounds nuw i8, ptr %5, i16 10
+  %51 = load i16, ptr %50, !tbaa !2
+  %52 = inttoptr i16 %49 to ptr addrspace(2), !llrm.descriptor !102
+  %53 = addrspacecast ptr addrspace(2) %52 to ptr addrspace(1)
+  %54 = getelementptr i8, ptr addrspace(1) %53, i16 512
+  %55 = getelementptr i8, ptr addrspace(1) %54, i16 %51
+  %56 = getelementptr i8, ptr addrspace(1) %47, i16 512
+  %57 = getelementptr i8, ptr addrspace(1) %56, i16 %45
+  %58 = getelementptr i8, ptr addrspace(1) %41, i16 512
+  %59 = getelementptr i8, ptr addrspace(1) %58, i16 %39
   br label %b15
 
 b10:
-  %8 = phi i16 [ %35, %b10 ], [ %6, %b5 ]
-  %9 = phi i16 [ %34, %b10 ], [ 0, %b5 ]
-  %tmp2 = trunc i16 %9 to i8
+  %60 = phi i16 [ %66, %b10 ], [ 0, %30 ]
+  %61 = phi i16 [ %65, %b10 ], [ -32, %30 ]
+  %tmp2 = trunc i16 %60 to i8
   tail call void @llrm.ia16.out.i8(i16 969, i8 %tmp2) memory(inaccessiblemem: readwrite)
-  %10 = getelementptr i8, ptr %0, i16 2
-  %11 = load i16, ptr %10
-  %12 = getelementptr i8, ptr %0, i16 10
-  %13 = load i16, ptr %12
-  %14 = inttoptr i16 %11 to ptr addrspace(2)
-  %15 = addrspacecast ptr addrspace(2) %14 to ptr addrspace(1)
-  %16 = getelementptr i8, ptr addrspace(1) %15, i16 %13
-  %17 = getelementptr i8, ptr addrspace(1) %16, i16 %8
-  store i16 %9, ptr addrspace(1) %17
-  %tmp1 = trunc i16 %9 to i8
+  %62 = getelementptr i8, ptr addrspace(1) %31, i16 %61
+  store i16 %60, ptr addrspace(1) %62, !tbaa !4
+  %tmp1 = trunc i16 %60 to i8
   tail call void @llrm.ia16.out.i8(i16 969, i8 %tmp1) memory(inaccessiblemem: readwrite)
-  %18 = getelementptr i8, ptr %2, i16 2
-  %19 = load i16, ptr %18
-  %20 = getelementptr i8, ptr %2, i16 10
-  %21 = load i16, ptr %20
-  %22 = inttoptr i16 %19 to ptr addrspace(2)
-  %23 = addrspacecast ptr addrspace(2) %22 to ptr addrspace(1)
-  %24 = getelementptr i8, ptr addrspace(1) %23, i16 %21
-  %25 = getelementptr i8, ptr addrspace(1) %24, i16 %8
-  store i16 %9, ptr addrspace(1) %25
-  %tmp = trunc i16 %9 to i8
+  %63 = getelementptr i8, ptr addrspace(1) %32, i16 %61
+  store i16 %60, ptr addrspace(1) %63, !tbaa !4
+  %tmp = trunc i16 %60 to i8
   tail call void @llrm.ia16.out.i8(i16 969, i8 %tmp) memory(inaccessiblemem: readwrite)
-  %26 = getelementptr i8, ptr %4, i16 2
-  %27 = load i16, ptr %26
-  %28 = getelementptr i8, ptr %4, i16 10
-  %29 = load i16, ptr %28
-  %30 = inttoptr i16 %27 to ptr addrspace(2)
-  %31 = addrspacecast ptr addrspace(2) %30 to ptr addrspace(1)
-  %32 = getelementptr i8, ptr addrspace(1) %31, i16 %29
-  %33 = getelementptr i8, ptr addrspace(1) %32, i16 %8
-  store i16 %9, ptr addrspace(1) %33
-  %34 = add nuw nsw i16 %9, 4
-  %35 = add nuw nsw i16 %8, 2
-  %exitcond1 = icmp eq i16 %34, 64
-  br i1 %exitcond1, label %b11, label %b10
+  %64 = getelementptr i8, ptr addrspace(1) %33, i16 %61
+  store i16 %60, ptr addrspace(1) %64, !tbaa !4
+  %65 = add nsw i16 %61, 2
+  %66 = add nuw nsw i16 %60, 4
+  %exitcond = icmp eq i16 %65, 0
+  br i1 %exitcond, label %b11, label %b10
 
 b11:
-  %36 = add nuw nsw i16 %7, 1
-  %exitcond2 = icmp eq i16 %36, 16
-  %37 = add nuw nsw i16 %6, 32
-  br i1 %exitcond2, label %b6, label %b5
+  %67 = add nuw nsw i16 %34, 1
+  %68 = getelementptr i8, ptr addrspace(1) %33, i16 32
+  %69 = getelementptr i8, ptr addrspace(1) %32, i16 32
+  %70 = getelementptr i8, ptr addrspace(1) %31, i16 32
+  %exitcond1 = icmp eq i16 %67, 16
+  br i1 %exitcond1, label %35, label %30
 
 b15:
-  %38 = phi i16 [ 0, %b6 ], [ %68, %b15 ]
-  %39 = getelementptr i8, ptr %1, i16 2
-  %40 = load i16, ptr %39
-  %41 = getelementptr i8, ptr %1, i16 10
-  %42 = load i16, ptr %41
-  %43 = inttoptr i16 %40 to ptr addrspace(2)
-  %44 = addrspacecast ptr addrspace(2) %43 to ptr addrspace(1)
-  %45 = getelementptr i8, ptr addrspace(1) %44, i16 %42
-  %46 = shl nuw nsw i16 %38, 1
-  %47 = getelementptr i8, ptr addrspace(1) %45, i16 %46
-  %48 = lshr i16 %38, 2
-  %49 = and i16 %48, 60
-  store i16 %49, ptr addrspace(1) %47
-  %50 = getelementptr i8, ptr %3, i16 2
-  %51 = load i16, ptr %50
-  %52 = getelementptr i8, ptr %3, i16 10
-  %53 = load i16, ptr %52
-  %54 = inttoptr i16 %51 to ptr addrspace(2)
-  %55 = addrspacecast ptr addrspace(2) %54 to ptr addrspace(1)
-  %56 = getelementptr i8, ptr addrspace(1) %55, i16 %53
-  %57 = shl nuw nsw i16 %38, 1
-  %58 = getelementptr i8, ptr addrspace(1) %56, i16 %57
-  store i16 %49, ptr addrspace(1) %58
-  %59 = getelementptr i8, ptr %5, i16 2
-  %60 = load i16, ptr %59
-  %61 = getelementptr i8, ptr %5, i16 10
-  %62 = load i16, ptr %61
-  %63 = inttoptr i16 %60 to ptr addrspace(2)
-  %64 = addrspacecast ptr addrspace(2) %63 to ptr addrspace(1)
-  %65 = getelementptr i8, ptr addrspace(1) %64, i16 %62
-  %66 = shl nuw nsw i16 %38, 1
-  %67 = getelementptr i8, ptr addrspace(1) %65, i16 %66
-  store i16 %49, ptr addrspace(1) %67
-  %68 = add nuw nsw i16 %38, 1
-  %exitcond = icmp eq i16 %68, 256
-  br i1 %exitcond, label %b16, label %b15
+  %71 = phi i16 [ %79, %b15 ], [ -512, %35 ]
+  %72 = phi i16 [ 0, %35 ], [ %78, %b15 ]
+  %73 = getelementptr i8, ptr addrspace(1) %59, i16 %71
+  %74 = lshr i16 %72, 2
+  %75 = and i16 %74, 60
+  store i16 %75, ptr addrspace(1) %73, !tbaa !4
+  %76 = getelementptr i8, ptr addrspace(1) %57, i16 %71
+  store i16 %75, ptr addrspace(1) %76, !tbaa !4
+  %77 = getelementptr i8, ptr addrspace(1) %55, i16 %71
+  store i16 %75, ptr addrspace(1) %77, !tbaa !4
+  %78 = add nuw nsw i16 %72, 1
+  %79 = add nsw i16 %71, 2
+  %exitcond2 = icmp eq i16 %79, 0
+  br i1 %exitcond2, label %b16, label %b15
 
 b16:
   ret void
 }
 
-define cc 1000 void @SETPAL(ptr dereferenceable(2) nocapture readonly %0, ptr dereferenceable(2) nocapture readonly %1, ptr dereferenceable(2) nocapture readonly %2, ptr dereferenceable(2) nocapture readonly %3, ptr dereferenceable(2) nocapture readonly %4, ptr dereferenceable(2) nocapture readonly %5, ptr dereferenceable(2) nocapture readonly %6, ptr dereferenceable(2) nocapture readonly %7) addrspace(1) "llrm-fp-eval"="x87-extended" memory(argmem: read, inaccessiblemem: readwrite) nounwind nofree norecurse willreturn {
+define cc 1000 void @SETPAL(ptr dereferenceable(2) nonnull noundef nocapture nofree readonly "llrm.reads"="0:2" "llrm.writes"="" %0, ptr dereferenceable(2) nonnull noundef nocapture nofree readonly "llrm.reads"="0:2" "llrm.writes"="" %1, ptr dereferenceable(2) nonnull noundef nocapture nofree readonly "llrm.reads"="0:2" "llrm.writes"="" %2, ptr dereferenceable(2) nonnull noundef nocapture nofree readonly "llrm.reads"="0:2" "llrm.writes"="" %3, ptr dereferenceable(2) nonnull noundef nocapture nofree readonly "llrm.reads"="0:2" "llrm.writes"="" %4, ptr dereferenceable(2) nonnull noundef nocapture nofree readonly "llrm.reads"="0:2" "llrm.writes"="" %5, ptr dereferenceable(2) nonnull noundef nocapture nofree readonly "llrm.reads"="0:2" "llrm.writes"="" %6, ptr dereferenceable(2) nonnull noundef nocapture nofree readonly "llrm.reads"="0:2" "llrm.writes"="" %7) addrspace(1) "llrm-fp-eval"="x87-extended" memory(argmem: read, inaccessiblemem: readwrite) nounwind nofree norecurse {
 b1:
   %8 = load i16, ptr %1
   %9 = load i16, ptr %0
@@ -10896,24 +9343,24 @@ b1:
 
 b5:
   %35 = phi i16 [ %51, %b5 ], [ %34, %15 ]
-  %36 = phi float [ %18, %15 ], [ %48, %b5 ]
+  %36 = phi float [ %18, %15 ], [ %46, %b5 ]
   %37 = phi float [ %16, %15 ], [ %50, %b5 ]
-  %38 = phi float [ %17, %15 ], [ %49, %b5 ]
-  %39 = fpround float %38 to float
-  %40 = fpround float %37 to float
-  %41 = fpround float %36 to float
-  %42 = tail call i16 @llvm.lrint.i16.f32(float %41)
-  %43 = trunc i16 %42 to i8
-  tail call void @llrm.ia16.out.i8(i16 969, i8 %43) memory(inaccessiblemem: readwrite)
-  %44 = tail call i16 @llvm.lrint.i16.f32(float %39)
-  %45 = trunc i16 %44 to i8
-  tail call void @llrm.ia16.out.i8(i16 969, i8 %45) memory(inaccessiblemem: readwrite)
-  %46 = tail call i16 @llvm.lrint.i16.f32(float %40)
-  %47 = trunc i16 %46 to i8
-  tail call void @llrm.ia16.out.i8(i16 969, i8 %47) memory(inaccessiblemem: readwrite)
-  %48 = fadd float %24, %41
-  %49 = fadd float %28, %39
-  %50 = fadd float %32, %40
+  %38 = phi float [ %17, %15 ], [ %48, %b5 ]
+  %39 = tail call i16 @llvm.lrint.i16.f32(float %36)
+  %40 = trunc i16 %39 to i8
+  tail call void @llrm.ia16.out.i8(i16 969, i8 %40) memory(inaccessiblemem: readwrite)
+  %41 = tail call i16 @llvm.lrint.i16.f32(float %38)
+  %42 = trunc i16 %41 to i8
+  tail call void @llrm.ia16.out.i8(i16 969, i8 %42) memory(inaccessiblemem: readwrite)
+  %43 = tail call i16 @llvm.lrint.i16.f32(float %37)
+  %44 = trunc i16 %43 to i8
+  tail call void @llrm.ia16.out.i8(i16 969, i8 %44) memory(inaccessiblemem: readwrite)
+  %45 = fadd float %36, %24
+  %46 = fpround float %45 to float
+  %47 = fadd float %38, %28
+  %48 = fpround float %47 to float
+  %49 = fadd float %37, %32
+  %50 = fpround float %49 to float
   %51 = add i16 %35, -1
   %52 = icmp eq i16 %51, 0
   br i1 %52, label %b6, label %b5
@@ -10922,8 +9369,10 @@ b6:
   ret void
 }
 
-define cc 1000 void @SPHEREMAPLASMA() addrspace(1) noinline "llrm-fp-eval"="x87-extended" norecurse {
-  %1 = alloca [4 x i8]
+define cc 1000 void @SPHEREMAPLASMA() addrspace(1) noinline runtimeframe "llrm-fp-eval"="x87-extended" norecurse llrm-end-biased {
+b1:
+  %0 = alloca [4 x i8]
+  %1 = alloca i16
   %2 = alloca i16
   %3 = alloca i16
   %4 = alloca i16
@@ -10995,703 +9444,653 @@ define cc 1000 void @SPHEREMAPLASMA() addrspace(1) noinline "llrm-fp-eval"="x87-
   %70 = alloca i16
   %71 = alloca i16
   %72 = alloca i16
-  %73 = alloca i16
-  call void @llvm.memset.p0.i16(ptr nonnull %1, i8 0, i16 4, i1 false)
-  store i16 0, ptr %2
-  store i16 0, ptr %3
-  store i16 0, ptr %4
-  store i16 0, ptr %5
-  store i16 0, ptr %6
-  store i16 0, ptr %7
-  store i16 0, ptr %8
-  store i16 0, ptr %9
-  store i16 0, ptr %73
-  store i16 31, ptr %72, !tbaa !2
-  store i16 0, ptr %71, !tbaa !2
+  call void @llvm.memset.p0.i16(ptr nonnull %0, i8 0, i16 4, i1 false)
+  store i16 0, ptr %72
+  store i16 31, ptr %71, !tbaa !2
   store i16 0, ptr %70, !tbaa !2
   store i16 0, ptr %69, !tbaa !2
-  store i16 63, ptr %68, !tbaa !2
-  store i16 0, ptr %67, !tbaa !2
+  store i16 0, ptr %68, !tbaa !2
+  store i16 63, ptr %67, !tbaa !2
   store i16 0, ptr %66, !tbaa !2
-  call cc 1000 addrspace(1) void @SETPAL(ptr nonnull %73, ptr nonnull %72, ptr nonnull %71, ptr nonnull %70, ptr nonnull %69, ptr nonnull %68, ptr nonnull %67, ptr nonnull %66)
-  store i16 32, ptr %65, !tbaa !2
-  store i16 63, ptr %64, !tbaa !2
+  store i16 0, ptr %65, !tbaa !2
+  call cc 1000 addrspace(1) void @SETPAL(ptr %72, ptr %71, ptr %70, ptr %69, ptr %68, ptr %67, ptr %66, ptr %65)
+  store i16 32, ptr %64, !tbaa !2
   store i16 63, ptr %63, !tbaa !2
-  store i16 0, ptr %62, !tbaa !2
+  store i16 63, ptr %62, !tbaa !2
   store i16 0, ptr %61, !tbaa !2
-  store i16 63, ptr %60, !tbaa !2
-  store i16 0, ptr %59, !tbaa !2
-  store i16 63, ptr %58, !tbaa !2
-  call cc 1000 addrspace(1) void @SETPAL(ptr nonnull %65, ptr nonnull %64, ptr nonnull %63, ptr nonnull %62, ptr nonnull %61, ptr nonnull %60, ptr nonnull %59, ptr nonnull %58)
-  store i16 64, ptr %57, !tbaa !2
-  store i16 95, ptr %56, !tbaa !2
-  store i16 63, ptr %55, !tbaa !2
-  store i16 0, ptr %54, !tbaa !2
-  store i16 63, ptr %53, !tbaa !2
-  store i16 0, ptr %52, !tbaa !2
-  store i16 63, ptr %51, !tbaa !2
+  store i16 0, ptr %60, !tbaa !2
+  store i16 63, ptr %59, !tbaa !2
+  store i16 0, ptr %58, !tbaa !2
+  store i16 63, ptr %57, !tbaa !2
+  call cc 1000 addrspace(1) void @SETPAL(ptr %64, ptr %63, ptr %62, ptr %61, ptr %60, ptr %59, ptr %58, ptr %57)
+  store i16 64, ptr %56, !tbaa !2
+  store i16 95, ptr %55, !tbaa !2
+  store i16 63, ptr %54, !tbaa !2
+  store i16 0, ptr %53, !tbaa !2
+  store i16 63, ptr %52, !tbaa !2
+  store i16 0, ptr %51, !tbaa !2
   store i16 63, ptr %50, !tbaa !2
-  call cc 1000 addrspace(1) void @SETPAL(ptr nonnull %57, ptr nonnull %56, ptr nonnull %55, ptr nonnull %54, ptr nonnull %53, ptr nonnull %52, ptr nonnull %51, ptr nonnull %50)
-  store i16 96, ptr %49, !tbaa !2
-  store i16 127, ptr %48, !tbaa !2
-  store i16 0, ptr %47, !tbaa !2
-  store i16 63, ptr %46, !tbaa !2
+  store i16 63, ptr %49, !tbaa !2
+  call cc 1000 addrspace(1) void @SETPAL(ptr %56, ptr %55, ptr %54, ptr %53, ptr %52, ptr %51, ptr %50, ptr %49)
+  store i16 96, ptr %48, !tbaa !2
+  store i16 127, ptr %47, !tbaa !2
+  store i16 0, ptr %46, !tbaa !2
   store i16 63, ptr %45, !tbaa !2
-  store i16 0, ptr %44, !tbaa !2
+  store i16 63, ptr %44, !tbaa !2
   store i16 0, ptr %43, !tbaa !2
   store i16 0, ptr %42, !tbaa !2
-  call cc 1000 addrspace(1) void @SETPAL(ptr nonnull %49, ptr nonnull %48, ptr nonnull %47, ptr nonnull %46, ptr nonnull %45, ptr nonnull %44, ptr nonnull %43, ptr nonnull %42)
-  store i16 128, ptr %41, !tbaa !2
-  store i16 159, ptr %40, !tbaa !2
-  store i16 0, ptr %39, !tbaa !2
+  store i16 0, ptr %41, !tbaa !2
+  call cc 1000 addrspace(1) void @SETPAL(ptr %48, ptr %47, ptr %46, ptr %45, ptr %44, ptr %43, ptr %42, ptr %41)
+  store i16 128, ptr %40, !tbaa !2
+  store i16 159, ptr %39, !tbaa !2
   store i16 0, ptr %38, !tbaa !2
-  store i16 31, ptr %37, !tbaa !2
+  store i16 0, ptr %37, !tbaa !2
   store i16 31, ptr %36, !tbaa !2
-  store i16 0, ptr %35, !tbaa !2
-  store i16 31, ptr %34, !tbaa !2
-  call cc 1000 addrspace(1) void @SETPAL(ptr nonnull %41, ptr nonnull %40, ptr nonnull %39, ptr nonnull %38, ptr nonnull %37, ptr nonnull %36, ptr nonnull %35, ptr nonnull %34)
-  store i16 160, ptr %33, !tbaa !2
-  store i16 191, ptr %32, !tbaa !2
-  store i16 31, ptr %31, !tbaa !2
-  store i16 0, ptr %30, !tbaa !2
-  store i16 31, ptr %29, !tbaa !2
+  store i16 31, ptr %35, !tbaa !2
+  store i16 0, ptr %34, !tbaa !2
+  store i16 31, ptr %33, !tbaa !2
+  call cc 1000 addrspace(1) void @SETPAL(ptr %40, ptr %39, ptr %38, ptr %37, ptr %36, ptr %35, ptr %34, ptr %33)
+  store i16 160, ptr %32, !tbaa !2
+  store i16 191, ptr %31, !tbaa !2
+  store i16 31, ptr %30, !tbaa !2
+  store i16 0, ptr %29, !tbaa !2
   store i16 31, ptr %28, !tbaa !2
-  store i16 0, ptr %27, !tbaa !2
-  store i16 63, ptr %26, !tbaa !2
-  call cc 1000 addrspace(1) void @SETPAL(ptr nonnull %33, ptr nonnull %32, ptr nonnull %31, ptr nonnull %30, ptr nonnull %29, ptr nonnull %28, ptr nonnull %27, ptr nonnull %26)
-  store i16 192, ptr %25, !tbaa !2
-  store i16 223, ptr %24, !tbaa !2
-  store i16 31, ptr %23, !tbaa !2
-  store i16 0, ptr %22, !tbaa !2
-  store i16 63, ptr %21, !tbaa !2
-  store i16 0, ptr %20, !tbaa !2
-  store i16 47, ptr %19, !tbaa !2
-  store i16 63, ptr %18, !tbaa !2
-  call cc 1000 addrspace(1) void @SETPAL(ptr nonnull %25, ptr nonnull %24, ptr nonnull %23, ptr nonnull %22, ptr nonnull %21, ptr nonnull %20, ptr nonnull %19, ptr nonnull %18)
-  store i16 224, ptr %17, !tbaa !2
-  store i16 254, ptr %16, !tbaa !2
-  store i16 0, ptr %15, !tbaa !2
-  store i16 47, ptr %14, !tbaa !2
-  store i16 63, ptr %13, !tbaa !2
-  store i16 0, ptr %12, !tbaa !2
+  store i16 31, ptr %27, !tbaa !2
+  store i16 0, ptr %26, !tbaa !2
+  store i16 63, ptr %25, !tbaa !2
+  call cc 1000 addrspace(1) void @SETPAL(ptr %32, ptr %31, ptr %30, ptr %29, ptr %28, ptr %27, ptr %26, ptr %25)
+  store i16 192, ptr %24, !tbaa !2
+  store i16 223, ptr %23, !tbaa !2
+  store i16 31, ptr %22, !tbaa !2
+  store i16 0, ptr %21, !tbaa !2
+  store i16 63, ptr %20, !tbaa !2
+  store i16 0, ptr %19, !tbaa !2
+  store i16 47, ptr %18, !tbaa !2
+  store i16 63, ptr %17, !tbaa !2
+  call cc 1000 addrspace(1) void @SETPAL(ptr %24, ptr %23, ptr %22, ptr %21, ptr %20, ptr %19, ptr %18, ptr %17)
+  store i16 224, ptr %16, !tbaa !2
+  store i16 254, ptr %15, !tbaa !2
+  store i16 0, ptr %14, !tbaa !2
+  store i16 47, ptr %13, !tbaa !2
+  store i16 63, ptr %12, !tbaa !2
   store i16 0, ptr %11, !tbaa !2
-  store i16 31, ptr %10, !tbaa !2
-  call cc 1000 addrspace(1) void @SETPAL(ptr nonnull %17, ptr nonnull %16, ptr nonnull %15, ptr nonnull %14, ptr nonnull %13, ptr nonnull %12, ptr nonnull %11, ptr nonnull %10)
-  tail call void @llrm.ia16.out.i8(i16 967, i8 0) memory(inaccessiblemem: readwrite)
-  %74 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"R%", i16 2), !tbaa !2
-  %75 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"R%", i16 10), !tbaa !2
-  %76 = inttoptr i16 %74 to ptr addrspace(2)
-  %77 = addrspacecast ptr addrspace(2) %76 to ptr addrspace(1)
-  %78 = getelementptr i8, ptr addrspace(1) %77, i16 %75
+  store i16 0, ptr %10, !tbaa !2
+  store i16 31, ptr %9, !tbaa !2
+  call cc 1000 addrspace(1) void @SETPAL(ptr %16, ptr %15, ptr %14, ptr %13, ptr %12, ptr %11, ptr %10, ptr %9)
+  tail call cc 1000 addrspace(1) void @GETPAL()
+  %73 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"R%", i16 2), !tbaa !2
+  %74 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"R%", i16 10), !tbaa !2
+  %75 = inttoptr i16 %73 to ptr addrspace(2), !llrm.descriptor !103
+  %76 = addrspacecast ptr addrspace(2) %75 to ptr addrspace(1)
+  %77 = getelementptr i8, ptr addrspace(1) %76, i16 %74
+  %78 = getelementptr i8, ptr addrspace(1) %77, i16 510
+  store i16 0, ptr addrspace(1) %78, !tbaa !64
   %79 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"G%", i16 2), !tbaa !2
   %80 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"G%", i16 10), !tbaa !2
-  %81 = inttoptr i16 %79 to ptr addrspace(2)
+  %81 = inttoptr i16 %79 to ptr addrspace(2), !llrm.descriptor !103
   %82 = addrspacecast ptr addrspace(2) %81 to ptr addrspace(1)
   %83 = getelementptr i8, ptr addrspace(1) %82, i16 %80
-  %84 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"B%", i16 2), !tbaa !2
-  %85 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"B%", i16 10), !tbaa !2
-  %86 = inttoptr i16 %84 to ptr addrspace(2)
-  %87 = addrspacecast ptr addrspace(2) %86 to ptr addrspace(1)
-  %88 = getelementptr i8, ptr addrspace(1) %87, i16 %85
-  %89 = getelementptr i8, ptr addrspace(1) %77, i16 %75
-  br label %90
-
-90:
-  %91 = phi i16 [ %104, %90 ], [ -512, %0 ]
-  %92 = getelementptr i8, ptr addrspace(1) %89, i16 %91
-  %93 = getelementptr i8, ptr addrspace(1) %92, i16 512
-  %94 = tail call i8 @llrm.ia16.in.i8(i16 969) memory(inaccessiblemem: readwrite)
-  %95 = zext i8 %94 to i16
-  store i16 %95, ptr addrspace(1) %93, !tbaa !60
-  %96 = getelementptr i8, ptr addrspace(1) %83, i16 %91
-  %97 = getelementptr i8, ptr addrspace(1) %96, i16 512
-  %98 = tail call i8 @llrm.ia16.in.i8(i16 969) memory(inaccessiblemem: readwrite)
-  %99 = zext i8 %98 to i16
-  store i16 %99, ptr addrspace(1) %97, !tbaa !62
-  %100 = getelementptr i8, ptr addrspace(1) %88, i16 %91
-  %101 = getelementptr i8, ptr addrspace(1) %100, i16 512
-  %102 = tail call i8 @llrm.ia16.in.i8(i16 969) memory(inaccessiblemem: readwrite)
-  %103 = zext i8 %102 to i16
-  store i16 %103, ptr addrspace(1) %101, !tbaa !64
-  %104 = add nsw i16 %91, 2
-  %exitcond = icmp eq i16 %104, 0
-  br i1 %exitcond, label %105, label %90
-
-105:
-  %106 = addrspacecast ptr addrspace(2) %86 to ptr addrspace(1)
-  %107 = addrspacecast ptr addrspace(2) %81 to ptr addrspace(1)
-  %108 = addrspacecast ptr addrspace(2) %76 to ptr addrspace(1)
-  %109 = getelementptr i8, ptr addrspace(1) %108, i16 %75
-  %110 = getelementptr i8, ptr addrspace(1) %109, i16 510
-  store i16 0, ptr addrspace(1) %110, !tbaa !60
-  %111 = getelementptr i8, ptr addrspace(1) %107, i16 %80
-  %112 = getelementptr i8, ptr addrspace(1) %111, i16 510
-  store i16 0, ptr addrspace(1) %112, !tbaa !62
-  %113 = getelementptr i8, ptr addrspace(1) %106, i16 %85
-  %114 = getelementptr i8, ptr addrspace(1) %113, i16 510
-  store i16 31, ptr addrspace(1) %114, !tbaa !64
-  store i16 0, ptr %9, !tbaa !2
-  store i16 255, ptr %8, !tbaa !2
-  store i16 63, ptr %7, !tbaa !2
+  %84 = getelementptr i8, ptr addrspace(1) %83, i16 510
+  store i16 0, ptr addrspace(1) %84, !tbaa !66
+  %85 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"B%", i16 2), !tbaa !2
+  %86 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"B%", i16 10), !tbaa !2
+  %87 = inttoptr i16 %85 to ptr addrspace(2), !llrm.descriptor !103
+  %88 = addrspacecast ptr addrspace(2) %87 to ptr addrspace(1)
+  %89 = getelementptr i8, ptr addrspace(1) %88, i16 %86
+  %90 = getelementptr i8, ptr addrspace(1) %89, i16 510
+  store i16 31, ptr addrspace(1) %90, !tbaa !68
+  store i16 0, ptr %8, !tbaa !2
+  store i16 255, ptr %7, !tbaa !2
   store i16 63, ptr %6, !tbaa !2
   store i16 63, ptr %5, !tbaa !2
   store i16 63, ptr %4, !tbaa !2
   store i16 63, ptr %3, !tbaa !2
   store i16 63, ptr %2, !tbaa !2
-  call cc 1000 addrspace(1) void @SETPAL(ptr nonnull %9, ptr nonnull %8, ptr nonnull %7, ptr nonnull %6, ptr nonnull %5, ptr nonnull %4, ptr nonnull %3, ptr nonnull %2)
-  call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string239, ptr nonnull %1)
-  call cc 1000 addrspace(1) void @llrm.qb.B$OPEN(ptr nonnull %1, i16 1, i16 -1, i16 32)
-  %115 = addrspacecast ptr %1 to ptr addrspace(1)
-  br label %141
+  store i16 63, ptr %1, !tbaa !2
+  call cc 1000 addrspace(1) void @SETPAL(ptr %8, ptr %7, ptr %6, ptr %5, ptr %4, ptr %3, ptr %2, ptr %1)
+  call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string239, ptr nonnull %0)
+  call cc 1000 addrspace(1) void @llrm.qb.B$OPEN(ptr nonnull %0, i16 1, i16 -1, i16 32)
+  %91 = addrspacecast ptr %0 to ptr addrspace(1)
+  br label %b10
 
 b2:
-  %116 = phi i16 [ %234, %b64 ], [ %253, %b88 ]
-  %117 = icmp eq i16 %251, 0
-  br i1 %117, label %b3, label %b92
+  %92 = phi i16 [ %209, %b56 ], [ %228, %b80 ]
+  %93 = icmp eq i16 %226, 0
+  br i1 %93, label %b3, label %b84
 
 b3:
-  %118 = phi i16 [ %233, %b2 ], [ %307, %b101 ]
-  %119 = fadd float %239, %240
-  %120 = fpround float %119 to float
-  %121 = fcmp ogt float %120, 2.540000e+02
-  %122 = sext i1 %121 to i16
-  %123 = fcmp olt float %120, 6.500000e+01
-  %124 = sext i1 %123 to i16
-  %125 = or i16 %122, %124
-  %126 = icmp eq i16 %125, 0
-  %127 = fneg float %239
-  %128 = fpround float %127 to float
-  %129 = select i1 %126, float %239, float %128
-  %130 = fadd float %237, %247
-  %131 = fpround float %130 to float
-  %132 = fadd float %238, %131
-  %133 = fpround float %132 to float
-  %134 = uitofp nneg i16 %249 to float
-  %135 = fcmp ogt float %133, %134
-  br i1 %135, label %b106, label %b108
+  %94 = phi i16 [ %208, %b2 ], [ %278, %b93 ]
+  %95 = fadd float %214, %215
+  %96 = fpround float %95 to float
+  %97 = fcmp ogt float %96, 2.540000e+02
+  %98 = fcmp olt float %96, 6.500000e+01
+  %99 = or i1 %97, %98
+  %100 = fneg float %214
+  %101 = select i1 %99, float %100, float %214
+  %102 = fadd float %212, %222
+  %103 = fpround float %102 to float
+  %104 = fadd float %213, %103
+  %105 = fpround float %104 to float
+  %106 = uitofp nneg i16 %224 to float
+  %107 = fcmp ogt float %105, %106
+  br i1 %107, label %b98, label %b100
 
 b5:
-  %136 = phi i16 [ %392, %b124 ], [ %458, %b134 ]
-  %137 = phi i16 [ %390, %b124 ], [ %454, %b134 ]
-  %138 = add nuw nsw i16 %391, 1
-  %exitcond3 = icmp eq i16 %138, 200
-  %139 = getelementptr i8, ptr %389, i16 -2
-  %140 = getelementptr i8, ptr %388, i16 2
-  br i1 %exitcond3, label %b116, label %b115
+  %108 = phi i16 [ %424, %b126 ], [ %356, %b116 ]
+  %109 = phi i16 [ %420, %b126 ], [ %354, %b116 ]
+  %110 = add nuw nsw i16 %355, 1
+  %111 = getelementptr i8, ptr %353, i16 -2
+  %112 = getelementptr i8, ptr %352, i16 2
+  %exitcond10 = icmp eq i16 %110, 200
+  br i1 %exitcond10, label %b108, label %b107
 
 b6:
-  call cc 1000 addrspace(1) void @llrm.qb.B$STDL(ptr nonnull %1)
+  call cc 1000 addrspace(1) void @llrm.qb.B$STDL(ptr nonnull %0)
   ret void
 
-141:
-  %142 = phi ptr [ %153, %b14 ], [ @"SP%", %105 ]
-  %143 = phi i32 [ %152, %b14 ], [ 2, %105 ]
-  %144 = add i32 %143, -1
-  call cc 1000 addrspace(1) void @llrm.qb.B$GET4(i16 1, i32 %144, ptr addrspace(1) %115, i16 0)
-  %145 = getelementptr i8, ptr %1, i16 2
-  %data1 = load ptr, ptr %145
+b10:
+  %113 = phi i16 [ %127, %b10 ], [ -32768, %b1 ]
+  %114 = phi i32 [ %126, %b10 ], [ 1, %b1 ]
+  call cc 1000 addrspace(1) void @llrm.qb.B$GET4(i16 1, i32 %114, ptr addrspace(1) %91, i16 0)
+  %115 = getelementptr inbounds i8, ptr %0, i16 2
+  %data1 = load ptr, ptr %115
   %byte1 = load i8, ptr %data1
-  %146 = zext i8 %byte1 to i16
-  call cc 1000 addrspace(1) void @llrm.qb.B$GET4(i16 1, i32 %143, ptr addrspace(1) %115, i16 0)
-  %data = load ptr, ptr %145
+  %116 = zext i8 %byte1 to i16
+  %117 = add i32 %114, 1
+  call cc 1000 addrspace(1) void @llrm.qb.B$GET4(i16 1, i32 %117, ptr addrspace(1) %91, i16 0)
+  %data = load ptr, ptr %115
   %byte = load i8, ptr %data
-  %147 = zext i8 %byte to i16
-  %148 = shl nuw nsw i16 %147, 7
-  %149 = add nuw i16 %148, %146
-  store i16 %149, ptr %142, !tbaa !2
-  %tmp1 = trunc i32 %143 to i16
-  %150 = icmp eq i16 %tmp1, 16514
-  br i1 %150, label %b12, label %b14
+  %118 = zext i8 %byte to i16
+  %119 = shl nuw nsw i16 %118, 7
+  %120 = icmp eq i16 %113, -16256
+  %121 = zext i1 %120 to i16
+  %122 = add nuw nsw i16 %116, %121
+  %123 = add nuw i16 %122, %119
+  %124 = getelementptr i8, ptr @"SP%", i16 %113
+  %125 = getelementptr i8, ptr %124, i16 -32768
+  store i16 %123, ptr %125, !tbaa !4
+  %126 = add nuw nsw i32 %114, 2
+  %127 = add nsw i16 %113, 2
+  %exitcond = icmp eq i16 %127, 0
+  br i1 %exitcond, label %b11, label %b10
 
 b11:
   call cc 1000 addrspace(1) void @llrm.qb.B$CLOS(i16 0)
-  br label %b18
+  br label %b21
 
-b12:
-  %151 = add nuw i16 %149, 1
-  store i16 %151, ptr %142, !tbaa !2
-  br label %b14
+b21:
+  %128 = phi i16 [ %142, %b21 ], [ -278, %b11 ]
+  %129 = phi i16 [ %141, %b21 ], [ 0, %b11 ]
+  %130 = phi i16 [ %140, %b21 ], [ 180, %b11 ]
+  %131 = add i16 %128, 98
+  %132 = srem i16 %128, 99
+  %133 = add i16 %130, %132
+  %134 = add i16 %133, 98
+  %135 = add i16 %134, %131
+  %136 = getelementptr i8, ptr @"DT%", i16 %129
+  %137 = getelementptr i8, ptr %136, i16 24
+  store i16 %135, ptr %137, !tbaa !4
+  %138 = mul i16 %135, 100
+  %139 = getelementptr i8, ptr @"DT100%", i16 %129
+  store i16 %138, ptr %139, !tbaa !4
+  %140 = add nsw i16 %130, -1
+  %141 = add nuw nsw i16 %129, 2
+  %142 = add nuw nsw i16 %128, 1
+  %exitcond1 = icmp eq i16 %140, 0
+  br i1 %exitcond1, label %143, label %b21
 
-b14:
-  %152 = add nuw nsw i32 %143, 2
-  %tmp = trunc i32 %152 to i16
-  %153 = getelementptr i8, ptr %142, i16 2
-  %exitcond9 = icmp eq i16 %tmp, -32766
-  br i1 %exitcond9, label %b11, label %141
+143:
+  br label %b30
 
-b18:
-  %154 = phi i16 [ %167, %b18 ], [ -278, %b11 ]
-  %155 = phi i16 [ %166, %b18 ], [ -360, %b11 ]
-  %156 = freeze i16 %154
-  %157 = srem i16 %156, 99
-  %158 = sub i16 %157, %156
-  %159 = add i16 %154, %158
-  %160 = add i16 %159, 98
-  %161 = getelementptr i8, ptr @"DT%", i16 %155
-  %162 = getelementptr i8, ptr %161, i16 384
-  store i16 %160, ptr %162, !tbaa !2
-  %163 = mul i16 %160, 100
-  %164 = getelementptr i8, ptr @"DT100%", i16 %155
-  %165 = getelementptr i8, ptr %164, i16 360
-  store i16 %163, ptr %165, !tbaa !2
-  %166 = add nsw i16 %155, 2
-  %167 = add nuw nsw i16 %154, 1
-  %exitcond8 = icmp eq i16 %166, 0
-  br i1 %exitcond8, label %168, label %b18
+b30:
+  %144 = phi i16 [ 0, %143 ], [ %159, %b30 ]
+  %145 = phi i16 [ 181, %143 ], [ %158, %b30 ]
+  %146 = phi i16 [ %157, %b30 ], [ 0, %143 ]
+  %147 = add i16 %146, -1
+  %148 = srem i16 %147, 99
+  %149 = add i16 %145, %148
+  %150 = add i16 %149, -180
+  %151 = add nsw i16 %150, %146
+  %152 = getelementptr i8, ptr @"DT%", i16 %144
+  %153 = getelementptr i8, ptr %152, i16 384
+  store i16 %151, ptr %153, !tbaa !4
+  %154 = mul nsw i16 %151, 100
+  %155 = getelementptr i8, ptr @"DT100%", i16 %144
+  %156 = getelementptr i8, ptr %155, i16 360
+  store i16 %154, ptr %156, !tbaa !4
+  %157 = add nuw nsw i16 %146, 1
+  %158 = add nsw i16 %145, -1
+  %159 = add nuw nsw i16 %144, 2
+  %exitcond2 = icmp eq i16 %158, 0
+  br i1 %exitcond2, label %160, label %b30
 
-168:
-  br label %b31
+160:
+  br label %b36
 
-b31:
-  %169 = phi i16 [ -362, %168 ], [ %182, %b31 ]
-  %170 = phi i16 [ %181, %b31 ], [ 0, %168 ]
-  %171 = add i16 %170, -1
-  %172 = freeze i16 %171
-  %173 = srem i16 %172, 99
-  %174 = sub i16 %173, %172
-  %175 = add i16 %170, %174
-  %176 = getelementptr i8, ptr @"DT%", i16 %169
-  %177 = getelementptr i8, ptr %176, i16 746
-  store i16 %175, ptr %177, !tbaa !2
-  %178 = mul i16 %175, 100
-  %179 = getelementptr i8, ptr @"DT100%", i16 %169
-  %180 = getelementptr i8, ptr %179, i16 722
-  store i16 %178, ptr %180, !tbaa !2
-  %181 = add nuw nsw i16 %170, 1
-  %182 = add nsw i16 %169, 2
-  %exitcond7 = icmp eq i16 %182, 0
-  br i1 %exitcond7, label %183, label %b31
+b36:
+  %161 = phi i16 [ -2318, %160 ], [ %173, %b39 ]
+  %162 = phi i16 [ %172, %b39 ], [ -640, %160 ]
+  %163 = sitofp i16 %162 to float
+  %164 = fmul float %163, 6.250000e-02
+  %165 = call float @llvm.fabs.f32(float %164)
+  %166 = fcmp ogt float %165, 0x41E0000000000000
+  br i1 %166, label %b38, label %b39, !prof !83
 
-183:
-  br label %b44
+b38:
+  call cc 1000 addrspace(1) void @llrm.qb.B$SERR(i16 5) cold
+  unreachable
 
-b44:
-  %184 = phi i16 [ -2318, %183 ], [ %196, %b47 ]
-  %185 = phi i16 [ %195, %b47 ], [ -640, %183 ]
-  %186 = sitofp i16 %185 to float
-  %187 = fmul float %186, 6.250000e-02
-  %188 = call float @llvm.fabs.f32(float %187)
-  %189 = fcmp ogt float %188, 0x41E0000000000000
-  br i1 %189, label %b46, label %b47
+b39:
+  %167 = call float @llvm.sin.f32(float %164)
+  %168 = fmul float %167, 3.100000e+01
+  %169 = call i16 @llvm.lrint.i16.f32(float %168)
+  %170 = getelementptr i8, ptr @"FSIN2%", i16 %161
+  %171 = getelementptr i8, ptr %170, i16 2318
+  store i16 %169, ptr %171, !tbaa !4
+  %172 = add nsw i16 %162, 1
+  %173 = add nsw i16 %161, 2
+  %exitcond3 = icmp eq i16 %173, 0
+  br i1 %exitcond3, label %174, label %b36
+
+174:
+  br label %b43
+
+b43:
+  %175 = phi i16 [ -2712, %174 ], [ %187, %b46 ]
+  %176 = phi i16 [ %186, %b46 ], [ -640, %174 ]
+  %177 = sitofp i16 %176 to float
+  %178 = fdiv float %177, 6.300000e+01
+  %179 = call float @llvm.fabs.f32(float %178)
+  %180 = fcmp ogt float %179, 0x41E0000000000000
+  br i1 %180, label %b45, label %b46, !prof !83
+
+b45:
+  call cc 1000 addrspace(1) void @llrm.qb.B$SERR(i16 5) cold
+  unreachable
 
 b46:
-  call cc 1000 addrspace(1) void @llrm.qb.B$SERR(i16 5) cold
-  unreachable
+  %181 = call float @llvm.sin.f32(float %178)
+  %182 = fmul float %181, 7.500000e+01
+  %183 = call i16 @llvm.lrint.i16.f32(float %182)
+  %184 = getelementptr i8, ptr @"FSIN3%", i16 %175
+  %185 = getelementptr i8, ptr %184, i16 2712
+  store i16 %183, ptr %185, !tbaa !4
+  %186 = add nsw i16 %176, 1
+  %187 = add nsw i16 %175, 2
+  %exitcond4 = icmp eq i16 %187, 0
+  br i1 %exitcond4, label %188, label %b43
 
-b47:
-  %190 = call float @llvm.sin.f32(float %187)
-  %191 = fmul float %190, 3.100000e+01
-  %192 = call i16 @llvm.lrint.i16.f32(float %191)
-  %193 = getelementptr i8, ptr @"FSIN2%", i16 %184
-  %194 = getelementptr i8, ptr %193, i16 2318
-  store i16 %192, ptr %194, !tbaa !2
-  %195 = add nsw i16 %185, 1
-  %196 = add nsw i16 %184, 2
-  %exitcond6 = icmp eq i16 %196, 0
-  br i1 %exitcond6, label %197, label %b44
+188:
+  br label %b50
+
+b50:
+  %189 = phi i16 [ -674, %188 ], [ %196, %b50 ]
+  %190 = phi i16 [ %195, %b50 ], [ -168, %188 ]
+  %191 = lshr i16 %190, 1
+  %192 = and i16 %191, 127
+  %193 = getelementptr i8, ptr @"MOD256128%", i16 %189
+  %194 = getelementptr i8, ptr %193, i16 674
+  store i16 %192, ptr %194, !tbaa !4
+  %195 = add nsw i16 %190, 1
+  %196 = add nsw i16 %189, 2
+  %exitcond5 = icmp eq i16 %196, 0
+  br i1 %exitcond5, label %197, label %b50
 
 197:
-  br label %b51
+  br label %b52
 
-b51:
-  %198 = phi i16 [ -1356, %197 ], [ %211, %b54 ]
-  %199 = phi i16 [ -2712, %197 ], [ %210, %b54 ]
-  %200 = add i16 %198, 716
-  %201 = sitofp i16 %200 to float
-  %202 = fdiv float %201, 6.300000e+01
-  %203 = call float @llvm.fabs.f32(float %202)
-  %204 = fcmp ogt float %203, 0x41E0000000000000
-  br i1 %204, label %b53, label %b54
+b52:
+  %198 = call cc 1000 addrspace(1) ptr @llrm.qb.B$INKY()
+  %199 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr %198, ptr @$string240)
+  %200 = icmp ne i16 %199, 0
+  br i1 %200, label %b52, label %201
 
-b53:
-  call cc 1000 addrspace(1) void @llrm.qb.B$SERR(i16 5) cold
-  unreachable
+201:
+  %202 = getelementptr i8, ptr @"FSIN2%", i16 1280
+  br label %b56
 
-b54:
-  %205 = call float @llvm.sin.f32(float %202)
-  %206 = fmul float %205, 7.500000e+01
-  %207 = call i16 @llvm.lrint.i16.f32(float %206)
-  %208 = getelementptr i8, ptr @"FSIN3%", i16 %199
-  %209 = getelementptr i8, ptr %208, i16 2712
-  store i16 %207, ptr %209, !tbaa !2
-  %210 = add nsw i16 %199, 2
-  %211 = add nsw i16 %198, 1
-  %exitcond5 = icmp eq i16 %210, 0
-  br i1 %exitcond5, label %212, label %b51
+b56:
+  %203 = phi i16 [ 0, %201 ], [ %108, %b132 ], [ %108, %b108 ]
+  %204 = phi i16 [ 0, %201 ], [ %226, %b132 ], [ %226, %b108 ]
+  %205 = phi i16 [ 0, %201 ], [ %spec.store.select1, %b132 ], [ %spec.store.select1, %b108 ]
+  %206 = phi i16 [ 0, %201 ], [ %spec.store.select, %b132 ], [ %spec.store.select, %b108 ]
+  %207 = phi i16 [ 0, %201 ], [ %216, %b132 ], [ %216, %b108 ]
+  %208 = phi i16 [ 0, %201 ], [ %94, %b132 ], [ %94, %b108 ]
+  %209 = phi i16 [ 0, %201 ], [ %92, %b132 ], [ %92, %b108 ]
+  %210 = phi i16 [ 134, %201 ], [ %224, %b132 ], [ %224, %b108 ]
+  %211 = phi float [ 0.000000e+00, %201 ], [ %222, %b132 ], [ %222, %b108 ]
+  %212 = phi float [ 0.000000e+00, %201 ], [ %335, %b132 ], [ %335, %b108 ]
+  %213 = phi float [ -9.600000e+01, %201 ], [ %336, %b132 ], [ %336, %b108 ]
+  %214 = phi float [ 1.000000e+00, %201 ], [ %101, %b132 ], [ %101, %b108 ]
+  %215 = phi float [ 9.100000e+01, %201 ], [ %96, %b132 ], [ %96, %b108 ]
+  %216 = add i16 %207, 1
+  %217 = add i16 %206, 1
+  %218 = add i16 %205, 1
+  %219 = icmp eq i16 %217, 101
+  %spec.store.select = select i1 %219, i16 0, i16 %217
+  %220 = icmp eq i16 %218, 396
+  %spec.store.select1 = select i1 %220, i16 0, i16 %218
+  %221 = icmp eq i16 %216, 26
+  %222 = select i1 %221, float 0x3F947AE140000000, float %211
+  %223 = icmp eq i16 %216, 102
+  %224 = select i1 %223, i16 654, i16 %210
+  %225 = icmp eq i16 %216, 128
+  %226 = select i1 %225, i16 1, i16 %204
+  %227 = icmp slt i16 %209, 26
+  br i1 %227, label %b73, label %b2
 
-212:
-  br label %b58
-
-b58:
-  %213 = phi i16 [ -337, %212 ], [ %221, %b58 ]
-  %214 = phi i16 [ -674, %212 ], [ %220, %b58 ]
-  %215 = add i16 %213, 169
-  %216 = lshr i16 %215, 1
-  %217 = and i16 %216, 127
-  %218 = getelementptr i8, ptr @"MOD256128%", i16 %214
-  %219 = getelementptr i8, ptr %218, i16 674
-  store i16 %217, ptr %219, !tbaa !2
-  %220 = add nsw i16 %214, 2
-  %221 = add nsw i16 %213, 1
-  %exitcond4 = icmp eq i16 %220, 0
-  br i1 %exitcond4, label %222, label %b58
-
-222:
-  br label %b60
-
-b60:
-  %223 = call cc 1000 addrspace(1) ptr @llrm.qb.B$INKY()
-  %224 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr %223, ptr @$string240)
-  %225 = icmp ne i16 %224, 0
-  br i1 %225, label %b60, label %226
-
-226:
-  %227 = getelementptr i8, ptr @"FSIN2%", i16 1280
-  br label %b64
-
-b64:
-  %228 = phi i16 [ %136, %b140 ], [ %136, %401 ], [ 0, %226 ]
-  %229 = phi i16 [ %251, %b140 ], [ %251, %401 ], [ 0, %226 ]
-  %230 = phi i16 [ %spec.store.select1, %b140 ], [ %spec.store.select1, %401 ], [ 0, %226 ]
-  %231 = phi i16 [ %spec.store.select, %b140 ], [ %spec.store.select, %401 ], [ 0, %226 ]
-  %232 = phi i16 [ %241, %b140 ], [ %241, %401 ], [ 0, %226 ]
-  %233 = phi i16 [ %118, %b140 ], [ %118, %401 ], [ 0, %226 ]
-  %234 = phi i16 [ %116, %b140 ], [ %116, %401 ], [ 0, %226 ]
-  %235 = phi i16 [ %249, %b140 ], [ %249, %401 ], [ 134, %226 ]
-  %236 = phi float [ %247, %b140 ], [ %247, %401 ], [ 0.000000e+00, %226 ]
-  %237 = phi float [ %368, %b140 ], [ %368, %401 ], [ 0.000000e+00, %226 ]
-  %238 = phi float [ %369, %b140 ], [ %369, %401 ], [ -9.600000e+01, %226 ]
-  %239 = phi float [ %129, %b140 ], [ %129, %401 ], [ 1.000000e+00, %226 ]
-  %240 = phi float [ %120, %b140 ], [ %120, %401 ], [ 9.100000e+01, %226 ]
-  %241 = add i16 %232, 1
-  %242 = add i16 %231, 1
-  %243 = add i16 %230, 1
-  %244 = icmp eq i16 %242, 101
-  %spec.store.select = select i1 %244, i16 0, i16 %242
-  %245 = icmp eq i16 %243, 396
-  %spec.store.select1 = select i1 %245, i16 0, i16 %243
-  %246 = icmp eq i16 %241, 26
-  %247 = select i1 %246, float 0x3F947AE140000000, float %236
-  %248 = icmp eq i16 %241, 102
-  %249 = select i1 %248, i16 654, i16 %235
-  %250 = icmp eq i16 %241, 128
-  %251 = select i1 %250, i16 1, i16 %229
-  %252 = icmp slt i16 %234, 26
-  br i1 %252, label %b81, label %b2
-
-b81:
-  %253 = add nsw i16 %234, 1
+b73:
+  %228 = add nsw i16 %209, 1
   call void @llrm.ia16.out.i8(i16 968, i8 0) memory(inaccessiblemem: readwrite)
-  %254 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"R%", i16 2), !tbaa !2
-  %255 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"R%", i16 10), !tbaa !2
-  %256 = inttoptr i16 %254 to ptr addrspace(2)
-  %257 = addrspacecast ptr addrspace(2) %256 to ptr addrspace(1)
-  %258 = sitofp i16 %253 to float
-  %259 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"G%", i16 2), !tbaa !2
-  %260 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"G%", i16 10), !tbaa !2
-  %261 = inttoptr i16 %259 to ptr addrspace(2)
-  %262 = addrspacecast ptr addrspace(2) %261 to ptr addrspace(1)
-  %263 = getelementptr i8, ptr addrspace(1) %262, i16 %260
-  %264 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"B%", i16 2), !tbaa !2
-  %265 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"B%", i16 10), !tbaa !2
-  %266 = inttoptr i16 %264 to ptr addrspace(2)
-  %267 = addrspacecast ptr addrspace(2) %266 to ptr addrspace(1)
-  %268 = getelementptr i8, ptr addrspace(1) %267, i16 %265
-  %269 = getelementptr i8, ptr addrspace(1) %257, i16 %255
-  br label %b88
+  %229 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"R%", i16 2), !tbaa !2
+  %230 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"R%", i16 10), !tbaa !2
+  %231 = inttoptr i16 %229 to ptr addrspace(2), !llrm.descriptor !103
+  %232 = addrspacecast ptr addrspace(2) %231 to ptr addrspace(1)
+  %233 = sitofp i16 %228 to float
+  %234 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"G%", i16 2), !tbaa !2
+  %235 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"G%", i16 10), !tbaa !2
+  %236 = inttoptr i16 %234 to ptr addrspace(2), !llrm.descriptor !103
+  %237 = addrspacecast ptr addrspace(2) %236 to ptr addrspace(1)
+  %238 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"B%", i16 2), !tbaa !2
+  %239 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"B%", i16 10), !tbaa !2
+  %240 = inttoptr i16 %238 to ptr addrspace(2), !llrm.descriptor !103
+  %241 = addrspacecast ptr addrspace(2) %240 to ptr addrspace(1)
+  %242 = getelementptr i8, ptr addrspace(1) %241, i16 520
+  %243 = getelementptr i8, ptr addrspace(1) %242, i16 %239
+  %244 = getelementptr i8, ptr addrspace(1) %237, i16 520
+  %245 = getelementptr i8, ptr addrspace(1) %244, i16 %235
+  %246 = getelementptr i8, ptr addrspace(1) %232, i16 520
+  %247 = getelementptr i8, ptr addrspace(1) %246, i16 %230
+  br label %b80
 
-b88:
-  %270 = phi i16 [ -10, %b81 ], [ %304, %b88 ]
-  %271 = shl nsw i16 %270, 1
-  %272 = getelementptr i8, ptr addrspace(1) %269, i16 %271
-  %273 = getelementptr i8, ptr addrspace(1) %272, i16 20
-  %274 = load i16, ptr addrspace(1) %273, !tbaa !60
-  %275 = add i16 %274, -63
-  %276 = sitofp i16 %275 to float
-  %277 = fdiv float %276, 2.600000e+01
-  %278 = fmul float %277, %258
-  %279 = fadd float %278, 6.300000e+01
-  %280 = call i16 @llvm.lrint.i16.f32(float %279)
-  %281 = trunc i16 %280 to i8
-  call void @llrm.ia16.out.i8(i16 969, i8 %281) memory(inaccessiblemem: readwrite)
-  %282 = shl nsw i16 %270, 1
-  %283 = getelementptr i8, ptr addrspace(1) %263, i16 %282
-  %284 = getelementptr i8, ptr addrspace(1) %283, i16 20
-  %285 = load i16, ptr addrspace(1) %284, !tbaa !62
-  %286 = add i16 %285, -63
-  %287 = sitofp i16 %286 to float
-  %288 = fdiv float %287, 2.600000e+01
-  %289 = fmul float %288, %258
-  %290 = fadd float %289, 6.300000e+01
-  %291 = call i16 @llvm.lrint.i16.f32(float %290)
-  %292 = trunc i16 %291 to i8
-  call void @llrm.ia16.out.i8(i16 969, i8 %292) memory(inaccessiblemem: readwrite)
-  %293 = shl nsw i16 %270, 1
-  %294 = getelementptr i8, ptr addrspace(1) %268, i16 %293
-  %295 = getelementptr i8, ptr addrspace(1) %294, i16 20
-  %296 = load i16, ptr addrspace(1) %295, !tbaa !64
-  %297 = add i16 %296, -63
-  %298 = sitofp i16 %297 to float
-  %299 = fdiv float %298, 2.600000e+01
-  %300 = fmul float %299, %258
-  %301 = fadd float %300, 6.300000e+01
-  %302 = call i16 @llvm.lrint.i16.f32(float %301)
-  %303 = trunc i16 %302 to i8
-  call void @llrm.ia16.out.i8(i16 969, i8 %303) memory(inaccessiblemem: readwrite)
-  %304 = add nsw i16 %270, 10
-  %305 = icmp samesign ult i16 %304, 246
-  br i1 %305, label %b88, label %b2
+b80:
+  %248 = phi i16 [ %276, %b80 ], [ -520, %b73 ]
+  %249 = getelementptr i8, ptr addrspace(1) %247, i16 %248
+  %250 = load i16, ptr addrspace(1) %249, !tbaa !64
+  %251 = add i16 %250, -63
+  %252 = sitofp i16 %251 to float
+  %253 = fdiv float %252, 2.600000e+01
+  %254 = fmul float %253, %233
+  %255 = fadd float %254, 6.300000e+01
+  %256 = call i16 @llvm.lrint.i16.f32(float %255)
+  %257 = trunc i16 %256 to i8
+  call void @llrm.ia16.out.i8(i16 969, i8 %257) memory(inaccessiblemem: readwrite)
+  %258 = getelementptr i8, ptr addrspace(1) %245, i16 %248
+  %259 = load i16, ptr addrspace(1) %258, !tbaa !66
+  %260 = add i16 %259, -63
+  %261 = sitofp i16 %260 to float
+  %262 = fdiv float %261, 2.600000e+01
+  %263 = fmul float %262, %233
+  %264 = fadd float %263, 6.300000e+01
+  %265 = call i16 @llvm.lrint.i16.f32(float %264)
+  %266 = trunc i16 %265 to i8
+  call void @llrm.ia16.out.i8(i16 969, i8 %266) memory(inaccessiblemem: readwrite)
+  %267 = getelementptr i8, ptr addrspace(1) %243, i16 %248
+  %268 = load i16, ptr addrspace(1) %267, !tbaa !68
+  %269 = add i16 %268, -63
+  %270 = sitofp i16 %269 to float
+  %271 = fdiv float %270, 2.600000e+01
+  %272 = fmul float %271, %233
+  %273 = fadd float %272, 6.300000e+01
+  %274 = call i16 @llvm.lrint.i16.f32(float %273)
+  %275 = trunc i16 %274 to i8
+  call void @llrm.ia16.out.i8(i16 969, i8 %275) memory(inaccessiblemem: readwrite)
+  %276 = add nsw i16 %248, 20
+  %exitcond6 = icmp eq i16 %276, 0
+  br i1 %exitcond6, label %b2, label %b80
 
-b92:
-  %306 = icmp slt i16 %233, 26
-  br i1 %306, label %b94, label %b6
+b84:
+  %277 = icmp slt i16 %208, 26
+  br i1 %277, label %b86, label %b6
 
-b94:
-  %307 = add nsw i16 %233, 1
+b86:
+  %278 = add nsw i16 %208, 1
   call void @llrm.ia16.out.i8(i16 968, i8 0) memory(inaccessiblemem: readwrite)
-  %308 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"R%", i16 2), !tbaa !2
-  %309 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"R%", i16 10), !tbaa !2
-  %310 = inttoptr i16 %308 to ptr addrspace(2)
-  %311 = addrspacecast ptr addrspace(2) %310 to ptr addrspace(1)
-  %312 = sitofp i16 %307 to float
-  %313 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"G%", i16 2), !tbaa !2
-  %314 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"G%", i16 10), !tbaa !2
-  %315 = inttoptr i16 %313 to ptr addrspace(2)
-  %316 = addrspacecast ptr addrspace(2) %315 to ptr addrspace(1)
-  %317 = getelementptr i8, ptr addrspace(1) %316, i16 %314
-  %318 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"B%", i16 2), !tbaa !2
-  %319 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"B%", i16 10), !tbaa !2
-  %320 = inttoptr i16 %318 to ptr addrspace(2)
-  %321 = addrspacecast ptr addrspace(2) %320 to ptr addrspace(1)
-  %322 = getelementptr i8, ptr addrspace(1) %321, i16 %319
-  %323 = getelementptr i8, ptr addrspace(1) %311, i16 %309
-  br label %b101
+  %279 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"R%", i16 2), !tbaa !2
+  %280 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"R%", i16 10), !tbaa !2
+  %281 = inttoptr i16 %279 to ptr addrspace(2), !llrm.descriptor !103
+  %282 = addrspacecast ptr addrspace(2) %281 to ptr addrspace(1)
+  %283 = sitofp i16 %278 to float
+  %284 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"G%", i16 2), !tbaa !2
+  %285 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"G%", i16 10), !tbaa !2
+  %286 = inttoptr i16 %284 to ptr addrspace(2), !llrm.descriptor !103
+  %287 = addrspacecast ptr addrspace(2) %286 to ptr addrspace(1)
+  %288 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"B%", i16 2), !tbaa !2
+  %289 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"B%", i16 10), !tbaa !2
+  %290 = inttoptr i16 %288 to ptr addrspace(2), !llrm.descriptor !103
+  %291 = addrspacecast ptr addrspace(2) %290 to ptr addrspace(1)
+  %292 = getelementptr i8, ptr addrspace(1) %291, i16 520
+  %293 = getelementptr i8, ptr addrspace(1) %292, i16 %289
+  %294 = getelementptr i8, ptr addrspace(1) %287, i16 520
+  %295 = getelementptr i8, ptr addrspace(1) %294, i16 %285
+  %296 = getelementptr i8, ptr addrspace(1) %282, i16 520
+  %297 = getelementptr i8, ptr addrspace(1) %296, i16 %280
+  br label %b93
+
+b93:
+  %298 = phi i16 [ %329, %b93 ], [ -520, %b86 ]
+  %299 = getelementptr i8, ptr addrspace(1) %297, i16 %298
+  %300 = load i16, ptr addrspace(1) %299, !tbaa !64
+  %301 = sub i16 0, %300
+  %302 = sitofp i16 %301 to float
+  %303 = fdiv float %302, 2.600000e+01
+  %304 = fmul float %303, %283
+  %305 = sitofp i16 %300 to float
+  %306 = fadd float %304, %305
+  %307 = call i16 @llvm.lrint.i16.f32(float %306)
+  %308 = trunc i16 %307 to i8
+  call void @llrm.ia16.out.i8(i16 969, i8 %308) memory(inaccessiblemem: readwrite)
+  %309 = getelementptr i8, ptr addrspace(1) %295, i16 %298
+  %310 = load i16, ptr addrspace(1) %309, !tbaa !66
+  %311 = sub i16 0, %310
+  %312 = sitofp i16 %311 to float
+  %313 = fdiv float %312, 2.600000e+01
+  %314 = fmul float %313, %283
+  %315 = sitofp i16 %310 to float
+  %316 = fadd float %314, %315
+  %317 = call i16 @llvm.lrint.i16.f32(float %316)
+  %318 = trunc i16 %317 to i8
+  call void @llrm.ia16.out.i8(i16 969, i8 %318) memory(inaccessiblemem: readwrite)
+  %319 = getelementptr i8, ptr addrspace(1) %293, i16 %298
+  %320 = load i16, ptr addrspace(1) %319, !tbaa !68
+  %321 = sub i16 0, %320
+  %322 = sitofp i16 %321 to float
+  %323 = fdiv float %322, 2.600000e+01
+  %324 = fmul float %323, %283
+  %325 = sitofp i16 %320 to float
+  %326 = fadd float %324, %325
+  %327 = call i16 @llvm.lrint.i16.f32(float %326)
+  %328 = trunc i16 %327 to i8
+  call void @llrm.ia16.out.i8(i16 969, i8 %328) memory(inaccessiblemem: readwrite)
+  %329 = add nsw i16 %298, 20
+  %exitcond7 = icmp eq i16 %329, 0
+  br i1 %exitcond7, label %b3, label %b93
+
+b98:
+  %330 = fsub float %105, %103
+  %331 = fpround float %330 to float
+  %332 = fneg float %103
+  %333 = fmul float %332, 0x3FE99999A0000000
+  %334 = fpround float %333 to float
+  br label %b100
+
+b100:
+  %335 = phi float [ %334, %b98 ], [ %103, %b3 ]
+  %336 = phi float [ %331, %b98 ], [ %105, %b3 ]
+  %337 = call i16 @llvm.lrint.i16.f32(float %96)
+  %338 = call i16 @llvm.lrint.i16.f32(float %336)
+  %339 = add i16 %338, -63
+  %340 = icmp ult i16 %339, -127
+  br i1 %340, label %b103, label %b101
 
 b101:
-  %324 = phi i16 [ -10, %b94 ], [ %361, %b101 ]
-  %325 = shl nsw i16 %324, 1
-  %326 = getelementptr i8, ptr addrspace(1) %323, i16 %325
-  %327 = getelementptr i8, ptr addrspace(1) %326, i16 20
-  %328 = load i16, ptr addrspace(1) %327, !tbaa !60
-  %329 = sub i16 0, %328
-  %330 = sitofp i16 %329 to float
-  %331 = fdiv float %330, 2.600000e+01
-  %332 = fmul float %331, %312
-  %333 = sitofp i16 %328 to float
-  %334 = fadd float %332, %333
-  %335 = call i16 @llvm.lrint.i16.f32(float %334)
-  %336 = trunc i16 %335 to i8
-  call void @llrm.ia16.out.i8(i16 969, i8 %336) memory(inaccessiblemem: readwrite)
-  %337 = shl nsw i16 %324, 1
-  %338 = getelementptr i8, ptr addrspace(1) %317, i16 %337
-  %339 = getelementptr i8, ptr addrspace(1) %338, i16 20
-  %340 = load i16, ptr addrspace(1) %339, !tbaa !62
-  %341 = sub i16 0, %340
-  %342 = sitofp i16 %341 to float
-  %343 = fdiv float %342, 2.600000e+01
-  %344 = fmul float %343, %312
-  %345 = sitofp i16 %340 to float
-  %346 = fadd float %344, %345
-  %347 = call i16 @llvm.lrint.i16.f32(float %346)
-  %348 = trunc i16 %347 to i8
-  call void @llrm.ia16.out.i8(i16 969, i8 %348) memory(inaccessiblemem: readwrite)
-  %349 = shl nsw i16 %324, 1
-  %350 = getelementptr i8, ptr addrspace(1) %322, i16 %349
-  %351 = getelementptr i8, ptr addrspace(1) %350, i16 20
-  %352 = load i16, ptr addrspace(1) %351, !tbaa !64
-  %353 = sub i16 0, %352
-  %354 = sitofp i16 %353 to float
-  %355 = fdiv float %354, 2.600000e+01
-  %356 = fmul float %355, %312
-  %357 = sitofp i16 %352 to float
-  %358 = fadd float %356, %357
-  %359 = call i16 @llvm.lrint.i16.f32(float %358)
-  %360 = trunc i16 %359 to i8
-  call void @llrm.ia16.out.i8(i16 969, i8 %360) memory(inaccessiblemem: readwrite)
-  %361 = add nsw i16 %324, 10
-  %362 = icmp samesign ult i16 %361, 246
-  br i1 %362, label %b101, label %b3
+  %341 = mul nsw i16 %339, -128
+  %342 = add nsw i16 %341, -1
+  br label %b103
 
-b106:
-  %363 = fsub float %133, %131
-  %364 = fpround float %363 to float
-  %365 = fneg float %131
-  %366 = fmul float %365, 0x3FE99999A0000000
-  %367 = fpround float %366 to float
-  br label %b108
+b103:
+  %343 = phi i16 [ %342, %b101 ], [ -1, %b100 ]
+  %344 = add i16 %338, -64
+  %345 = add i16 %338, 65
+  %346 = add i16 %337, -64
+  %347 = add i16 %337, 65
+  %invariant.gep3 = getelementptr [2 x i8], ptr @"FSIN3%", i16 %spec.store.select1
+  %348 = add i16 %337, -63
+  %349 = mul i16 %spec.store.select, -2
+  %350 = getelementptr i8, ptr %202, i16 %349
+  %351 = shl i16 %spec.store.select1, 1
+  br label %b107
+
+b107:
+  %352 = phi ptr [ %112, %b5 ], [ %202, %b103 ]
+  %353 = phi ptr [ %111, %b5 ], [ %350, %b103 ]
+  %354 = phi i16 [ %343, %b103 ], [ %109, %b5 ]
+  %355 = phi i16 [ 0, %b103 ], [ %110, %b5 ]
+  %356 = phi i16 [ %203, %b103 ], [ %108, %b5 ]
+  %357 = mul nuw nsw i16 %355, 20
+  %358 = add nuw nsw i16 %357, -24576
+  store i16 %358, ptr @b$seg, !tbaa !2
+  %359 = icmp sgt i16 %355, %344
+  %360 = icmp slt i16 %355, %345
+  %361 = and i1 %359, %360
+  br i1 %361, label %362, label %365
+
+362:
+  %363 = mul i16 %354, 2
+  %364 = getelementptr i8, ptr @"SP%", i16 %363
+  br label %b122
+
+365:
+  %gep3 = getelementptr [2 x i8], ptr %invariant.gep3, i16 %355
+  br label %b116
 
 b108:
-  %368 = phi float [ %367, %b106 ], [ %131, %b3 ]
-  %369 = phi float [ %364, %b106 ], [ %133, %b3 ]
-  %370 = call i16 @llvm.lrint.i16.f32(float %120)
-  %371 = call i16 @llvm.lrint.i16.f32(float %369)
-  %372 = add i16 %371, -63
-  %373 = ashr i16 %372, 15
-  %374 = icmp sgt i16 %372, -128
-  %375 = select i1 %374, i16 %373, i16 0
-  %376 = icmp eq i16 %375, 0
-  %377 = mul i16 %372, -128
-  %378 = add i16 %377, -1
-  %379 = select i1 %376, i16 -1, i16 %378
-  %380 = add i16 %371, -64
-  %381 = add i16 %371, 65
-  %382 = add i16 %370, -64
-  %383 = add i16 %370, 65
-  %invariant.gep3 = getelementptr [2 x i8], ptr @"FSIN3%", i16 %spec.store.select1
-  %384 = add i16 %370, -63
-  %385 = mul i16 %spec.store.select, -2
-  %386 = getelementptr i8, ptr %227, i16 %385
-  %387 = shl i16 %spec.store.select1, 1
-  br label %b115
-
-b115:
-  %388 = phi ptr [ %140, %b5 ], [ %227, %b108 ]
-  %389 = phi ptr [ %139, %b5 ], [ %386, %b108 ]
-  %390 = phi i16 [ %379, %b108 ], [ %137, %b5 ]
-  %391 = phi i16 [ 0, %b108 ], [ %138, %b5 ]
-  %392 = phi i16 [ %228, %b108 ], [ %136, %b5 ]
-  %393 = mul nuw nsw i16 %391, 20
-  %394 = add nuw nsw i16 %393, -24576
-  store i16 %394, ptr @b$seg, !tbaa !2
-  %395 = icmp sgt i16 %391, %380
-  %396 = icmp slt i16 %391, %381
-  %397 = and i1 %395, %396
-  br i1 %397, label %398, label %b119
-
-398:
-  br label %b130
+  %366 = load i16, ptr @"XIT%", !tbaa !2
+  switch i16 %366, label %b56 [
+    i16 0, label %b130
+    i16 1, label %b6
+  ]
 
 b116:
-  %399 = load i16, ptr @"XIT%", !tbaa !2
-  %400 = icmp eq i16 %399, 0
-  br i1 %400, label %491, label %401
+  %367 = phi i16 [ 0, %365 ], [ %400, %b116 ]
+  %368 = shl nuw nsw i16 %367, 1
+  %369 = getelementptr i8, ptr @"FSIN2%", i16 %368
+  %370 = getelementptr i8, ptr %369, i16 1280
+  %371 = load i16, ptr %370, !tbaa !4
+  %372 = getelementptr i8, ptr %gep3, i16 1280
+  %373 = load i16, ptr %372, !tbaa !4
+  %374 = shl nuw nsw i16 %367, 1
+  %375 = getelementptr i8, ptr %352, i16 %374
+  %376 = load i16, ptr %375, !tbaa !4
+  %377 = shl nuw nsw i16 %367, 1
+  %378 = getelementptr i8, ptr @"FSIN3%", i16 %351
+  %379 = getelementptr i8, ptr %378, i16 %377
+  %380 = getelementptr i8, ptr %379, i16 1280
+  %381 = load i16, ptr %380, !tbaa !4
+  %382 = shl nuw nsw i16 %367, 1
+  %383 = getelementptr i8, ptr %353, i16 %382
+  %384 = load i16, ptr %383, !tbaa !4
+  %385 = sub i16 %381, %384
+  %386 = getelementptr [2 x i8], ptr @"FSIN2%", i16 %385
+  %387 = getelementptr i8, ptr %386, i16 1280
+  %388 = load i16, ptr %387, !tbaa !4
+  %389 = getelementptr [2 x i8], ptr @"MOD256128%", i16 %371
+  %390 = getelementptr [2 x i8], ptr %389, i16 %373
+  %391 = getelementptr [2 x i8], ptr %390, i16 %376
+  %392 = getelementptr [2 x i8], ptr %391, i16 %388
+  %393 = getelementptr i8, ptr %392, i16 336
+  %394 = load i16, ptr %393, !tbaa !4
+  %395 = trunc i16 %394 to i8
+  %396 = load i16, ptr @b$seg, !tbaa !2
+  %397 = inttoptr i16 %396 to ptr addrspace(2)
+  %398 = addrspacecast ptr addrspace(2) %397 to ptr addrspace(1)
+  %399 = getelementptr i8, ptr addrspace(1) %398, i16 %367
+  store volatile i8 %395, ptr addrspace(1) %399
+  %400 = add nuw nsw i16 %367, 1
+  %exitcond8 = icmp eq i16 %400, 320
+  br i1 %exitcond8, label %b5, label %b116
 
-401:
-  %402 = icmp eq i16 %399, 1
-  br i1 %402, label %b6, label %b64
-
-b119:
-  %gep3 = getelementptr [2 x i8], ptr %invariant.gep3, i16 %391
-  br label %b124
+b122:
+  %401 = phi ptr [ %416, %b126 ], [ %364, %362 ]
+  %402 = phi i16 [ %420, %b126 ], [ %354, %362 ]
+  %403 = phi i16 [ %456, %b126 ], [ 0, %362 ]
+  %404 = phi i16 [ %424, %b126 ], [ %356, %362 ]
+  %405 = icmp sgt i16 %403, %346
+  %406 = icmp slt i16 %403, %347
+  %407 = and i1 %405, %406
+  br i1 %407, label %b124, label %b126
 
 b124:
-  %403 = phi i16 [ 0, %b119 ], [ %436, %b124 ]
-  %404 = shl nuw nsw i16 %403, 1
-  %405 = getelementptr i8, ptr @"FSIN2%", i16 %404
-  %406 = getelementptr i8, ptr %405, i16 1280
-  %407 = load i16, ptr %406, !tbaa !2
-  %408 = getelementptr i8, ptr %gep3, i16 1280
-  %409 = load i16, ptr %408, !tbaa !2
-  %410 = shl nuw nsw i16 %403, 1
-  %411 = getelementptr i8, ptr %388, i16 %410
-  %412 = load i16, ptr %411, !tbaa !2
-  %413 = shl nuw nsw i16 %403, 1
-  %414 = getelementptr i8, ptr @"FSIN3%", i16 %387
-  %415 = getelementptr i8, ptr %414, i16 %413
-  %416 = getelementptr i8, ptr %415, i16 1280
-  %417 = load i16, ptr %416, !tbaa !2
-  %418 = shl nuw nsw i16 %403, 1
-  %419 = getelementptr i8, ptr %389, i16 %418
-  %420 = load i16, ptr %419, !tbaa !2
-  %421 = sub i16 %417, %420
-  %422 = getelementptr [2 x i8], ptr @"FSIN2%", i16 %421
-  %423 = getelementptr i8, ptr %422, i16 1280
-  %424 = load i16, ptr %423, !tbaa !2
-  %425 = getelementptr [2 x i8], ptr @"MOD256128%", i16 %407
-  %426 = getelementptr [2 x i8], ptr %425, i16 %409
-  %427 = getelementptr [2 x i8], ptr %426, i16 %412
-  %428 = getelementptr [2 x i8], ptr %427, i16 %424
-  %429 = getelementptr i8, ptr %428, i16 336
-  %430 = load i16, ptr %429, !tbaa !2
-  %431 = trunc i16 %430 to i8
-  %432 = load i16, ptr @b$seg, !tbaa !2
-  %433 = inttoptr i16 %432 to ptr addrspace(2)
-  %434 = addrspacecast ptr addrspace(2) %433 to ptr addrspace(1)
-  %435 = getelementptr i8, ptr addrspace(1) %434, i16 %403
-  store volatile i8 %431, ptr addrspace(1) %435
-  %436 = add nuw nsw i16 %403, 1
-  %exitcond2 = icmp eq i16 %436, 320
-  br i1 %exitcond2, label %b5, label %b124
+  %408 = add i16 %402, 1
+  %409 = getelementptr i8, ptr %401, i16 2
+  %410 = load i16, ptr %409, !tbaa !4
+  %411 = sdiv i16 %410, 128
+  %412 = mul i16 %411, -128
+  %413 = add i16 %348, %410
+  %414 = add i16 %413, %412
+  %415 = add i16 %411, %339
+  br label %b126
+
+b126:
+  %416 = phi ptr [ %409, %b124 ], [ %401, %b122 ]
+  %417 = phi i16 [ 128, %b124 ], [ %404, %b122 ]
+  %418 = phi i16 [ %414, %b124 ], [ %403, %b122 ]
+  %419 = phi i16 [ %415, %b124 ], [ %355, %b122 ]
+  %420 = phi i16 [ %408, %b124 ], [ %402, %b122 ]
+  %421 = icmp eq i16 %403, %418
+  %422 = icmp eq i16 %419, %355
+  %423 = and i1 %421, %422
+  %424 = select i1 %423, i16 0, i16 %417
+  %425 = getelementptr [2 x i8], ptr @"FSIN2%", i16 %418
+  %426 = getelementptr i8, ptr %425, i16 1280
+  %427 = load i16, ptr %426, !tbaa !4
+  %gep1 = getelementptr [2 x i8], ptr %invariant.gep3, i16 %419
+  %428 = getelementptr i8, ptr %gep1, i16 1280
+  %429 = load i16, ptr %428, !tbaa !4
+  %430 = getelementptr [2 x i8], ptr %425, i16 %419
+  %431 = getelementptr i8, ptr %430, i16 1280
+  %432 = load i16, ptr %431, !tbaa !4
+  %gep2 = getelementptr [2 x i8], ptr %invariant.gep3, i16 %418
+  %433 = getelementptr i8, ptr %gep2, i16 1280
+  %434 = load i16, ptr %433, !tbaa !4
+  %435 = add i16 %spec.store.select, %419
+  %436 = sub i16 %418, %435
+  %437 = getelementptr [2 x i8], ptr @"FSIN2%", i16 %436
+  %438 = getelementptr i8, ptr %437, i16 1280
+  %439 = load i16, ptr %438, !tbaa !4
+  %440 = sub i16 %434, %439
+  %441 = getelementptr [2 x i8], ptr @"FSIN2%", i16 %440
+  %442 = getelementptr i8, ptr %441, i16 1280
+  %443 = load i16, ptr %442, !tbaa !4
+  %444 = getelementptr [2 x i8], ptr @"MOD256128%", i16 %427
+  %445 = getelementptr [2 x i8], ptr %444, i16 %429
+  %446 = getelementptr [2 x i8], ptr %445, i16 %432
+  %447 = getelementptr [2 x i8], ptr %446, i16 %443
+  %448 = getelementptr i8, ptr %447, i16 336
+  %449 = load i16, ptr %448, !tbaa !4
+  %450 = add i16 %449, %424
+  %451 = trunc i16 %450 to i8
+  %452 = load i16, ptr @b$seg, !tbaa !2
+  %453 = inttoptr i16 %452 to ptr addrspace(2)
+  %454 = addrspacecast ptr addrspace(2) %453 to ptr addrspace(1)
+  %455 = getelementptr i8, ptr addrspace(1) %454, i16 %403
+  store volatile i8 %451, ptr addrspace(1) %455
+  %456 = add nuw nsw i16 %403, 1
+  %exitcond9 = icmp eq i16 %456, 320
+  br i1 %exitcond9, label %b5, label %b122
 
 b130:
-  %437 = phi i16 [ %454, %b134 ], [ %390, %398 ]
-  %438 = phi i16 [ %490, %b134 ], [ 0, %398 ]
-  %439 = phi i16 [ %458, %b134 ], [ %392, %398 ]
-  %440 = icmp sgt i16 %438, %382
-  %441 = icmp slt i16 %438, %383
-  %442 = and i1 %440, %441
-  br i1 %442, label %b132, label %b134
+  %457 = call i8 @llrm.ia16.in.i8(i16 96) memory(inaccessiblemem: readwrite)
+  %458 = icmp eq i8 %457, 1
+  br i1 %458, label %b132.thread, label %b132
 
-b132:
-  %443 = add i16 %437, 1
-  %444 = getelementptr inbounds [2 x i8], ptr @"SP%", i16 %443
-  %445 = load i16, ptr %444, !tbaa !2
-  %446 = sdiv i16 %445, 128
-  %447 = mul i16 %446, -128
-  %448 = add i16 %384, %445
-  %449 = add i16 %448, %447
-  %450 = add i16 %446, %372
-  br label %b134
-
-b134:
-  %451 = phi i16 [ 128, %b132 ], [ %439, %b130 ]
-  %452 = phi i16 [ %449, %b132 ], [ %438, %b130 ]
-  %453 = phi i16 [ %450, %b132 ], [ %391, %b130 ]
-  %454 = phi i16 [ %443, %b132 ], [ %437, %b130 ]
-  %455 = icmp eq i16 %438, %452
-  %456 = icmp eq i16 %453, %391
-  %457 = and i1 %455, %456
-  %458 = select i1 %457, i16 0, i16 %451
-  %459 = getelementptr [2 x i8], ptr @"FSIN2%", i16 %452
-  %460 = getelementptr i8, ptr %459, i16 1280
-  %461 = load i16, ptr %460, !tbaa !2
-  %gep1 = getelementptr [2 x i8], ptr %invariant.gep3, i16 %453
-  %462 = getelementptr i8, ptr %gep1, i16 1280
-  %463 = load i16, ptr %462, !tbaa !2
-  %464 = getelementptr [2 x i8], ptr %459, i16 %453
-  %465 = getelementptr i8, ptr %464, i16 1280
-  %466 = load i16, ptr %465, !tbaa !2
-  %gep2 = getelementptr [2 x i8], ptr %invariant.gep3, i16 %452
-  %467 = getelementptr i8, ptr %gep2, i16 1280
-  %468 = load i16, ptr %467, !tbaa !2
-  %469 = add i16 %spec.store.select, %453
-  %470 = sub i16 %452, %469
-  %471 = getelementptr [2 x i8], ptr @"FSIN2%", i16 %470
-  %472 = getelementptr i8, ptr %471, i16 1280
-  %473 = load i16, ptr %472, !tbaa !2
-  %474 = sub i16 %468, %473
-  %475 = getelementptr [2 x i8], ptr @"FSIN2%", i16 %474
-  %476 = getelementptr i8, ptr %475, i16 1280
-  %477 = load i16, ptr %476, !tbaa !2
-  %478 = getelementptr [2 x i8], ptr @"MOD256128%", i16 %461
-  %479 = getelementptr [2 x i8], ptr %478, i16 %463
-  %480 = getelementptr [2 x i8], ptr %479, i16 %466
-  %481 = getelementptr [2 x i8], ptr %480, i16 %477
-  %482 = getelementptr i8, ptr %481, i16 336
-  %483 = load i16, ptr %482, !tbaa !2
-  %484 = add i16 %483, %458
-  %485 = trunc i16 %484 to i8
-  %486 = load i16, ptr @b$seg, !tbaa !2
-  %487 = inttoptr i16 %486 to ptr addrspace(2)
-  %488 = addrspacecast ptr addrspace(2) %487 to ptr addrspace(1)
-  %489 = getelementptr i8, ptr addrspace(1) %488, i16 %438
-  store volatile i8 %485, ptr addrspace(1) %489
-  %490 = add nuw nsw i16 %438, 1
-  %exitcond1 = icmp eq i16 %490, 320
-  br i1 %exitcond1, label %b5, label %b130
-
-491:
-  %492 = call i8 @llrm.ia16.in.i8(i16 96) memory(inaccessiblemem: readwrite)
-  %493 = icmp eq i8 %492, 1
-  br i1 %493, label %b140.thread, label %b140
-
-b140.thread:
+b132.thread:
   store i16 1, ptr @"XIT%", !tbaa !2
   br label %b6
 
-b140:
-  %494 = icmp eq i16 %399, 1
-  br i1 %494, label %b6, label %b64
+b132:
+  %459 = icmp eq i16 %366, 1
+  br i1 %459, label %b6, label %b56
 }
 
 define cc 1000 void @SUCKING() addrspace(1) "llrm-fp-eval"="x87-extended" norecurse {
@@ -11700,69 +10099,68 @@ b1:
   tail call cc 1000 addrspace(1) void @llrm.qb.B$COLR(i16 1, i16 15, i16 2)
   tail call cc 1000 addrspace(1) void @llrm.qb.B$LOCT(i16 1, i16 1, i16 1, i16 1, i16 4)
   tail call cc 1000 addrspace(1) void @llrm.qb.B$PESD(ptr @$string243)
-  br label %b5
+  br label %0
 
-b5:
-  %0 = phi i16 [ %22, %b11 ], [ 118, %b1 ]
-  %1 = phi i16 [ 7, %b1 ], [ %20, %b11 ]
-  %2 = add nuw nsw i16 %1, 1
-  %3 = shl nuw nsw i16 %1, 4
-  %4 = add nuw nsw i16 %3, 32
-  %5 = sitofp i16 %4 to float
-  %6 = fpround float %5 to float
-  %7 = shl nuw nsw i16 %2, 4
+0:
+  %1 = phi i16 [ %20, %b11 ], [ 118, %b1 ]
+  %2 = phi i16 [ 7, %b1 ], [ %math, %b11 ]
+  %3 = add nuw nsw i16 %2, 1
+  %4 = shl nuw nsw i16 %2, 4
+  %5 = add nuw nsw i16 %4, 32
+  %6 = uitofp nneg i16 %5 to float
+  %7 = shl nuw nsw i16 %3, 4
   %8 = add nuw nsw i16 %7, 32
-  %9 = sitofp i16 %8 to float
-  %10 = fpround float %9 to float
+  %9 = uitofp nneg i16 %8 to float
   br label %b10
 
 b6:
   ret void
 
 b10:
-  %11 = phi i16 [ %35, %b13 ], [ 0, %b5 ]
-  %12 = phi i16 [ %34, %b13 ], [ 112, %b5 ]
-  %13 = add i16 %11, 111
-  %14 = tail call cc 1000 addrspace(1) i16 @llrm.qb.B$PNI2(i16 %13, i16 %1)
-  %15 = add i16 %0, %11
-  %16 = sitofp i16 %15 to float
-  %17 = fdiv float %16, 4.500000e+01
-  %18 = tail call float @llvm.fabs.f32(float %17)
-  %19 = fcmp ogt float %18, 0x41E0000000000000
-  br i1 %19, label %b12, label %b13
+  %10 = phi i16 [ %33, %b13 ], [ 112, %0 ]
+  %11 = phi i16 [ 111, %0 ], [ %32, %b13 ]
+  %12 = tail call cc 1000 addrspace(1) i16 @llrm.qb.B$PNI2(i16 %11, i16 %2)
+  %13 = add i16 %1, %11
+  %14 = add i16 %13, -111
+  %15 = sitofp i16 %14 to float
+  %16 = fdiv float %15, 4.500000e+01
+  %17 = tail call float @llvm.fabs.f32(float %16)
+  %18 = fcmp ogt float %17, 0x41E0000000000000
+  br i1 %18, label %b12, label %b13, !prof !83
 
 b11:
+  %19 = call { i16, i1 } @llvm.usub.with.overflow.i16(i16 %2, i16 1)
+  %math = extractvalue { i16, i1 } %19, 0
+  %ov = extractvalue { i16, i1 } %19, 1
   %20 = add nsw i16 %1, -1
-  %21 = icmp eq i16 %1, 0
-  %22 = add nsw i16 %0, -1
-  br i1 %21, label %b6, label %b5
+  br i1 %ov, label %b6, label %0
 
 b12:
   tail call cc 1000 addrspace(1) void @llrm.qb.B$SERR(i16 5) cold
   unreachable
 
 b13:
-  %23 = mul i16 %14, %2
-  %24 = tail call float @llvm.sin.f32(float %17)
-  %25 = sitofp i16 %23 to float
-  %26 = fmul float %24, %25
-  %27 = tail call i16 @llvm.lrint.i16.f32(float %26)
-  %28 = uitofp nneg i16 %13 to float
-  %29 = fmul float %28, 0x4006666660000000
-  %30 = fpround float %29 to float
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$N1R4(float %30, float %6)
-  %31 = sitofp i16 %12 to float
-  %32 = fmul float %31, 0x4006666660000000
-  %33 = fpround float %32 to float
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$N2R4(float %33, float %10)
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %27, i16 -1, i16 2)
-  %34 = add nsw i16 %12, -1
-  %35 = add nsw i16 %11, -1
-  %36 = icmp eq i16 %34, 0
-  br i1 %36, label %b11, label %b10
+  %21 = mul i16 %12, %3
+  %22 = tail call float @llvm.sin.f32(float %16)
+  %23 = sitofp i16 %21 to float
+  %24 = fmul float %22, %23
+  %25 = tail call i16 @llvm.lrint.i16.f32(float %24)
+  %26 = uitofp nneg i16 %11 to float
+  %27 = fmul float %26, 0x4006666660000000
+  %28 = fpround float %27 to float
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$N1R4(float %28, float %6)
+  %29 = uitofp nneg i16 %10 to float
+  %30 = fmul float %29, 0x4006666660000000
+  %31 = fpround float %30 to float
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$N2R4(float %31, float %9)
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 %25, i16 -1, i16 2)
+  %32 = add nsw i16 %11, -1
+  %33 = add nsw i16 %10, -1
+  %34 = icmp eq i16 %33, 0
+  br i1 %34, label %b11, label %b10
 }
 
-define cc 1000 void @TRANSLATE3D() addrspace(1) "llrm-fp-eval"="x87-extended" memory(readwrite, inaccessiblemem: none) nounwind nofree nosync norecurse willreturn {
+define cc 1000 void @TRANSLATE3D() addrspace(1) "llrm-fp-eval"="x87-extended" memory(readwrite, inaccessiblemem: none) nounwind nofree nosync norecurse llrm-end-biased {
 b1:
   %0 = load i16, ptr @"NDTS%", !tbaa !2
   %1 = add i16 %0, -1
@@ -11773,86 +10171,82 @@ b1:
   %4 = load i16, ptr @"OBJ%", !tbaa !2
   %5 = icmp sgt i16 %4, 4
   %6 = icmp eq i16 %4, 4
-  %7 = icmp eq i16 %4, 2
-  %8 = sext i1 %7 to i16
-  %9 = icmp eq i16 %4, 3
-  %10 = sext i1 %9 to i16
-  %11 = or i16 %8, %10
-  %12 = icmp eq i16 %11, 0
-  %13 = icmp eq i16 %4, 1
-  %14 = zext i1 %13 to i16
-  %15 = select i1 %12, i16 %14, i16 4
-  %16 = select i1 %6, i16 16, i16 %15
-  %17 = select i1 %5, i16 8, i16 %16
-  %18 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"XS%", i16 2), !tbaa !2
-  %19 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"YS%", i16 2), !tbaa !2
-  %20 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"Z!", i16 2), !tbaa !2
-  %21 = uitofp nneg i16 %17 to float
-  %22 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"X!", i16 2), !tbaa !2
+  %7 = and i16 %4, -2
+  %8 = icmp eq i16 %7, 2
+  %9 = icmp eq i16 %4, 1
+  %10 = zext i1 %9 to i16
+  %11 = select i1 %8, i16 4, i16 %10
+  %12 = select i1 %6, i16 16, i16 %11
+  %13 = select i1 %5, i16 8, i16 %12
+  %14 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"XS%", i16 2), !tbaa !2
+  %15 = inttoptr i16 %14 to ptr addrspace(2), !llrm.descriptor !104
+  %16 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"YS%", i16 2), !tbaa !2
+  %17 = inttoptr i16 %16 to ptr addrspace(2), !llrm.descriptor !104
+  %18 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"Z!", i16 2), !tbaa !2
+  %19 = inttoptr i16 %18 to ptr addrspace(2), !llrm.descriptor !104
+  %20 = uitofp nneg i16 %13 to float
+  %21 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"X!", i16 2), !tbaa !2
+  %22 = inttoptr i16 %21 to ptr addrspace(2), !llrm.descriptor !104
   %23 = load i16, ptr getelementptr inbounds nuw (i8, ptr @"Y!", i16 2), !tbaa !2
+  %24 = inttoptr i16 %23 to ptr addrspace(2), !llrm.descriptor !104
   br label %b18
 
 b2:
-  %24 = add i16 %27, 2
-  %25 = add i16 %26, -1
-  %exitcond = icmp eq i16 %25, 0
+  %25 = add i16 %28, 2
+  %26 = add i16 %27, -1
+  %exitcond = icmp eq i16 %26, 0
   br i1 %exitcond, label %b19, label %b18
 
 b18:
-  %26 = phi i16 [ %25, %b2 ], [ %0, %3 ]
-  %27 = phi i16 [ %24, %b2 ], [ 0, %3 ]
-  %28 = inttoptr i16 %20 to ptr addrspace(2)
-  %29 = inttoptr i16 %19 to ptr addrspace(2)
-  %30 = inttoptr i16 %18 to ptr addrspace(2)
-  %31 = addrspacecast ptr addrspace(2) %28 to ptr addrspace(1)
-  %32 = addrspacecast ptr addrspace(2) %29 to ptr addrspace(1)
-  %33 = addrspacecast ptr addrspace(2) %30 to ptr addrspace(1)
-  %34 = getelementptr i8, ptr addrspace(1) %33, i16 %27
-  %35 = getelementptr i8, ptr addrspace(1) %34, i16 8194
-  %36 = getelementptr i8, ptr addrspace(1) %33, i16 %27
-  %37 = load i16, ptr addrspace(1) %36, !tbaa !66
-  store i16 %37, ptr addrspace(1) %35, !tbaa !66
-  %38 = getelementptr i8, ptr addrspace(1) %32, i16 %27
-  %39 = getelementptr i8, ptr addrspace(1) %38, i16 8194
-  %40 = getelementptr i8, ptr addrspace(1) %32, i16 %27
-  %41 = load i16, ptr addrspace(1) %40, !tbaa !68
-  store i16 %41, ptr addrspace(1) %39, !tbaa !68
-  %42 = shl i16 %27, 1
-  %43 = getelementptr i8, ptr addrspace(1) %31, i16 %42
-  %44 = load float, ptr addrspace(1) %43, !tbaa !56
-  %45 = fcmp ole float %44, %21
-  br i1 %45, label %b2, label %b22
+  %27 = phi i16 [ %26, %b2 ], [ %0, %3 ]
+  %28 = phi i16 [ %25, %b2 ], [ 0, %3 ]
+  %29 = addrspacecast ptr addrspace(2) %19 to ptr addrspace(1)
+  %30 = addrspacecast ptr addrspace(2) %17 to ptr addrspace(1)
+  %31 = addrspacecast ptr addrspace(2) %15 to ptr addrspace(1)
+  %32 = getelementptr i8, ptr addrspace(1) %31, i16 %28
+  %33 = getelementptr i8, ptr addrspace(1) %32, i16 8194
+  %34 = getelementptr i8, ptr addrspace(1) %31, i16 %28
+  %35 = load i16, ptr addrspace(1) %34, !tbaa !70
+  store i16 %35, ptr addrspace(1) %33, !tbaa !70
+  %36 = getelementptr i8, ptr addrspace(1) %30, i16 %28
+  %37 = getelementptr i8, ptr addrspace(1) %36, i16 8194
+  %38 = getelementptr i8, ptr addrspace(1) %30, i16 %28
+  %39 = load i16, ptr addrspace(1) %38, !tbaa !72
+  store i16 %39, ptr addrspace(1) %37, !tbaa !72
+  %40 = shl i16 %28, 1
+  %41 = getelementptr i8, ptr addrspace(1) %29, i16 %40
+  %42 = load float, ptr addrspace(1) %41, !tbaa !60
+  %43 = fcmp ugt float %42, %20
+  br i1 %43, label %b22, label %b2
 
 b19:
   ret void
 
 b22:
-  %46 = addrspacecast ptr addrspace(2) %30 to ptr addrspace(1)
-  %47 = addrspacecast ptr addrspace(2) %29 to ptr addrspace(1)
-  %48 = inttoptr i16 %23 to ptr addrspace(2)
-  %49 = inttoptr i16 %22 to ptr addrspace(2)
-  %50 = addrspacecast ptr addrspace(2) %48 to ptr addrspace(1)
-  %51 = addrspacecast ptr addrspace(2) %49 to ptr addrspace(1)
-  %52 = shl i16 %27, 1
-  %53 = getelementptr i8, ptr addrspace(1) %51, i16 %52
-  %54 = load float, ptr addrspace(1) %53, !tbaa !54
-  %55 = fmul float %54, 2.560000e+02
-  %56 = fdiv float %55, %44
-  %57 = tail call i16 @llvm.lrint.i16.f32(float %56)
-  %58 = getelementptr i8, ptr addrspace(1) %46, i16 %27
-  store i16 %57, ptr addrspace(1) %58, !tbaa !66
-  %59 = shl i16 %27, 1
-  %60 = getelementptr i8, ptr addrspace(1) %50, i16 %59
-  %61 = load float, ptr addrspace(1) %60, !tbaa !58
-  %62 = fmul float %61, 2.560000e+02
-  %63 = fdiv float %62, %44
-  %64 = tail call i16 @llvm.lrint.i16.f32(float %63)
-  %65 = getelementptr i8, ptr addrspace(1) %47, i16 %27
-  store i16 %64, ptr addrspace(1) %65, !tbaa !68
+  %44 = addrspacecast ptr addrspace(2) %15 to ptr addrspace(1)
+  %45 = addrspacecast ptr addrspace(2) %17 to ptr addrspace(1)
+  %46 = addrspacecast ptr addrspace(2) %24 to ptr addrspace(1)
+  %47 = addrspacecast ptr addrspace(2) %22 to ptr addrspace(1)
+  %48 = shl i16 %28, 1
+  %49 = getelementptr i8, ptr addrspace(1) %47, i16 %48
+  %50 = load float, ptr addrspace(1) %49, !tbaa !58
+  %51 = fmul float %50, 2.560000e+02
+  %52 = fdiv float %51, %42
+  %53 = tail call i16 @llvm.lrint.i16.f32(float %52)
+  %54 = getelementptr i8, ptr addrspace(1) %44, i16 %28
+  store i16 %53, ptr addrspace(1) %54, !tbaa !70
+  %55 = shl i16 %28, 1
+  %56 = getelementptr i8, ptr addrspace(1) %46, i16 %55
+  %57 = load float, ptr addrspace(1) %56, !tbaa !62
+  %58 = fmul float %57, 2.560000e+02
+  %59 = fdiv float %58, %42
+  %60 = tail call i16 @llvm.lrint.i16.f32(float %59)
+  %61 = getelementptr i8, ptr addrspace(1) %45, i16 %28
+  store i16 %60, ptr addrspace(1) %61, !tbaa !72
   br label %b2
 }
 
-define cc 1000 void @ZOOMDISTORT() addrspace(1) noinline "llrm-fp-eval"="x87-extended" norecurse {
+define cc 1000 void @ZOOMDISTORT() addrspace(1) noinline runtimeframe "llrm-fp-eval"="x87-extended" norecurse llrm-end-biased {
 b1:
   %0 = alloca i16
   %1 = alloca i16
@@ -11953,7 +10347,7 @@ b9:
   %42 = fmul float %41, 6.250000e-02
   %43 = tail call float @llvm.fabs.f32(float %42)
   %44 = fcmp ogt float %43, 0x41E0000000000000
-  br i1 %44, label %b11, label %b12
+  br i1 %44, label %b11, label %b12, !prof !83
 
 b11:
   tail call cc 1000 addrspace(1) void @llrm.qb.B$SERR(i16 5) cold
@@ -11965,114 +10359,112 @@ b12:
   %47 = tail call i16 @llvm.lrint.i16.f32(float %46)
   %48 = getelementptr i8, ptr @"FSIN2%", i16 %39
   %49 = getelementptr i8, ptr %48, i16 2318
-  store i16 %47, ptr %49, !tbaa !2
+  store i16 %47, ptr %49, !tbaa !4
   %50 = add nsw i16 %40, 1
   %51 = add nsw i16 %39, 2
-  %exitcond10 = icmp eq i16 %51, 0
-  br i1 %exitcond10, label %52, label %b9
+  %exitcond = icmp eq i16 %51, 0
+  br i1 %exitcond, label %52, label %b9
 
 52:
   br label %b16
 
 b16:
-  %53 = phi i16 [ -1356, %52 ], [ %66, %b19 ]
-  %54 = phi i16 [ -2712, %52 ], [ %65, %b19 ]
-  %55 = add i16 %53, 716
-  %56 = sitofp i16 %55 to float
-  %57 = fdiv float %56, 6.300000e+01
-  %58 = tail call float @llvm.fabs.f32(float %57)
-  %59 = fcmp ogt float %58, 0x41E0000000000000
-  br i1 %59, label %b18, label %b19
+  %53 = phi i16 [ -2712, %52 ], [ %65, %b19 ]
+  %54 = phi i16 [ %64, %b19 ], [ -640, %52 ]
+  %55 = sitofp i16 %54 to float
+  %56 = fdiv float %55, 6.300000e+01
+  %57 = tail call float @llvm.fabs.f32(float %56)
+  %58 = fcmp ogt float %57, 0x41E0000000000000
+  br i1 %58, label %b18, label %b19, !prof !83
 
 b18:
   tail call cc 1000 addrspace(1) void @llrm.qb.B$SERR(i16 5) cold
   unreachable
 
 b19:
-  %60 = tail call float @llvm.sin.f32(float %57)
-  %61 = fmul float %60, 7.500000e+01
-  %62 = tail call i16 @llvm.lrint.i16.f32(float %61)
-  %63 = getelementptr i8, ptr @"FSIN3%", i16 %54
-  %64 = getelementptr i8, ptr %63, i16 2712
-  store i16 %62, ptr %64, !tbaa !2
-  %65 = add nsw i16 %54, 2
-  %66 = add nsw i16 %53, 1
-  %exitcond9 = icmp eq i16 %65, 0
-  br i1 %exitcond9, label %67, label %b16
+  %59 = tail call float @llvm.sin.f32(float %56)
+  %60 = fmul float %59, 7.500000e+01
+  %61 = tail call i16 @llvm.lrint.i16.f32(float %60)
+  %62 = getelementptr i8, ptr @"FSIN3%", i16 %53
+  %63 = getelementptr i8, ptr %62, i16 2712
+  store i16 %61, ptr %63, !tbaa !4
+  %64 = add nsw i16 %54, 1
+  %65 = add nsw i16 %53, 2
+  %exitcond1 = icmp eq i16 %65, 0
+  br i1 %exitcond1, label %66, label %b16
 
-67:
+66:
   br label %b23
 
 b23:
-  %68 = phi i16 [ -588, %67 ], [ %81, %b26 ]
-  %69 = phi i16 [ -1176, %67 ], [ %80, %b26 ]
-  %70 = add i16 %68, 540
-  %71 = sitofp i16 %70 to float
-  %72 = fdiv float %71, 3.500000e+01
-  %73 = tail call float @llvm.fabs.f32(float %72)
-  %74 = fcmp ogt float %73, 0x41E0000000000000
-  br i1 %74, label %b25, label %b26
+  %67 = phi i16 [ -1176, %66 ], [ %79, %b26 ]
+  %68 = phi i16 [ %78, %b26 ], [ -48, %66 ]
+  %69 = sitofp i16 %68 to float
+  %70 = fdiv float %69, 3.500000e+01
+  %71 = tail call float @llvm.fabs.f32(float %70)
+  %72 = fcmp ogt float %71, 0x41E0000000000000
+  br i1 %72, label %b25, label %b26, !prof !83
 
 b25:
   tail call cc 1000 addrspace(1) void @llrm.qb.B$SERR(i16 5) cold
   unreachable
 
 b26:
-  %75 = tail call float @llvm.sin.f32(float %72)
-  %76 = fmul float %75, 2.400000e+01
-  %77 = tail call i16 @llvm.lrint.i16.f32(float %76)
-  %78 = getelementptr i8, ptr @"FSIN1%", i16 %69
-  %79 = getelementptr i8, ptr %78, i16 1176
-  store i16 %77, ptr %79, !tbaa !2
-  %80 = add nsw i16 %69, 2
-  %81 = add nsw i16 %68, 1
-  %exitcond8 = icmp eq i16 %80, 0
-  br i1 %exitcond8, label %82, label %b23
+  %73 = tail call float @llvm.sin.f32(float %70)
+  %74 = fmul float %73, 2.400000e+01
+  %75 = tail call i16 @llvm.lrint.i16.f32(float %74)
+  %76 = getelementptr i8, ptr @"FSIN1%", i16 %67
+  %77 = getelementptr i8, ptr %76, i16 1176
+  store i16 %75, ptr %77, !tbaa !4
+  %78 = add nsw i16 %68, 1
+  %79 = add nsw i16 %67, 2
+  %exitcond2 = icmp eq i16 %79, 0
+  br i1 %exitcond2, label %80, label %b23
 
-82:
+80:
   br label %b30
 
 b30:
-  %83 = phi i16 [ -922, %82 ], [ %100, %b33 ]
-  %84 = phi i16 [ -1844, %82 ], [ %99, %b33 ]
-  %85 = add i16 %83, 603
-  %86 = sitofp i16 %85 to float
-  %87 = fdiv float %86, 4.500000e+01
-  %88 = tail call float @llvm.fabs.f32(float %87)
-  %89 = fcmp ogt float %88, 0x41E0000000000000
-  br i1 %89, label %b32, label %b33
+  %81 = phi i16 [ -1844, %80 ], [ %98, %b33 ]
+  %82 = phi i16 [ %97, %b33 ], [ -319, %80 ]
+  %83 = sitofp i16 %82 to float
+  %84 = fdiv float %83, 4.500000e+01
+  %85 = tail call float @llvm.fabs.f32(float %84)
+  %86 = fcmp ogt float %85, 0x41E0000000000000
+  br i1 %86, label %b32, label %b33, !prof !83
 
 b31:
   call cc 1000 addrspace(1) void @llrm.qb.B$DDIM(i16 -160, i16 160, i16 -48, i16 48, i16 2, i16 258, ptr nonnull %34)
-  %90 = getelementptr inbounds nuw i8, ptr %34, i16 2
-  %91 = load i16, ptr %90, !tbaa !2
-  %92 = inttoptr i16 %91 to ptr addrspace(2)
-  %93 = addrspacecast ptr addrspace(2) %92 to ptr addrspace(1)
-  br label %b37
+  %87 = getelementptr inbounds nuw i8, ptr %34, i16 2
+  %88 = load i16, ptr %87, !tbaa !2
+  %89 = inttoptr i16 %88 to ptr addrspace(2), !llrm.descriptor !105
+  %90 = addrspacecast ptr addrspace(2) %89 to ptr addrspace(1)
+  %91 = getelementptr i8, ptr addrspace(1) %90, i16 642
+  br label %99
 
 b32:
   tail call cc 1000 addrspace(1) void @llrm.qb.B$SERR(i16 5) cold
   unreachable
 
 b33:
-  %94 = tail call float @llvm.sin.f32(float %87)
-  %95 = fmul float %94, 2.400000e+01
-  %96 = tail call i16 @llvm.lrint.i16.f32(float %95)
-  %97 = getelementptr i8, ptr @"FSIN4%", i16 %84
-  %98 = getelementptr i8, ptr %97, i16 1844
-  store i16 %96, ptr %98, !tbaa !2
-  %99 = add nsw i16 %84, 2
-  %100 = add nsw i16 %83, 1
-  %exitcond7 = icmp eq i16 %99, 0
-  br i1 %exitcond7, label %b31, label %b30
+  %92 = tail call float @llvm.sin.f32(float %84)
+  %93 = fmul float %92, 2.400000e+01
+  %94 = tail call i16 @llvm.lrint.i16.f32(float %93)
+  %95 = getelementptr i8, ptr @"FSIN4%", i16 %81
+  %96 = getelementptr i8, ptr %95, i16 1844
+  store i16 %94, ptr %96, !tbaa !4
+  %97 = add nsw i16 %82, 1
+  %98 = add nsw i16 %81, 2
+  %exitcond3 = icmp eq i16 %98, 0
+  br i1 %exitcond3, label %b31, label %b30
 
-b37:
-  %101 = phi ptr addrspace(1) [ %112, %b43 ], [ %93, %b31 ]
-  %102 = phi i16 [ -48, %b31 ], [ %111, %b43 ]
-  %103 = sitofp i16 %102 to float
-  %104 = fmul float %103, 1.562500e-02
-  %105 = fadd float %104, 2.000000e+00
-  %106 = fpround float %105 to float
+99:
+  %100 = phi ptr addrspace(1) [ %110, %b43 ], [ %91, %b31 ]
+  %IV.S.1 = phi float [ -4.800000e+01, %b31 ], [ %IV.S.next.1, %b43 ]
+  %101 = phi i16 [ -48, %b31 ], [ %109, %b43 ]
+  %102 = fmul float %IV.S.1, 1.562500e-02
+  %103 = fadd float %102, 2.000000e+00
+  %104 = fpround float %103 to float
   br label %b42
 
 b38:
@@ -12080,57 +10472,57 @@ b38:
   call cc 1000 addrspace(1) void @llrm.qb.B$SASS(ptr @$string247, ptr nonnull %32)
   call cc 1000 addrspace(1) void @llrm.qb.B$OPEN(ptr nonnull %33, i16 1, i16 -1, i16 32)
   call void @llrm.ia16.out.i8(i16 968, i8 -128) memory(inaccessiblemem: readwrite)
-  %107 = addrspacecast ptr %32 to ptr addrspace(1)
-  br label %118
+  %105 = addrspacecast ptr %32 to ptr addrspace(1)
+  br label %b50
 
 b42:
-  %IV.S. = phi float [ -1.600000e+02, %b37 ], [ %IV.S.next., %b46 ]
-  %108 = phi i16 [ -160, %b37 ], [ %117, %b46 ]
-  %109 = fcmp une float %106, 0.000000e+00
-  %110 = shl nsw i16 %108, 1
-  br i1 %109, label %b44, label %b46
+  %106 = phi i16 [ %115, %b46 ], [ -642, %99 ]
+  %IV.S. = phi float [ -1.600000e+02, %99 ], [ %IV.S.next., %b46 ]
+  %107 = phi i16 [ -160, %99 ], [ %114, %b46 ]
+  %108 = fcmp une float %104, 0.000000e+00
+  br i1 %108, label %b44, label %b46
 
 b43:
-  %111 = add nsw i16 %102, 1
-  %exitcond6 = icmp eq i16 %111, 49
-  %112 = getelementptr i8, ptr addrspace(1) %101, i16 642
-  br i1 %exitcond6, label %b38, label %b37
+  %IV.S.next.1 = fadd float %IV.S.1, 1.000000e+00
+  %109 = add nsw i16 %101, 1
+  %110 = getelementptr i8, ptr addrspace(1) %100, i16 642
+  %exitcond5 = icmp eq i16 %109, 49
+  br i1 %exitcond5, label %b38, label %99
 
 b44:
-  %113 = fdiv float %IV.S., %106
-  %114 = call i16 @llvm.lrint.i16.f32(float %113)
+  %111 = fdiv float %IV.S., %104
+  %112 = call i16 @llvm.lrint.i16.f32(float %111)
   br label %b46
 
 b46:
-  %sink = phi i16 [ %114, %b44 ], [ %108, %b42 ]
-  %115 = getelementptr i8, ptr addrspace(1) %101, i16 %110
-  %116 = getelementptr i8, ptr addrspace(1) %115, i16 320
-  store i16 %sink, ptr addrspace(1) %116, !tbaa !74
+  %sink = phi i16 [ %112, %b44 ], [ %107, %b42 ]
+  %113 = getelementptr i8, ptr addrspace(1) %100, i16 %106
+  store i16 %sink, ptr addrspace(1) %113, !tbaa !78
   %IV.S.next. = fadd float %IV.S., 1.000000e+00
-  %117 = add nsw i16 %108, 1
-  %exitcond5 = icmp eq i16 %117, 161
-  br i1 %exitcond5, label %b43, label %b42
+  %114 = add nsw i16 %107, 1
+  %115 = add nsw i16 %106, 2
+  %exitcond4 = icmp eq i16 %115, 0
+  br i1 %exitcond4, label %b43, label %b42
 
-118:
-  %119 = phi i16 [ %121, %118 ], [ 384, %b38 ]
-  call cc 1000 addrspace(1) void @llrm.qb.B$GET3(i16 1, ptr addrspace(1) %107, i16 0)
-  %120 = getelementptr i8, ptr %32, i16 2
-  %data1 = load ptr, ptr %120
+b50:
+  %116 = phi i16 [ %118, %b50 ], [ 384, %b38 ]
+  call cc 1000 addrspace(1) void @llrm.qb.B$GET3(i16 1, ptr addrspace(1) %105, i16 0)
+  %117 = getelementptr inbounds i8, ptr %32, i16 2
+  %data1 = load ptr, ptr %117
   %byte1 = load i8, ptr %data1
   call void @llrm.ia16.out.i8(i16 969, i8 %byte1) memory(inaccessiblemem: readwrite)
-  %121 = add nsw i16 %119, -1
-  %exitcond4 = icmp eq i16 %121, 0
-  br i1 %exitcond4, label %122, label %118
+  %118 = add nsw i16 %116, -1
+  %exitcond6 = icmp eq i16 %118, 0
+  br i1 %exitcond6, label %119, label %b50
 
-122:
-  br label %b55
+119:
+  br label %120
 
-b55:
-  %123 = phi i16 [ %138, %b61 ], [ 0, %122 ]
-  %124 = phi i16 [ %137, %b61 ], [ 1, %122 ]
-  %125 = shl i16 %123, 1
-  %126 = sub i16 -100, %123
-  br label %128
+120:
+  %121 = phi i16 [ %129, %b61 ], [ 0, %119 ]
+  %122 = phi i16 [ %131, %b61 ], [ 1, %119 ]
+  %123 = add i16 %121, 99
+  br label %b60
 
 b56:
   call cc 1000 addrspace(1) void @llrm.qb.B$CLOS(i16 1, i16 1)
@@ -12142,7 +10534,7 @@ b56:
   store i16 0, ptr %26, !tbaa !2
   store i16 31, ptr %25, !tbaa !2
   store i16 63, ptr %24, !tbaa !2
-  call cc 1000 addrspace(1) void @SETPAL(ptr nonnull %31, ptr nonnull %30, ptr nonnull %29, ptr nonnull %28, ptr nonnull %27, ptr nonnull %26, ptr nonnull %25, ptr nonnull %24)
+  call cc 1000 addrspace(1) void @SETPAL(ptr %31, ptr %30, ptr %29, ptr %28, ptr %27, ptr %26, ptr %25, ptr %24)
   store i16 32, ptr %23, !tbaa !2
   store i16 63, ptr %22, !tbaa !2
   store i16 0, ptr %21, !tbaa !2
@@ -12151,7 +10543,7 @@ b56:
   store i16 31, ptr %18, !tbaa !2
   store i16 0, ptr %17, !tbaa !2
   store i16 63, ptr %16, !tbaa !2
-  call cc 1000 addrspace(1) void @SETPAL(ptr nonnull %23, ptr nonnull %22, ptr nonnull %21, ptr nonnull %20, ptr nonnull %19, ptr nonnull %18, ptr nonnull %17, ptr nonnull %16)
+  call cc 1000 addrspace(1) void @SETPAL(ptr %23, ptr %22, ptr %21, ptr %20, ptr %19, ptr %18, ptr %17, ptr %16)
   store i16 64, ptr %15, !tbaa !2
   store i16 95, ptr %14, !tbaa !2
   store i16 31, ptr %13, !tbaa !2
@@ -12160,7 +10552,7 @@ b56:
   store i16 0, ptr %10, !tbaa !2
   store i16 63, ptr %9, !tbaa !2
   store i16 0, ptr %8, !tbaa !2
-  call cc 1000 addrspace(1) void @SETPAL(ptr nonnull %15, ptr nonnull %14, ptr nonnull %13, ptr nonnull %12, ptr nonnull %11, ptr nonnull %10, ptr nonnull %9, ptr nonnull %8)
+  call cc 1000 addrspace(1) void @SETPAL(ptr %15, ptr %14, ptr %13, ptr %12, ptr %11, ptr %10, ptr %9, ptr %8)
   store i16 96, ptr %7, !tbaa !2
   store i16 127, ptr %6, !tbaa !2
   store i16 0, ptr %5, !tbaa !2
@@ -12169,321 +10561,300 @@ b56:
   store i16 0, ptr %2, !tbaa !2
   store i16 0, ptr %1, !tbaa !2
   store i16 0, ptr %0, !tbaa !2
-  call cc 1000 addrspace(1) void @SETPAL(ptr nonnull %7, ptr nonnull %6, ptr nonnull %5, ptr nonnull %4, ptr nonnull %3, ptr nonnull %2, ptr nonnull %1, ptr nonnull %0)
-  %127 = load i16, ptr @"XIT%", !tbaa !2
+  call cc 1000 addrspace(1) void @SETPAL(ptr %7, ptr %6, ptr %5, ptr %4, ptr %3, ptr %2, ptr %1, ptr %0)
+  %124 = load i16, ptr @"XIT%", !tbaa !2
   br label %b65
 
-128:
-  %129 = phi i16 [ %135, %128 ], [ -200, %b55 ]
-  call cc 1000 addrspace(1) void @llrm.qb.B$GET3(i16 1, ptr addrspace(1) %107, i16 0)
-  %130 = getelementptr i8, ptr %32, i16 2
-  %data = load ptr, ptr %130
+b60:
+  %125 = phi i16 [ %121, %120 ], [ %129, %b60 ]
+  call cc 1000 addrspace(1) void @llrm.qb.B$GET3(i16 1, ptr addrspace(1) %105, i16 0)
+  %126 = getelementptr inbounds i8, ptr %32, i16 2
+  %data = load ptr, ptr %126
   %byte = load i8, ptr %data
-  %131 = zext i8 %byte to i16
-  %132 = getelementptr i8, ptr @"SP%", i16 %125
-  %133 = getelementptr i8, ptr %132, i16 %129
-  %134 = getelementptr i8, ptr %133, i16 200
-  store i16 %131, ptr %134, !tbaa !2
-  %135 = add nsw i16 %129, 2
-  %136 = icmp eq i16 %135, 0
-  br i1 %136, label %b61, label %128
+  %127 = zext i8 %byte to i16
+  %128 = getelementptr inbounds [2 x i8], ptr @"SP%", i16 %125
+  store i16 %127, ptr %128, !tbaa !4
+  %129 = add i16 %125, 1
+  %130 = icmp eq i16 %125, %123
+  br i1 %130, label %b61, label %b60
 
 b61:
-  %137 = add nuw nsw i16 %124, 1
-  %exitcond3 = icmp eq i16 %137, 101
-  %138 = mul i16 %126, -1
-  br i1 %exitcond3, label %b56, label %b55
+  %131 = add nuw nsw i16 %122, 1
+  %exitcond8 = icmp eq i16 %131, 101
+  br i1 %exitcond8, label %b56, label %120
 
 b62:
-  %139 = add nuw nsw i16 %141, 10
-  %140 = icmp samesign ult i16 %141, 296
-  br i1 %140, label %b65, label %290
+  %132 = add i16 %137, 8
+  %exitcond9 = icmp eq i16 %132, 315
+  br i1 %exitcond9, label %133, label %b65
+
+133:
+  br label %b77
 
 b65:
-  %141 = phi i16 [ 15, %b56 ], [ %139, %b62 ]
+  %134 = phi i16 [ 15, %b56 ], [ %132, %b62 ]
+  %135 = icmp eq i16 %124, 0
   call cc 1000 addrspace(1) void @llrm.qb.B$N1I2(i16 14, i16 6)
-  call cc 1000 addrspace(1) void @llrm.qb.B$N2I2(i16 %141, i16 7)
+  call cc 1000 addrspace(1) void @llrm.qb.B$N2I2(i16 %134, i16 7)
   call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 27, i16 -1, i16 1)
   call cc 1000 addrspace(1) void @llrm.qb.B$N1I2(i16 13, i16 5)
-  %142 = add nuw nsw i16 %141, 1
-  call cc 1000 addrspace(1) void @llrm.qb.B$N2I2(i16 %142, i16 8)
+  %136 = add i16 %134, 1
+  call cc 1000 addrspace(1) void @llrm.qb.B$N2I2(i16 %136, i16 8)
   call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 31, i16 -1, i16 1)
   call cc 1000 addrspace(1) void @llrm.qb.B$N1I2(i16 12, i16 4)
-  %143 = add nuw nsw i16 %141, 2
-  call cc 1000 addrspace(1) void @llrm.qb.B$N2I2(i16 %143, i16 9)
+  %137 = add i16 %136, 1
+  call cc 1000 addrspace(1) void @llrm.qb.B$N2I2(i16 %137, i16 9)
   call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 27, i16 -1, i16 1)
-  %144 = icmp eq i16 %127, 1
-  br i1 %144, label %b2, label %145
+  br i1 %135, label %b67, label %b69
 
-145:
-  %146 = icmp eq i16 %127, 0
-  br i1 %146, label %147, label %b62
+b67:
+  %138 = call i8 @llrm.ia16.in.i8(i16 96) memory(inaccessiblemem: readwrite)
+  %139 = icmp eq i8 %138, 1
+  br i1 %139, label %35, label %b62
 
-147:
-  %148 = call i8 @llrm.ia16.in.i8(i16 96) memory(inaccessiblemem: readwrite)
-  %149 = icmp eq i8 %148, 1
-  br i1 %149, label %35, label %b62
+b69:
+  %140 = icmp eq i16 %124, 1
+  br i1 %140, label %b2, label %b62
 
 b74:
-  %150 = add nuw nsw i16 %153, 10
-  %151 = add i16 %150, -12
-  %152 = icmp samesign ult i16 %151, 184
-  br i1 %152, label %b81, label %161
+  %141 = add nuw nsw i16 %145, 10
+  %142 = add i16 %150, 8
+  %exitcond10 = icmp eq i16 %142, 197
+  br i1 %exitcond10, label %143, label %b77
 
-b81:
-  %153 = phi i16 [ 19, %298 ], [ %150, %b74 ]
-  %154 = icmp eq i16 %291, 0
-  %155 = add i16 %153, -2
-  %156 = add i16 %153, -3
-  call cc 1000 addrspace(1) void @llrm.qb.B$N1I2(i16 15, i16 %156)
-  call cc 1000 addrspace(1) void @llrm.qb.B$N2I2(i16 304, i16 %156)
-  call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 0, i16 -1, i16 1)
-  call cc 1000 addrspace(1) void @llrm.qb.B$N1I2(i16 14, i16 6)
-  call cc 1000 addrspace(1) void @llrm.qb.B$N2I2(i16 305, i16 %155)
-  call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 27, i16 -1, i16 1)
-  call cc 1000 addrspace(1) void @llrm.qb.B$N1I2(i16 13, i16 5)
-  %157 = add i16 %153, -1
-  call cc 1000 addrspace(1) void @llrm.qb.B$N2I2(i16 306, i16 %157)
-  call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 31, i16 -1, i16 1)
-  call cc 1000 addrspace(1) void @llrm.qb.B$N1I2(i16 12, i16 4)
-  call cc 1000 addrspace(1) void @llrm.qb.B$N2I2(i16 307, i16 %153)
-  call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 27, i16 -1, i16 1)
-  br i1 %154, label %158, label %b74
-
-158:
-  %159 = call i8 @llrm.ia16.in.i8(i16 96) memory(inaccessiblemem: readwrite)
-  %160 = icmp eq i8 %159, 1
-  br i1 %160, label %35, label %b74
-
-161:
-  %162 = getelementptr i8, ptr @"FSIN4%", i16 622
+143:
+  %144 = getelementptr i8, ptr @"FSIN4%", i16 622
   br label %b90
 
+b77:
+  %145 = phi i16 [ 6, %133 ], [ %141, %b74 ]
+  %146 = add i16 %145, 1
+  %147 = icmp samesign ugt i16 %146, 7
+  br i1 %147, label %b79, label %b81
+
+b79:
+  call cc 1000 addrspace(1) void @llrm.qb.B$N1I2(i16 15, i16 %145)
+  call cc 1000 addrspace(1) void @llrm.qb.B$N2I2(i16 304, i16 %145)
+  call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 0, i16 -1, i16 1)
+  br label %b81
+
+b81:
+  %148 = icmp eq i16 %124, 0
+  call cc 1000 addrspace(1) void @llrm.qb.B$N1I2(i16 14, i16 6)
+  call cc 1000 addrspace(1) void @llrm.qb.B$N2I2(i16 305, i16 %146)
+  call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 27, i16 -1, i16 1)
+  call cc 1000 addrspace(1) void @llrm.qb.B$N1I2(i16 13, i16 5)
+  %149 = add i16 %146, 1
+  call cc 1000 addrspace(1) void @llrm.qb.B$N2I2(i16 306, i16 %149)
+  call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 31, i16 -1, i16 1)
+  call cc 1000 addrspace(1) void @llrm.qb.B$N1I2(i16 12, i16 4)
+  %150 = add i16 %149, 1
+  call cc 1000 addrspace(1) void @llrm.qb.B$N2I2(i16 307, i16 %150)
+  call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 27, i16 -1, i16 1)
+  br i1 %148, label %b82, label %b74
+
+b82:
+  %151 = call i8 @llrm.ia16.in.i8(i16 96) memory(inaccessiblemem: readwrite)
+  %152 = icmp eq i8 %151, 1
+  br i1 %152, label %35, label %b74
+
 b90:
-  %163 = phi i16 [ %168, %b136 ], [ %168, %221 ], [ 0, %161 ]
-  %164 = phi i16 [ %178, %b136 ], [ %178, %221 ], [ 0, %161 ]
-  %165 = phi i16 [ %spec.store.select, %b136 ], [ %spec.store.select, %221 ], [ 0, %161 ]
-  %166 = phi i16 [ %spec.store.select2, %b136 ], [ %spec.store.select2, %221 ], [ 0, %161 ]
-  %167 = phi i16 [ %spec.store.select1, %b136 ], [ %spec.store.select1, %221 ], [ 0, %161 ]
-  %168 = add i16 %163, 1
-  %169 = icmp sgt i16 %168, 140
-  %170 = icmp sgt i16 %164, -100
-  %171 = and i1 %169, %170
-  br i1 %171, label %b92, label %b93
+  %153 = phi i16 [ 0, %143 ], [ %158, %b136 ], [ %158, %b122 ]
+  %154 = phi i16 [ 0, %143 ], [ %168, %b136 ], [ %168, %b122 ]
+  %155 = phi i16 [ 0, %143 ], [ %spec.store.select, %b136 ], [ %spec.store.select, %b122 ]
+  %156 = phi i16 [ 0, %143 ], [ %spec.store.select2, %b136 ], [ %spec.store.select2, %b122 ]
+  %157 = phi i16 [ 0, %143 ], [ %spec.store.select1, %b136 ], [ %spec.store.select1, %b122 ]
+  %158 = add i16 %153, 1
+  %159 = icmp sgt i16 %158, 140
+  %160 = icmp sgt i16 %154, -100
+  %161 = and i1 %159, %160
+  br i1 %161, label %b92, label %b93
 
 b92:
-  %172 = add nsw i16 %164, -1010
+  %162 = add nsw i16 %154, -1010
   br label %b94
 
 b93:
-  %173 = icmp slt i16 %168, 101
-  %174 = icmp slt i16 %164, 10000
-  %175 = and i1 %173, %174
-  %176 = add i16 %164, 1000
-  %177 = select i1 %175, i16 %176, i16 %164
+  %163 = icmp slt i16 %158, 101
+  %164 = icmp slt i16 %154, 10000
+  %165 = and i1 %163, %164
+  %166 = add i16 %154, 1000
+  %167 = select i1 %165, i16 %166, i16 %154
   br label %b94
 
 b94:
-  %178 = phi i16 [ %172, %b92 ], [ %177, %b93 ]
-  %179 = icmp eq i16 %178, -100
-  br i1 %179, label %b2, label %b100
+  %168 = phi i16 [ %162, %b92 ], [ %167, %b93 ]
+  %169 = icmp eq i16 %168, -100
+  br i1 %169, label %b2, label %b100
 
 b100:
-  %180 = add i16 %165, 1
-  %181 = icmp eq i16 %180, 220
-  %spec.store.select = select i1 %181, i16 0, i16 %180
-  %182 = add i16 %167, 1
-  %183 = icmp eq i16 %182, 283
-  %spec.store.select1 = select i1 %183, i16 0, i16 %182
-  %184 = add i16 %166, 1
-  %185 = icmp eq i16 %184, 101
-  %spec.store.select2 = select i1 %185, i16 0, i16 %184
-  %186 = sitofp i16 %spec.store.select to float
-  %187 = fdiv float %186, 3.500000e+01
-  %188 = call float @llvm.fabs.f32(float %187)
-  %189 = fcmp ogt float %188, 0x41E0000000000000
-  br i1 %189, label %b114, label %b115
+  %170 = add i16 %155, 1
+  %171 = icmp eq i16 %170, 220
+  %spec.store.select = select i1 %171, i16 0, i16 %170
+  %172 = add i16 %157, 1
+  %173 = icmp eq i16 %172, 283
+  %spec.store.select1 = select i1 %173, i16 0, i16 %172
+  %174 = add i16 %156, 1
+  %175 = icmp eq i16 %174, 101
+  %spec.store.select2 = select i1 %175, i16 0, i16 %174
+  %176 = sitofp i16 %spec.store.select to float
+  %177 = fdiv float %176, 3.500000e+01
+  %178 = call float @llvm.fabs.f32(float %177)
+  %179 = fcmp ogt float %178, 0x41E0000000000000
+  br i1 %179, label %b114, label %b115, !prof !83
 
 b114:
   call cc 1000 addrspace(1) void @llrm.qb.B$SERR(i16 5) cold
   unreachable
 
 b115:
-  %190 = sitofp i16 %spec.store.select1 to float
-  %191 = fdiv float %190, 4.500000e+01
-  %192 = call float @llvm.fabs.f32(float %191)
-  %193 = fcmp ogt float %192, 0x41E0000000000000
-  br i1 %193, label %b116, label %b117
+  %180 = sitofp i16 %spec.store.select1 to float
+  %181 = fdiv float %180, 4.500000e+01
+  %182 = call float @llvm.fabs.f32(float %181)
+  %183 = fcmp ogt float %182, 0x41E0000000000000
+  br i1 %183, label %b116, label %b117, !prof !83
 
 b116:
   call cc 1000 addrspace(1) void @llrm.qb.B$SERR(i16 5) cold
   unreachable
 
 b117:
-  %194 = call float @llvm.sin.f32(float %187)
-  %195 = fmul float %194, 4.800000e+01
-  %196 = call i16 @llvm.lrint.i16.f32(float %195)
-  %197 = call float @llvm.sin.f32(float %191)
-  %198 = fmul float %197, 6.400000e+01
-  %199 = call i16 @llvm.lrint.i16.f32(float %198)
+  %184 = call float @llvm.sin.f32(float %177)
+  %185 = fmul float %184, 4.800000e+01
+  %186 = call i16 @llvm.lrint.i16.f32(float %185)
+  %187 = call float @llvm.sin.f32(float %181)
+  %188 = fmul float %187, 6.400000e+01
+  %189 = call i16 @llvm.lrint.i16.f32(float %188)
   %invariant.gep4 = getelementptr [2 x i8], ptr @"FSIN4%", i16 %spec.store.select1
-  %invariant.gep1 = getelementptr [2 x i8], ptr @"DT100%", i16 %199
-  %invariant.gep2 = getelementptr [2 x i8], ptr @"DT%", i16 %196
-  %200 = shl i16 %spec.store.select2, 1
-  %201 = shl i16 %spec.store.select, 1
+  %invariant.gep1 = getelementptr [2 x i8], ptr @"DT100%", i16 %189
+  %invariant.gep2 = getelementptr [2 x i8], ptr @"DT%", i16 %186
+  %190 = shl i16 %spec.store.select2, 1
+  %191 = shl i16 %spec.store.select, 1
   br label %b121
 
 b121:
-  %202 = phi ptr [ %255, %b127 ], [ %162, %b117 ]
-  %203 = phi i16 [ 8, %b117 ], [ %254, %b127 ]
-  %204 = phi i16 [ 160, %b117 ], [ %206, %b127 ]
-  %205 = add nuw nsw i16 %204, -24576
-  store i16 %205, ptr @b$seg, !tbaa !2
-  %206 = add nuw nsw i16 %204, 20
-  %gep4 = getelementptr [2 x i8], ptr %invariant.gep4, i16 %203
-  %207 = getelementptr i8, ptr %gep4, i16 638
-  %208 = load i16, ptr %207, !tbaa !2
-  %209 = getelementptr [2 x i8], ptr @"FSIN1%", i16 %203
-  %210 = getelementptr i8, ptr %209, i16 96
-  %211 = load i16, ptr %210, !tbaa !2
-  %212 = getelementptr [2 x i8], ptr @"FSIN1%", i16 %211
-  %213 = getelementptr [2 x i8], ptr %212, i16 %208
-  %214 = getelementptr i8, ptr %213, i16 96
-  %215 = load i16, ptr %214, !tbaa !2
-  %216 = add nsw i16 %203, -100
-  %217 = mul i16 %215, 642
-  %218 = mul i16 %208, 642
+  %192 = phi ptr [ %242, %b127 ], [ %144, %b117 ]
+  %193 = phi i16 [ 8, %b117 ], [ %241, %b127 ]
+  %194 = phi i16 [ 160, %b117 ], [ %240, %b127 ]
+  %195 = add nuw nsw i16 %194, -24576
+  store i16 %195, ptr @b$seg, !tbaa !2
+  %gep4 = getelementptr [2 x i8], ptr %invariant.gep4, i16 %193
+  %196 = getelementptr i8, ptr %gep4, i16 638
+  %197 = load i16, ptr %196, !tbaa !4
+  %198 = getelementptr inbounds nuw [2 x i8], ptr @"FSIN1%", i16 %193
+  %199 = getelementptr inbounds nuw i8, ptr %198, i16 96
+  %200 = load i16, ptr %199, !tbaa !4
+  %201 = getelementptr [2 x i8], ptr @"FSIN1%", i16 %200
+  %202 = getelementptr [2 x i8], ptr %201, i16 %197
+  %203 = getelementptr i8, ptr %202, i16 96
+  %204 = load i16, ptr %203, !tbaa !4
+  %205 = add nuw i16 %193, 32668
+  %206 = mul i16 %204, 642
+  %207 = mul i16 %197, 642
   br label %b126
 
 b122:
-  %219 = load i16, ptr @"XIT%", !tbaa !2
-  %220 = icmp eq i16 %219, 0
-  br i1 %220, label %286, label %221
-
-221:
-  %222 = icmp eq i16 %219, 1
-  br i1 %222, label %b2, label %b90
+  %208 = load i16, ptr @"XIT%", !tbaa !2
+  switch i16 %208, label %b90 [
+    i16 0, label %b134
+    i16 1, label %b2
+  ]
 
 b126:
-  %223 = phi ptr [ %267, %b130 ], [ %202, %b121 ]
-  %224 = phi i16 [ %266, %b130 ], [ 0, %b121 ]
-  %225 = shl nuw nsw i16 %224, 1
-  %226 = getelementptr i8, ptr @"FSIN1%", i16 %201
-  %227 = getelementptr i8, ptr %226, i16 %225
-  %228 = getelementptr i8, ptr %227, i16 128
-  %229 = load i16, ptr %228, !tbaa !2
-  %230 = load i16, ptr %223, !tbaa !2
-  %231 = add i16 %230, %229
-  %232 = mul i16 %231, 321
-  %233 = add i16 %216, %232
-  %234 = shl i16 %233, 1
-  %235 = getelementptr i8, ptr %34, i16 2
-  %236 = load i16, ptr %235, !tbaa !2
-  %237 = inttoptr i16 %236 to ptr addrspace(2)
-  %238 = addrspacecast ptr addrspace(2) %237 to ptr addrspace(1)
-  %239 = getelementptr i8, ptr addrspace(1) %238, i16 %234
-  %240 = getelementptr i8, ptr addrspace(1) %239, i16 31136
-  %241 = load i16, ptr addrspace(1) %240, !tbaa !74
-  %gep1 = getelementptr [2 x i8], ptr %invariant.gep1, i16 %241
-  %242 = getelementptr i8, ptr %gep1, i16 360
-  %243 = load i16, ptr %242, !tbaa !2
-  %244 = add i16 %217, %218
-  %245 = getelementptr i8, ptr addrspace(1) %238, i16 30848
-  %246 = getelementptr i8, ptr addrspace(1) %245, i16 %244
-  %247 = shl nuw nsw i16 %224, 1
-  %248 = getelementptr i8, ptr addrspace(1) %246, i16 %247
-  %249 = load i16, ptr addrspace(1) %248, !tbaa !74
-  %gep2 = getelementptr [2 x i8], ptr %invariant.gep2, i16 %249
-  %250 = getelementptr i8, ptr %gep2, i16 384
-  %251 = load i16, ptr %250, !tbaa !2
-  %252 = add i16 %251, %243
-  %253 = icmp sgt i16 %252, %178
-  br i1 %253, label %b130, label %b129
+  %209 = phi ptr [ %254, %b130 ], [ %192, %b121 ]
+  %210 = phi i16 [ %253, %b130 ], [ 0, %b121 ]
+  %211 = shl nuw nsw i16 %210, 1
+  %212 = getelementptr i8, ptr @"FSIN1%", i16 %191
+  %213 = getelementptr i8, ptr %212, i16 %211
+  %214 = getelementptr i8, ptr %213, i16 128
+  %215 = load i16, ptr %214, !tbaa !4
+  %216 = load i16, ptr %209, !tbaa !4
+  %217 = add i16 %216, %215
+  %218 = mul i16 %217, 321
+  %219 = add i16 %205, %218
+  %220 = shl i16 %219, 1
+  %221 = getelementptr inbounds i8, ptr %34, i16 2
+  %222 = load i16, ptr %221, !tbaa !2
+  %223 = inttoptr i16 %222 to ptr addrspace(2), !llrm.descriptor !105
+  %224 = addrspacecast ptr addrspace(2) %223 to ptr addrspace(1)
+  %225 = getelementptr i8, ptr addrspace(1) %224, i16 %220
+  %226 = getelementptr i8, ptr addrspace(1) %225, i16 31136
+  %227 = load i16, ptr addrspace(1) %226, !tbaa !78
+  %gep1 = getelementptr [2 x i8], ptr %invariant.gep1, i16 %227
+  %228 = getelementptr i8, ptr %gep1, i16 360
+  %229 = load i16, ptr %228, !tbaa !4
+  %230 = add i16 %206, %207
+  %231 = getelementptr i8, ptr addrspace(1) %224, i16 30848
+  %232 = getelementptr i8, ptr addrspace(1) %231, i16 %230
+  %233 = shl nuw nsw i16 %210, 1
+  %234 = getelementptr i8, ptr addrspace(1) %232, i16 %233
+  %235 = load i16, ptr addrspace(1) %234, !tbaa !78
+  %gep2 = getelementptr [2 x i8], ptr %invariant.gep2, i16 %235
+  %236 = getelementptr i8, ptr %gep2, i16 384
+  %237 = load i16, ptr %236, !tbaa !4
+  %238 = add i16 %237, %229
+  %239 = icmp sgt i16 %238, %168
+  br i1 %239, label %b130, label %b129
 
 b127:
-  %254 = add nuw nsw i16 %203, 1
-  %exitcond1 = icmp eq i16 %254, 192
-  %255 = getelementptr i8, ptr %202, i16 2
-  br i1 %exitcond1, label %b122, label %b121
+  %240 = add nuw nsw i16 %194, 20
+  %241 = add nuw nsw i16 %193, 1
+  %242 = getelementptr i8, ptr %192, i16 2
+  %exitcond12 = icmp eq i16 %241, 192
+  br i1 %exitcond12, label %b122, label %b121
 
 b129:
-  %256 = getelementptr inbounds [2 x i8], ptr @"SP%", i16 %252
-  %257 = load i16, ptr %256, !tbaa !2
-  %258 = icmp eq i16 %257, 129
-  br i1 %258, label %b131, label %b130
+  %243 = getelementptr inbounds [2 x i8], ptr @"SP%", i16 %238
+  %244 = load i16, ptr %243, !tbaa !4
+  %245 = icmp eq i16 %244, 129
+  br i1 %245, label %b131, label %b130
 
 b130:
-  %259 = phi i16 [ %285, %b131 ], [ 0, %b126 ], [ %257, %b129 ]
-  %260 = trunc i16 %259 to i8
-  %261 = load i16, ptr @b$seg, !tbaa !2
-  %262 = inttoptr i16 %261 to ptr addrspace(2)
-  %263 = addrspacecast ptr addrspace(2) %262 to ptr addrspace(1)
-  %264 = getelementptr i8, ptr addrspace(1) %263, i16 16
-  %265 = getelementptr i8, ptr addrspace(1) %264, i16 %224
-  store volatile i8 %260, ptr addrspace(1) %265
-  %266 = add nuw nsw i16 %224, 1
-  %267 = getelementptr i8, ptr %223, i16 -2
-  %exitcond = icmp eq i16 %266, 288
-  br i1 %exitcond, label %b127, label %b126
+  %246 = phi i16 [ %272, %b131 ], [ 0, %b126 ], [ %244, %b129 ]
+  %247 = trunc i16 %246 to i8
+  %248 = load i16, ptr @b$seg, !tbaa !2
+  %249 = inttoptr i16 %248 to ptr addrspace(2)
+  %250 = addrspacecast ptr addrspace(2) %249 to ptr addrspace(1)
+  %251 = getelementptr i8, ptr addrspace(1) %250, i16 16
+  %252 = getelementptr i8, ptr addrspace(1) %251, i16 %210
+  store volatile i8 %247, ptr addrspace(1) %252
+  %253 = add nuw nsw i16 %210, 1
+  %254 = getelementptr i8, ptr %209, i16 -2
+  %exitcond11 = icmp eq i16 %253, 288
+  br i1 %exitcond11, label %b127, label %b126
 
 b131:
-  %268 = shl nuw nsw i16 %224, 1
-  %269 = getelementptr i8, ptr @"FSIN3%", i16 %268
-  %270 = getelementptr i8, ptr %269, i16 1312
-  %271 = load i16, ptr %270, !tbaa !2
-  %272 = shl nuw nsw i16 %224, 1
-  %273 = getelementptr i8, ptr @"FSIN2%", i16 %200
-  %274 = getelementptr i8, ptr %273, i16 %272
-  %275 = getelementptr i8, ptr %274, i16 1312
-  %276 = load i16, ptr %275, !tbaa !2
-  %277 = mul i16 %203, 2
-  %278 = getelementptr i8, ptr @"FSIN2%", i16 %277
-  %279 = getelementptr i8, ptr %278, i16 1280
-  %280 = load i16, ptr %279, !tbaa !2
-  %281 = getelementptr [2 x i8], ptr @"MOD256128%", i16 %271
-  %282 = getelementptr [2 x i8], ptr %281, i16 %276
-  %283 = getelementptr [2 x i8], ptr %282, i16 %280
-  %284 = getelementptr i8, ptr %283, i16 336
-  %285 = load i16, ptr %284, !tbaa !2
+  %255 = shl nuw nsw i16 %210, 1
+  %256 = getelementptr i8, ptr @"FSIN3%", i16 %255
+  %257 = getelementptr i8, ptr %256, i16 1312
+  %258 = load i16, ptr %257, !tbaa !4
+  %259 = shl nuw nsw i16 %210, 1
+  %260 = getelementptr i8, ptr @"FSIN2%", i16 %190
+  %261 = getelementptr i8, ptr %260, i16 %259
+  %262 = getelementptr i8, ptr %261, i16 1312
+  %263 = load i16, ptr %262, !tbaa !4
+  %264 = mul i16 %193, 2
+  %265 = getelementptr inbounds i8, ptr @"FSIN2%", i16 %264
+  %266 = getelementptr inbounds i8, ptr %265, i16 1280
+  %267 = load i16, ptr %266, !tbaa !4
+  %268 = getelementptr [2 x i8], ptr @"MOD256128%", i16 %258
+  %269 = getelementptr [2 x i8], ptr %268, i16 %263
+  %270 = getelementptr [2 x i8], ptr %269, i16 %267
+  %271 = getelementptr i8, ptr %270, i16 336
+  %272 = load i16, ptr %271, !tbaa !4
   br label %b130
 
-286:
-  %287 = call i8 @llrm.ia16.in.i8(i16 96) memory(inaccessiblemem: readwrite)
-  %288 = icmp eq i8 %287, 1
-  br i1 %288, label %35, label %b136
+b134:
+  %273 = call i8 @llrm.ia16.in.i8(i16 96) memory(inaccessiblemem: readwrite)
+  %274 = icmp eq i8 %273, 1
+  br i1 %274, label %35, label %b136
 
 b136:
-  %289 = icmp eq i16 %219, 1
-  br i1 %289, label %b2, label %b90
-
-290:
-  %291 = load i16, ptr @"XIT%", !tbaa !2
-  %292 = icmp eq i16 %291, 0
-  call cc 1000 addrspace(1) void @llrm.qb.B$N1I2(i16 14, i16 6)
-  call cc 1000 addrspace(1) void @llrm.qb.B$N2I2(i16 305, i16 7)
-  call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 27, i16 -1, i16 1)
-  call cc 1000 addrspace(1) void @llrm.qb.B$N1I2(i16 13, i16 5)
-  call cc 1000 addrspace(1) void @llrm.qb.B$N2I2(i16 306, i16 8)
-  call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 31, i16 -1, i16 1)
-  call cc 1000 addrspace(1) void @llrm.qb.B$N1I2(i16 12, i16 4)
-  call cc 1000 addrspace(1) void @llrm.qb.B$N2I2(i16 307, i16 9)
-  call cc 1000 addrspace(1) void @llrm.qb.B$LINE(i16 27, i16 -1, i16 1)
-  br i1 %292, label %293, label %296
-
-293:
-  %294 = call i8 @llrm.ia16.in.i8(i16 96) memory(inaccessiblemem: readwrite)
-  %295 = icmp eq i8 %294, 1
-  br i1 %295, label %35, label %298
-
-296:
-  %297 = icmp eq i16 %291, 1
-  br i1 %297, label %b2, label %298
-
-298:
-  br label %b81
+  %275 = icmp eq i16 %208, 1
+  br i1 %275, label %b2, label %b90
 }
 
-define cc 1000 void @BENCHMARK(ptr dereferenceable(2) nocapture readonly %0) addrspace(1) "llrm-fp-eval"="x87-extended" {
+define cc 1000 void @BENCHMARK(ptr dereferenceable(2) nonnull noundef nocapture nofree readonly "llrm.reads"="0:2" "llrm.writes"="" %0) addrspace(1) "llrm-fp-eval"="x87-extended" llrm-end-biased {
 b1:
   %1 = alloca i32
   %2 = alloca i32
@@ -12505,14 +10876,14 @@ b5:
   %8 = phi i32 [ 0, %b1 ], [ %14, %b5 ]
   %9 = load volatile i8, ptr addrspace(1) %5
   %10 = zext i8 %9 to i32
-  %11 = add i32 %7, %10
+  %11 = add nsw i32 %7, %10
   %12 = srem i32 %11, 65521
-  %13 = add i32 %12, %8
+  %13 = add nsw i32 %12, %8
   %14 = srem i32 %13, 65521
   %15 = add nsw i32 %6, -1
   %16 = getelementptr i8, ptr addrspace(1) %5, i16 1
-  %exitcond1 = icmp eq i32 %15, 0
-  br i1 %exitcond1, label %b6, label %b5
+  %exitcond = icmp eq i32 %15, 0
+  br i1 %exitcond, label %b6, label %b5
 
 b6:
   %17 = load i16, ptr %0
@@ -12523,79 +10894,81 @@ b6:
   call cc 1000 addrspace(1) void @llrm.qb.B$BSAV(ptr %21, i16 0, i16 -1536)
   call cc 1000 addrspace(1) void @llrm.qb.B$DSG0()
   call void @llrm.ia16.out.i8(i16 967, i8 0) memory(inaccessiblemem: readwrite)
-  %22 = getelementptr i8, ptr %3, i16 2
+  %22 = getelementptr inbounds i8, ptr %3, i16 2
   %23 = load i16, ptr %22, !tbaa !2
+  %24 = inttoptr i16 %23 to ptr addrspace(2), !llrm.descriptor !106
   br label %b10
 
 b10:
-  %24 = phi i16 [ %31, %b10 ], [ -1536, %b6 ]
-  %25 = inttoptr i16 %23 to ptr addrspace(2)
-  %26 = addrspacecast ptr addrspace(2) %25 to ptr addrspace(1)
-  %27 = getelementptr i8, ptr addrspace(1) %26, i16 %24
+  %25 = phi i16 [ %31, %b10 ], [ -1536, %b6 ]
+  %26 = addrspacecast ptr addrspace(2) %24 to ptr addrspace(1)
+  %27 = getelementptr i8, ptr addrspace(1) %26, i16 %25
   %28 = getelementptr i8, ptr addrspace(1) %27, i16 1536
   %29 = call i8 @llrm.ia16.in.i8(i16 969) memory(inaccessiblemem: readwrite)
   %30 = zext i8 %29 to i16
-  store i16 %30, ptr addrspace(1) %28, !tbaa !76
-  %31 = add nsw i16 %24, 2
-  %exitcond = icmp eq i16 %31, 0
-  br i1 %exitcond, label %b11, label %b10
+  store i16 %30, ptr addrspace(1) %28, !tbaa !80
+  %31 = add nsw i16 %25, 2
+  %exitcond1 = icmp eq i16 %31, 0
+  br i1 %exitcond1, label %b11, label %b10
 
 b11:
-  %32 = getelementptr inbounds nuw i8, ptr %3, i16 20
-  %33 = getelementptr i8, ptr %3, i16 2
-  %34 = load i16, ptr %33, !tbaa !2
-  %35 = inttoptr i16 %34 to ptr addrspace(2)
-  %36 = addrspacecast ptr addrspace(2) %35 to ptr addrspace(1)
-  %37 = addrspacecast ptr addrspace(1) %36 to ptr addrspace(2)
-  %38 = ptrtoint ptr addrspace(2) %37 to i16
-  store i16 %38, ptr @b$seg, !tbaa !2
-  %39 = load i16, ptr %0
-  %40 = call cc 1000 addrspace(1) ptr @llrm.qb.B$STI2(i16 %39)
-  %41 = call cc 1000 addrspace(1) ptr @llrm.qb.B$LTRM(ptr %40)
-  %42 = call cc 1000 addrspace(1) ptr @llrm.qb.B$SCAT(ptr @$string250, ptr %41)
-  %43 = call cc 1000 addrspace(1) ptr @llrm.qb.B$SCAT(ptr %42, ptr @$string251)
-  %44 = load i16, ptr %33, !tbaa !2
-  %45 = inttoptr i16 %44 to ptr addrspace(2)
-  %46 = addrspacecast ptr addrspace(2) %45 to ptr addrspace(1)
-  %47 = ptrtoint ptr addrspace(1) %46 to i16
-  call cc 1000 addrspace(1) void @llrm.qb.B$BSAV(ptr %43, i16 %47, i16 1536)
-  %48 = load i16, ptr %32, !tbaa !2
-  %49 = inttoptr i16 %48 to ptr addrspace(2)
-  %50 = addrspacecast ptr addrspace(2) %49 to ptr addrspace(1)
-  %51 = load i32, ptr @"BENCHHI&", !tbaa !2
-  store i32 %51, ptr addrspace(1) %50, !tbaa !78
-  %52 = getelementptr i8, ptr addrspace(1) %50, i16 4
-  %53 = load i32, ptr @"BENCHLO&", !tbaa !2
-  store i32 %53, ptr addrspace(1) %52, !tbaa !78
-  %54 = getelementptr i8, ptr addrspace(1) %50, i16 8
-  %55 = load i32, ptr %1, !tbaa !2
-  store i32 %55, ptr addrspace(1) %54, !tbaa !78
-  %56 = getelementptr i8, ptr addrspace(1) %50, i16 12
-  %57 = load i32, ptr %2, !tbaa !2
-  store i32 %57, ptr addrspace(1) %56, !tbaa !78
-  %58 = getelementptr i8, ptr addrspace(1) %50, i16 16
-  store i32 %14, ptr addrspace(1) %58, !tbaa !78
-  %59 = getelementptr i8, ptr addrspace(1) %50, i16 20
-  store i32 %12, ptr addrspace(1) %59, !tbaa !78
-  %60 = addrspacecast ptr addrspace(1) %50 to ptr addrspace(2)
-  %61 = ptrtoint ptr addrspace(2) %60 to i16
-  store i16 %61, ptr @b$seg, !tbaa !2
-  %62 = load i16, ptr %0
-  %63 = call cc 1000 addrspace(1) ptr @llrm.qb.B$STI2(i16 %62)
-  %64 = call cc 1000 addrspace(1) ptr @llrm.qb.B$LTRM(ptr %63)
-  %65 = call cc 1000 addrspace(1) ptr @llrm.qb.B$SCAT(ptr @$string252, ptr %64)
-  %66 = call cc 1000 addrspace(1) ptr @llrm.qb.B$SCAT(ptr %65, ptr @$string253)
-  %67 = load i16, ptr %32, !tbaa !2
-  %68 = inttoptr i16 %67 to ptr addrspace(2)
-  %69 = addrspacecast ptr addrspace(2) %68 to ptr addrspace(1)
-  %70 = ptrtoint ptr addrspace(1) %69 to i16
-  call cc 1000 addrspace(1) void @llrm.qb.B$BSAV(ptr %66, i16 %70, i16 24)
+  %32 = addrspacecast ptr addrspace(2) %24 to ptr addrspace(1)
+  %33 = getelementptr inbounds nuw i8, ptr %3, i16 20
+  %34 = addrspacecast ptr addrspace(1) %32 to ptr addrspace(2)
+  %35 = ptrtoint ptr addrspace(2) %34 to i16
+  store i16 %35, ptr @b$seg, !tbaa !2
+  %36 = load i16, ptr %0
+  %37 = call cc 1000 addrspace(1) ptr @llrm.qb.B$STI2(i16 %36)
+  %38 = call cc 1000 addrspace(1) ptr @llrm.qb.B$LTRM(ptr %37)
+  %39 = call cc 1000 addrspace(1) ptr @llrm.qb.B$SCAT(ptr @$string250, ptr %38)
+  %40 = call cc 1000 addrspace(1) ptr @llrm.qb.B$SCAT(ptr %39, ptr @$string251)
+  %41 = getelementptr inbounds i8, ptr %3, i16 2
+  %42 = load i16, ptr %41, !tbaa !2
+  %43 = inttoptr i16 %42 to ptr addrspace(2), !llrm.descriptor !106
+  %44 = addrspacecast ptr addrspace(2) %43 to ptr addrspace(1)
+  %45 = ptrtoint ptr addrspace(1) %44 to i32
+  %46 = trunc i32 %45 to i16
+  call cc 1000 addrspace(1) void @llrm.qb.B$BSAV(ptr %40, i16 %46, i16 1536)
+  %47 = load i16, ptr %33, !tbaa !2
+  %48 = inttoptr i16 %47 to ptr addrspace(2), !llrm.descriptor !106
+  %49 = addrspacecast ptr addrspace(2) %48 to ptr addrspace(1)
+  %50 = load i32, ptr @"BENCHHI&", align 4, !tbaa !2
+  store i32 %50, ptr addrspace(1) %49, !tbaa !82
+  %51 = getelementptr i8, ptr addrspace(1) %49, i16 4
+  %52 = load i32, ptr @"BENCHLO&", align 4, !tbaa !2
+  store i32 %52, ptr addrspace(1) %51, !tbaa !82
+  %53 = getelementptr i8, ptr addrspace(1) %49, i16 8
+  %54 = load i32, ptr %1, !tbaa !2
+  store i32 %54, ptr addrspace(1) %53, !tbaa !82
+  %55 = getelementptr i8, ptr addrspace(1) %49, i16 12
+  %56 = load i32, ptr %2, !tbaa !2
+  store i32 %56, ptr addrspace(1) %55, !tbaa !82
+  %57 = getelementptr i8, ptr addrspace(1) %49, i16 16
+  store i32 %14, ptr addrspace(1) %57, !tbaa !82
+  %58 = getelementptr i8, ptr addrspace(1) %49, i16 20
+  store i32 %12, ptr addrspace(1) %58, !tbaa !82
+  %59 = addrspacecast ptr addrspace(1) %49 to ptr addrspace(2)
+  %60 = ptrtoint ptr addrspace(2) %59 to i16
+  store i16 %60, ptr @b$seg, !tbaa !2
+  %61 = load i16, ptr %0
+  %62 = call cc 1000 addrspace(1) ptr @llrm.qb.B$STI2(i16 %61)
+  %63 = call cc 1000 addrspace(1) ptr @llrm.qb.B$LTRM(ptr %62)
+  %64 = call cc 1000 addrspace(1) ptr @llrm.qb.B$SCAT(ptr @$string252, ptr %63)
+  %65 = call cc 1000 addrspace(1) ptr @llrm.qb.B$SCAT(ptr %64, ptr @$string253)
+  %66 = load i16, ptr %33, !tbaa !2
+  %67 = inttoptr i16 %66 to ptr addrspace(2), !llrm.descriptor !106
+  %68 = addrspacecast ptr addrspace(2) %67 to ptr addrspace(1)
+  %69 = ptrtoint ptr addrspace(1) %68 to i32
+  %70 = trunc i32 %69 to i16
+  call cc 1000 addrspace(1) void @llrm.qb.B$BSAV(ptr %65, i16 %70, i16 24)
   call cc 1000 addrspace(1) void @llrm.qb.B$DSG0()
   call cc 1000 addrspace(1) void @TSCSNAP(ptr @"BENCHHI&", ptr @"BENCHLO&")
   call cc 1000 addrspace(1) void @llrm.qb.B$ERAS(ptr nonnull %4)
   call cc 1000 addrspace(1) void @llrm.qb.B$ERAS(ptr nonnull %3)
   ret void
 }
+
+declare cc 1000 void @llrm.qb.$QB$ZBSS() addrspace(1) nocallback nounwind
 
 declare cc 1000 void @llrm.qb.B$RNZP(double) addrspace(1) nocallback
 
@@ -12623,7 +10996,7 @@ declare cc 1000 void @llrm.qb.B$OPEN(ptr, i16, i16, i16) addrspace(1) nocallback
 
 declare cc 1000 void @llrm.qb.B$GET3(i16, ptr addrspace(1), i16) addrspace(1) nocallback
 
-declare cc 1000 i16 @llrm.qb.B$FASC(ptr releases) addrspace(1) alwaysinline "llrm-fp-eval"="x87-extended" nocallback willreturn
+declare cc 1000 i16 @llrm.qb.B$FASC(ptr releases) addrspace(1) alwaysinline "llrm-fp-eval"="x87-extended" nocallback
 
 declare cc 1000 void @llrm.qb.B$CLOS(i16, i16) addrspace(1) nocallback
 
@@ -12675,9 +11048,9 @@ declare cc 1000 void @llrm.qb.B$GET4(i16, i32, ptr addrspace(1), i16) addrspace(
 
 declare i8 @llrm.ia16.in.i8(i16) nocallback nofree nounwind willreturn memory(readwrite)
 
-declare cc 1000 ptr @llrm.qb.B$FMID(ptr releases, i16, i16) addrspace(1) alwaysinline "llrm-fp-eval"="x87-extended" nocallback willreturn
+declare cc 1000 ptr @llrm.qb.B$FMID(ptr releases, i16, i16) addrspace(1) alwaysinline "llrm-fp-eval"="x87-extended" nocallback
 
-declare cc 1000 ptr @llrm.qb.B$FCHR(i16) addrspace(1) "llrm-fp-eval"="x87-extended" nocallback willreturn
+declare cc 1000 ptr @llrm.qb.B$FCHR(i16) addrspace(1) alwaysinline "llrm-fp-eval"="x87-extended" nocallback
 
 declare cc 1000 ptr @llrm.qb.B$SCAT(ptr, ptr) addrspace(1) nocallback
 
@@ -12703,88 +11076,133 @@ declare i16 @llvm.smax.i16(i16, i16) nocallback nofree nosync nounwind speculata
 
 declare i16 @llvm.smin.i16(i16, i16) nocallback nofree nosync nounwind speculatable willreturn memory(none)
 
-declare void @llvm.memset.p1.i16(ptr addrspace(1) nocapture writeonly, i8, i16, i1 immarg) nocallback nofree nosync nounwind willreturn memory(argmem: write)
+declare i16 @llvm.umax.i16(i16, i16) nocallback nofree nosync nounwind speculatable willreturn memory(none)
 
 declare i16 @llvm.umin.i16(i16, i16) nocallback nofree nosync nounwind speculatable willreturn memory(none)
 
-declare i1 @llvm.umin.i1(i1, i1) nocallback nofree nosync nounwind speculatable willreturn memory(none)
+declare float @llvm.ldexp.f32.i16(float, i16) nocallback nofree nosync nounwind speculatable willreturn memory(none)
+
+declare void @llvm.memset.p1.i16(ptr addrspace(1) nocapture writeonly, i8, i16, i1 immarg) nocallback nofree nosync nounwind willreturn memory(argmem: write)
+
+declare i32 @llvm.smin.i32(i32, i32) nocallback nofree nosync nounwind speculatable willreturn memory(none)
+
+declare { i16, i1 } @llvm.uadd.with.overflow.i16(i16, i16) nocallback nofree nosync nounwind speculatable willreturn memory(none)
+
+declare { i16, i1 } @llvm.usub.with.overflow.i16(i16, i16) nocallback nofree nosync nounwind speculatable willreturn memory(none)
 
 !0 = !{!"llrm hir"}
-!1 = !{!"place", !0, i64 0}
+!1 = !{!"place", !5, i64 0}
 !2 = !{!1, !1, i64 0}
-!3 = !{!"allocation", !0, i64 0}
+!3 = !{!"allocation", !5, i64 0}
 !4 = !{!3, !3, i64 0}
-!5 = !{!"allocation.0", !3, i64 0}
+!5 = !{!"referent", !0, i64 0}
 !6 = !{!5, !5, i64 0}
-!7 = !{!"allocation.1", !3, i64 0}
+!7 = !{!"absolute", !0, i64 0}
 !8 = !{!7, !7, i64 0}
-!9 = !{!"allocation.2", !3, i64 0}
+!9 = !{!"allocation.0", !3, i64 0}
 !10 = !{!9, !9, i64 0}
-!11 = !{!"allocation.3", !3, i64 0}
+!11 = !{!"allocation.1", !3, i64 0}
 !12 = !{!11, !11, i64 0}
-!13 = !{!"allocation.4", !3, i64 0}
+!13 = !{!"allocation.2", !3, i64 0}
 !14 = !{!13, !13, i64 0}
-!15 = !{!"allocation.5", !3, i64 0}
+!15 = !{!"allocation.3", !3, i64 0}
 !16 = !{!15, !15, i64 0}
-!17 = !{!"allocation.6", !3, i64 0}
+!17 = !{!"allocation.4", !3, i64 0}
 !18 = !{!17, !17, i64 0}
-!19 = !{!"allocation.7", !3, i64 0}
+!19 = !{!"allocation.5", !3, i64 0}
 !20 = !{!19, !19, i64 0}
-!21 = !{!"allocation.8", !3, i64 0}
+!21 = !{!"allocation.6", !3, i64 0}
 !22 = !{!21, !21, i64 0}
-!23 = !{!"allocation.9", !3, i64 0}
+!23 = !{!"allocation.7", !3, i64 0}
 !24 = !{!23, !23, i64 0}
-!25 = !{!"allocation.10", !3, i64 0}
+!25 = !{!"allocation.8", !3, i64 0}
 !26 = !{!25, !25, i64 0}
-!27 = !{!"allocation.11", !3, i64 0}
+!27 = !{!"allocation.9", !3, i64 0}
 !28 = !{!27, !27, i64 0}
-!29 = !{!"allocation.12", !3, i64 0}
+!29 = !{!"allocation.10", !3, i64 0}
 !30 = !{!29, !29, i64 0}
-!31 = !{!"allocation.13", !3, i64 0}
+!31 = !{!"allocation.11", !3, i64 0}
 !32 = !{!31, !31, i64 0}
-!33 = !{!"allocation.14", !3, i64 0}
+!33 = !{!"allocation.12", !3, i64 0}
 !34 = !{!33, !33, i64 0}
-!35 = !{!"allocation.15", !3, i64 0}
+!35 = !{!"allocation.13", !3, i64 0}
 !36 = !{!35, !35, i64 0}
-!37 = !{!"allocation.16", !3, i64 0}
+!37 = !{!"allocation.14", !3, i64 0}
 !38 = !{!37, !37, i64 0}
-!39 = !{!"allocation.17", !3, i64 0}
+!39 = !{!"allocation.15", !3, i64 0}
 !40 = !{!39, !39, i64 0}
-!41 = !{!"allocation.18", !3, i64 0}
+!41 = !{!"allocation.16", !3, i64 0}
 !42 = !{!41, !41, i64 0}
-!43 = !{!"allocation.19", !3, i64 0}
+!43 = !{!"allocation.17", !3, i64 0}
 !44 = !{!43, !43, i64 0}
-!45 = !{!"allocation.20", !3, i64 0}
+!45 = !{!"allocation.18", !3, i64 0}
 !46 = !{!45, !45, i64 0}
-!47 = !{!"allocation.21", !3, i64 0}
+!47 = !{!"allocation.19", !3, i64 0}
 !48 = !{!47, !47, i64 0}
-!49 = !{!"allocation.22", !3, i64 0}
+!49 = !{!"allocation.20", !3, i64 0}
 !50 = !{!49, !49, i64 0}
-!51 = !{!"allocation.23", !3, i64 0}
+!51 = !{!"allocation.21", !3, i64 0}
 !52 = !{!51, !51, i64 0}
-!53 = !{!"allocation.24", !3, i64 0}
+!53 = !{!"allocation.22", !3, i64 0}
 !54 = !{!53, !53, i64 0}
-!55 = !{!"allocation.25", !3, i64 0}
+!55 = !{!"allocation.23", !3, i64 0}
 !56 = !{!55, !55, i64 0}
-!57 = !{!"allocation.26", !3, i64 0}
+!57 = !{!"allocation.24", !3, i64 0}
 !58 = !{!57, !57, i64 0}
-!59 = !{!"allocation.27", !3, i64 0}
+!59 = !{!"allocation.25", !3, i64 0}
 !60 = !{!59, !59, i64 0}
-!61 = !{!"allocation.28", !3, i64 0}
+!61 = !{!"allocation.26", !3, i64 0}
 !62 = !{!61, !61, i64 0}
-!63 = !{!"allocation.29", !3, i64 0}
+!63 = !{!"allocation.27", !3, i64 0}
 !64 = !{!63, !63, i64 0}
-!65 = !{!"allocation.30", !3, i64 0}
+!65 = !{!"allocation.28", !3, i64 0}
 !66 = !{!65, !65, i64 0}
-!67 = !{!"allocation.31", !3, i64 0}
+!67 = !{!"allocation.29", !3, i64 0}
 !68 = !{!67, !67, i64 0}
-!69 = !{!"allocation.32", !3, i64 0}
+!69 = !{!"allocation.30", !3, i64 0}
 !70 = !{!69, !69, i64 0}
-!71 = !{!"allocation.33", !3, i64 0}
+!71 = !{!"allocation.31", !3, i64 0}
 !72 = !{!71, !71, i64 0}
-!73 = !{!"allocation.34", !3, i64 0}
+!73 = !{!"allocation.32", !3, i64 0}
 !74 = !{!73, !73, i64 0}
-!75 = !{!"allocation.35", !3, i64 0}
+!75 = !{!"allocation.33", !3, i64 0}
 !76 = !{!75, !75, i64 0}
-!77 = !{!"allocation.36", !3, i64 0}
+!77 = !{!"allocation.34", !3, i64 0}
 !78 = !{!77, !77, i64 0}
+!79 = !{!"allocation.35", !3, i64 0}
+!80 = !{!79, !79, i64 0}
+!81 = !{!"allocation.36", !3, i64 0}
+!82 = !{!81, !81, i64 0}
+!83 = !{!"branch_weights", i32 1, i32 1048575}
+!84 = !{!"branch_weights", i32 1048575, i32 1}
+!85 = !{}
+!86 = !{}
+!87 = !{}
+!88 = !{}
+!89 = !{}
+!90 = !{}
+!91 = !{}
+!92 = !{}
+!93 = !{}
+!94 = !{}
+!95 = !{}
+!96 = !{}
+!97 = !{}
+!98 = !{}
+!99 = !{}
+!100 = !{}
+!101 = !{}
+!102 = !{}
+!103 = !{}
+!104 = !{}
+!105 = !{}
+!106 = !{}
+!107 = !{!"branch_weights", i32 1048575, i32 1}
+!108 = !{!"branch_weights", i32 1048575, i32 1}
+!109 = !{!"branch_weights", i32 1048575, i32 1}
+!110 = !{!"branch_weights", i32 1048575, i32 1}
+!111 = !{!"branch_weights", i32 1048575, i32 1}
+!112 = !{!"branch_weights", i32 1048575, i32 1}
+!113 = !{!"branch_weights", i32 1048575, i32 1}
+!114 = !{!"branch_weights", i32 127, i32 134217473}
+!115 = !{!"branch_weights", i32 1, i32 127}

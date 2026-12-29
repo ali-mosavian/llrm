@@ -157,9 +157,10 @@ pub(crate) fn add_memory_checks(
     ic: u32,
 ) -> Result<Option<MemChecks>, &'static str> {
     let term = rw.function.terminator(preheader).expect("a terminated preheader");
-    // The checks are made before the terminator, after the existing
-    // instructions.
-    let existing = rw.function.iter_block(preheader).count() - 1;
+    // The checks are made before the terminator, but the cast of a pointer goes
+    // behind its definition: they start after the last instruction there now,
+    // not after as many.
+    let last = rw.function.prev_in_block(term);
     let mut exp = Expander::new("scev.check");
     let conflict = match rtc.diff_checks() {
         Some(diff) => rw.add_diff_runtime_checks(&mut exp, term, diff, vf, ic),
@@ -176,7 +177,11 @@ pub(crate) fn add_memory_checks(
     if let Some(value) = constant_int(rw.context, conflict) {
         return if value == 0 { Ok(None) } else { Err("the memory checks always conflict") };
     }
-    let first = rw.function.iter_block(preheader).nth(existing).unwrap_or(term);
+    let first = match last {
+        Some(last) => rw.function.next_in_block(last),
+        None => rw.function.iter_block(preheader).next(),
+    };
+    let first = first.unwrap_or(term);
     Ok(Some(MemChecks { first, conflict }))
 }
 
@@ -929,25 +934,28 @@ pub(crate) fn mark_vectorized(
     function: &mut Function,
     branch: InstId,
 ) {
+    let i32_ty = context.types.intern(Type::Int(32));
+    let one = MetadataOperand::Constant(context.int(i32_ty, 1));
+    let options = [("llvm.loop.isvectorized", vec![one]), ("llvm.loop.unroll.runtime.disable", Vec::new())];
+    add_loop_options(declared, metadata, function, branch, options);
+}
+
+/// The options, a name and what follows it, on the loop whose latch ends in
+/// `branch`, each once: the loop gets an ID of its own that also holds those it
+/// had (`makePostTransformationMetadata`).
+pub(crate) fn add_loop_options<'n>(
+    declared: &mut Declared,
+    metadata: &[MetadataNode],
+    function: &mut Function,
+    branch: InstId,
+    more: impl IntoIterator<Item = (&'n str, Vec<MetadataOperand>)>,
+) {
     let mut options = loop_options(declared, metadata, function, branch);
-    if !options.iter().any(|one| is_option(declared, metadata, one, "llvm.loop.isvectorized")) {
-        let i32_ty = context.types.intern(Type::Int(32));
-        let one = context.int(i32_ty, 1);
-        let node = declared.node(MetadataNode {
-            distinct: false,
-            operands: vec![
-                MetadataOperand::String("llvm.loop.isvectorized".to_owned()),
-                MetadataOperand::Constant(one),
-            ],
-        });
-        options.push(MetadataOperand::Node(node));
-    }
-    if !options.iter().any(|one| is_option(declared, metadata, one, "llvm.loop.unroll.runtime.disable")) {
-        let node = declared.node(MetadataNode {
-            distinct: false,
-            operands: vec![MetadataOperand::String("llvm.loop.unroll.runtime.disable".to_owned())],
-        });
-        options.push(MetadataOperand::Node(node));
+    for (name, rest) in more {
+        if !options.iter().any(|one| is_option(declared, metadata, one, name)) {
+            let operands = std::iter::once(MetadataOperand::String(name.to_owned())).chain(rest).collect();
+            options.push(MetadataOperand::Node(declared.node(MetadataNode { distinct: false, operands })));
+        }
     }
     let id = declared.next_node();
     let operands = std::iter::once(MetadataOperand::Node(id)).chain(options).collect();

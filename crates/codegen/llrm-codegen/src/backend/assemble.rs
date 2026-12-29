@@ -76,7 +76,9 @@ use std::rc::Rc;
 
 use llrm_lir::registers::{RegId, Regs};
 use llrm_mir::facts::Fact;
+use llrm_mir::structors::Structors;
 use llrm_mir::{GlobalId, GlobalKind, Linkage, Module};
+use llrm_object::named::Contents;
 use llrm_support::debug::timed;
 
 use crate::abi::runtime::Contract;
@@ -89,7 +91,7 @@ use crate::backend::isel::{self, Selected, Unselected};
 use crate::backend::reads;
 use crate::backend::shadow::{self, Selector};
 use crate::backend::target::Segments;
-use crate::backend::{addressvalues, combiner, constrain, executed, frame, globals, jumps, masm, returnsplit, select};
+use crate::backend::{combiner, constrain, executed, frame, framed, globals, masm, select};
 use crate::flow;
 use crate::model::ir::{Addr, AddressRef, Loc, Semantics, Space};
 use crate::model::lir::LirBody;
@@ -223,13 +225,15 @@ struct Left {
 type Memo<T, K = crate::backend::reuse::Key> = crate::backend::reuse::Memo<(T, Left), reads::Read, K>;
 
 /// What a compile's builds take from each other: a function machined, its
-/// selection, which most trials of the machine phases leave as it was, and what
-/// the phases made of a selection, which most trials of the IR make again.
+/// selection, which most trials of the machine phases leave as it was, what the
+/// phases made of a selection, which most trials of the IR make again, and what
+/// follows from a function machined: its frame and its bytes.
 #[derive(Default)]
 struct Memos {
     machined: Memo<Machined>,
     staged: Memo<Staged>,
     routed: Memo<Routed, Route>,
+    framed: framed::Frames,
     encodings: crate::backend::objbuild::Encodings,
 }
 
@@ -432,6 +436,7 @@ pub fn assembled_by(
     let flat_elf = elf && arch.object().code_model().flat();
     let mut aligned_tables: Vec<codetables::Table> = Vec::new();
     let mut sectioned: IndexMap<String, Vec<masm::Datum>> = IndexMap::default();
+    let mut named: std::collections::BTreeMap<String, Contents> = Default::default();
     let mut huge_objects: Vec<(String, Vec<masm::Datum>)> = Vec::new();
     let mut data_publics = Vec::new();
     let mut weak: BTreeSet<String> = BTreeSet::new();
@@ -458,8 +463,9 @@ pub fn assembled_by(
     }
     let (facts, order) = calleefacts::CalleeFacts::of_binding(module, binds_local);
     let facts = facts.aligning_every_call(cpu.aligned_calls);
-    let keys = MEMO
-        .with(|memo| memo.borrow().is_some())
+    let memos = MEMO.with(|memo| memo.borrow().clone());
+    let keys = memos
+        .is_some()
         .then(
             || Keys {
                 texts: crate::backend::reuse::Texts::numbered(module),
@@ -528,29 +534,34 @@ pub fn assembled_by(
         match &global.kind {
             GlobalKind::Variable(_) if globals::is_compiler_only(name) => {}
             GlobalKind::Variable(variable) if variable.initializer.is_some() => {
+                if let Some(list) = Structors::of(name) {
+                    for (priority, table) in globals::structors(module, id, &names)? {
+                        // Only an ELF linker orders the sections of a list.
+                        let priority = if flat_elf { priority } else { Structors::DEFAULT_PRIORITY };
+                        sectioned.entry(list.section(priority)).or_default().extend(table);
+                    }
+                    continue;
+                }
                 // A far or huge object lies outside DGROUP, in a segment of the
                 // module's own.
                 let mut datums = globals::datums(module, id, &names)?;
-                // The constructor table is aligned by `datums`.
-                if name != globals::CONSTRUCTORS
-                    && let Some(to) = globals::alignment(
-                        module,
-                        layout.as_ref(),
-                        variable,
-                        module.sections.contains_key(name),
-                        arch.layout().segment_bytes().is_some(),
-                        // `_DATA` for now; `data::zeros_out` decides again
-                        // for `_BSS`.
-                        llrm_mir::datalayout::Placement::Stored,
-                    )
-                {
+                if let Some(to) = globals::alignment(
+                    module,
+                    layout.as_ref(),
+                    variable,
+                    module.sections.contains_key(name),
+                    arch.layout().segment_bytes().is_some(),
+                    // `_DATA` for now; `data::zeros_out` decides again
+                    // for `_BSS`.
+                    llrm_mir::datalayout::Placement::Stored,
+                ) {
                     datums.insert(0, masm::Datum::Align(masm::Align { to }));
                 }
-                if name == globals::CONSTRUCTORS {
-                    sectioned.entry(globals::INIT_SEGMENT.to_owned()).or_default().extend(datums);
-                } else if let Some(section) = module.sections.get(name) {
+                if let Some(section) = module.sections.get(name) {
                     // `#pragma data_seg`: a segment of the program's own
                     // naming.
+                    let one = Contents { constant: variable.constant, zero: zeros(&datums) };
+                    named.entry(section.clone()).and_modify(|all| *all = all.with(one)).or_insert(one);
                     sectioned.entry(section.clone()).or_default().extend(datums);
                 } else if matches!(global.address_space, FAR_SPACE | HUGE_SPACE)
                     && masm::data_size(&datums, 0) >= segment_bytes
@@ -585,12 +596,7 @@ pub fn assembled_by(
                     // after it (`tables`).
                     aligned_tables.push(codetables::Table { key: (globals::space(module, id), at as i64), datums });
                 } else {
-                    let zero_may_move = !variable.constant
-                        && datums.iter().all(|one| match one {
-                            masm::Datum::Align(_) | masm::Datum::Label(_) => true,
-                            masm::Datum::Bytes(bytes) => bytes.iter().all(|byte| *byte == 0),
-                            _ => false,
-                        });
+                    let zero_may_move = !variable.constant && zeros(&datums);
                     let comdat = comdat_of(module, name).map(|comdat| {
                         let symbol = names[&(globals::space(module, id), at as i64)].clone();
                         (symbol, masm::Comdat { constant: variable.constant, ..comdat })
@@ -627,13 +633,6 @@ pub fn assembled_by(
                     registers,
                     ..
                 } = done.swap_remove(&id).expect("every function with a body was machined");
-                let body = timed("masm cleaned returns", || {
-                    masm::cleaned_returns(
-                        &addressvalues::converted(&body),
-                        popped,
-                        arch.return_address_bytes(isel::far(global).map_err(unselected)?),
-                    )
-                })?;
                 let mut callees = IndexMap::default();
                 shared_registers.get_or_insert(registers.clone());
                 for (at, callee) in &calls {
@@ -764,55 +763,17 @@ pub fn assembled_by(
                         || function.personality.is_some(),
                     registers,
                 };
-                // Copies of returns and split tails only make code better: -O0
-                // has neither.
-                let procedure = if !cpu.optimized {
-                    let procedure =
-                        masm::Procedure { body: LirBody { unwrapped: true, ..procedure.body }, ..procedure };
-                    if let Some(why) = masm::realign_refusal(&procedure) {
-                        return Err(why);
-                    }
-                    masm::realigned(procedure)
-                } else {
-                    let procedure = timed("lir split returns", || returnsplit::split(procedure));
-                    // Asked only by a tail a copy could save a jump for.
-                    let (overhead, unprintable) = (std::cell::OnceCell::new(), std::cell::RefCell::new(None));
-                    let overhead = || {
-                        *overhead.get_or_init(|| {
-                            timed("masm return overhead", || masm::return_overhead_bytes(&procedure)).map_or_else(
-                                |error| {
-                                    *unprintable.borrow_mut() = Some(error.to_string());
-                                    0
-                                },
-                                |bytes| bytes as i64,
-                            )
-                        })
-                    };
-                    let body = timed("lir duplicated returns", || {
-                        jumps::duplicated_returns(jumps::threaded_late(&procedure.body), &overhead)
-                    });
-                    if let Some(error) = unprintable.take() {
-                        return Err(error);
-                    }
-                    let procedure = masm::Procedure { body, ..procedure };
-                    if let Some(why) = masm::realign_refusal(&procedure) {
-                        return Err(why);
-                    }
-                    let procedure = masm::exits_inserted(masm::saved_first(procedure));
-                    let procedure = if procedure.body.frame_exit.is_some() {
-                        let body = jumps::tails_merged_after_exits(
-                            procedure.body.clone(),
-                            cpu.size,
-                            Some(&calls),
-                            cpu.tail_merge_pin_faithful,
-                        )
-                        .map_err(|error| error.to_string())?;
-                        masm::Procedure { body, ..procedure }
-                    } else {
-                        procedure
-                    };
-                    masm::tail_calls_folded(procedure)
-                };
+                let procedure = framed::framed(
+                    framed::Unframed {
+                        procedure,
+                        popped,
+                        return_address: arch.return_address_bytes(isel::far(global).map_err(unselected)?),
+                        calls,
+                        settings: keys.as_ref().map(|keys| keys.settings.clone()).unwrap_or_default(),
+                    },
+                    cpu,
+                    memos.as_deref().map(|memos| &memos.framed),
+                )?;
                 procedures.push(procedure);
             }
             _ => {}
@@ -923,13 +884,14 @@ pub fn assembled_by(
     }
     // A routine whose address code takes is as much an external as one it
     // calls.
+    let addressed = addressed_in_code(module);
     for (at, global) in module.globals.iter().enumerate() {
         let (GlobalKind::Function(function), Some(name)) =
             (&global.kind, names.get(&(globals::space(module, GlobalId(at as u32)), at as i64)))
         else {
             continue;
         };
-        if function.is_declaration() && addressed_in_code(module, GlobalId(at as u32)) {
+        if function.is_declaration() && addressed.contains(&GlobalId(at as u32)) {
             referenced.entry(name.clone()).or_insert(isel::far(global).unwrap_or(true));
         }
     }
@@ -986,6 +948,10 @@ pub fn assembled_by(
                 .map(|one| one.name.clone()),
         )
         .collect();
+    let retained = globals::retained(module)
+        .into_iter()
+        .filter_map(|id| names.get(&(globals::space(module, id), i64::from(id.0))).cloned())
+        .collect();
     Ok(masm::Module {
         registers: Regs(arch.registers()),
         code: code.to_owned(),
@@ -1006,6 +972,8 @@ pub fn assembled_by(
         debug,
         far_bss: BTreeSet::new(),
         weak,
+        named,
+        retained,
         code_segments,
         code_data,
         comdats,
@@ -1015,56 +983,41 @@ pub fn assembled_by(
     })
 }
 
-/// Whether a function body of `module` takes `global`'s address: names it as an
-/// operand other than a call's callee.
-fn addressed_in_code(
-    module: &Module,
-    global: GlobalId,
-) -> bool {
+#[cfg(test)]
+thread_local! {
+    /// The bodies [`addressed_in_code`] read.
+    pub(crate) static BODIES_READ: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// The globals whose address a function body of `module` takes: those an
+/// operand other than a call's callee names.
+fn addressed_in_code(module: &Module) -> BTreeSet<GlobalId> {
     use llrm_mir::module::Operand;
     use llrm_mir::{ConstantKind, Opcode};
-    module
-        .globals
-        .iter()
-        .filter_map(|one| one.function())
-        .filter(|one| !one.is_declaration())
-        .any(
-            |function| {
-                function
-                    .layout()
-                    .iter()
-                    .any(
-                        |&block| {
-                            function
-                                .iter_block(block)
-                                .any(
-                                    |inst| {
-                                        let instruction = function.instruction(inst);
-                                        // A call's callee is its last operand
-                                        // (an invoke's, before its two
-                                        // targets).
-                                        let callee_at = match instruction.opcode {
-                                            Opcode::Call(_) => instruction.operands.len().checked_sub(1),
-                                            Opcode::Invoke(_) => instruction.operands.len().checked_sub(3),
-                                            _ => None,
-                                        };
-                                        instruction
-                                            .operands
-                                            .iter()
-                                            .enumerate()
-                                            .any(
-                                                |(at, operand)| Some(at) != callee_at
-                                                    && matches!(
-                                                        operand,
-                                                        Operand::Constant(id) if matches!(module.context.get(*id).kind, ConstantKind::Global(g) if g == global)
-                                                    ),
-                                            )
-                                    },
-                                )
-                        },
-                    )
-            },
-        )
+    let mut found = BTreeSet::new();
+    for (_, _, function) in module.functions().filter(|(_, _, one)| !one.is_declaration()) {
+        #[cfg(test)]
+        BODIES_READ.with(|read| read.set(read.get() + 1));
+        for (_, inst) in function.walk() {
+            let instruction = function.instruction(inst);
+            // A call's callee is its last operand (an invoke's, before its two
+            // targets).
+            let callee_at = match instruction.opcode {
+                Opcode::Call(_) => instruction.operands.len().checked_sub(1),
+                Opcode::Invoke(_) => instruction.operands.len().checked_sub(3),
+                _ => None,
+            };
+            for (at, operand) in instruction.operands.iter().enumerate() {
+                if Some(at) != callee_at
+                    && let Operand::Constant(id) = operand
+                    && let ConstantKind::Global(global) = module.context.get(*id).kind
+                {
+                    found.insert(global);
+                }
+            }
+        }
+    }
+    found
 }
 
 /// What the machine a frontend compiles for is: its processor, its segment
@@ -1742,24 +1695,12 @@ fn selected(
                 .map(|(at, bytes)| (*at, *bytes))
                 .chain(body.call_pops.iter().map(|(at, bytes)| (*at, *bytes)))
                 .collect(),
-            // Tuned for size any inline code keeps the frame register until
-            // masm has compared the two forms; x87 register operations alone
-            // do not otherwise, nor at size where the target says its
-            // register allocation is the only form
-            // (`register_inline_frees_frame_at_size`).
-            if target.cpu.size && !target.cpu.register_inline_frees_frame_at_size {
-                !inline.is_empty()
-            } else {
-                inline
-                    .iter()
-                    .any(
-                        |(at, bytes)| !crate::backend::framefree::inline_frame_free(
-                            u32::from(body.bits),
-                            target.basic,
-                            inline_places.get(at),
-                        ) && !crate::backend::framefree::register_operations_only(bytes),
-                    )
-            },
+            // x87 and SSE register operations alone leave the frame register
+            // free, as in the pin.
+            inline.iter().any(|(at, bytes)| {
+                !crate::backend::framefree::inline_frame_free(u32::from(body.bits), target.basic, inline_places.get(at))
+                    && !crate::backend::framefree::register_operations_only(bytes)
+            }),
             false,
             landing.is_some(),
         ) {
@@ -1782,6 +1723,8 @@ fn selected(
     } else {
         Rc::clone(target.classes)
     };
+    let kept: Vec<RegId> = registers.saved.iter().map(|(whole, _)| classes.registers.root(*whole)).collect();
+    let classes = classes.with_saved_last(&kept);
     if llrm_support::env_flag!("ISEL_DUMP") {
         println!(
             "{}",
@@ -1984,6 +1927,29 @@ fn landed_last(
 }
 
 #[cfg(test)]
+mod addressed_tests {
+    use super::BODIES_READ;
+    use crate::backend::reuse_tests::text;
+
+    /// Each function a module declares walked every body again for its address:
+    /// 1.8% of a large module's -Os compile.
+    #[test]
+    fn a_body_is_read_once_however_many_functions_are_declared() {
+        let read = |declared: usize| {
+            let declarations: String = (0..declared).map(|at| format!("declare void @d{at}()\n")).collect();
+            let bodies = "define void @f() {\n  ret void\n}\ndefine void @g() {\n  ret void\n}\n";
+            let module =
+                crate::testing::module(&format!("target datalayout = \"@m16-datalayout@\"\n{declarations}{bodies}"))
+                    .expect("parses");
+            let before = BODIES_READ.with(std::cell::Cell::get);
+            text(&module);
+            BODIES_READ.with(std::cell::Cell::get) - before
+        };
+        assert_eq!([read(1), read(40)], [2, 2]);
+    }
+}
+
+#[cfg(test)]
 mod saved_order_tests {
     use llrm_lir::registers::RegId;
 
@@ -2002,6 +1968,19 @@ mod saved_order_tests {
         assert_eq!(in_list_order(&order, vec![pair(4), pair(1)], pair(2)), [pair(1), pair(2), pair(4)]);
         assert_eq!(in_list_order(&order, vec![pair(3)], pair(9)), [pair(3), pair(9)]);
     }
+}
+
+/// Whether `datums` are only zeros, and hold no pointer.
+fn zeros(datums: &[masm::Datum]) -> bool {
+    datums
+        .iter()
+        .all(
+            |one| match one {
+                masm::Datum::Align(_) | masm::Datum::Label(_) => true,
+                masm::Datum::Bytes(bytes) => bytes.iter().all(|byte| *byte == 0),
+                _ => false,
+            },
+        )
 }
 
 /// The COMDAT the function or global `name` is in, if the module states one.

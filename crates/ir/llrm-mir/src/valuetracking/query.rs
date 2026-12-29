@@ -8,6 +8,8 @@
 //! dominating condition, one without assumptions no `llvm.assume`: LLVM does
 //! the same when `SQ.DT` or `SQ.AC` is null.
 
+use std::rc::Rc;
+
 use crate::context::{ConstantKind, Context};
 use crate::datalayout::DataLayout;
 use crate::domtree::DomTree;
@@ -425,6 +427,23 @@ impl AssumptionCache {
         cache
     }
 
+    /// `registerAssumption`: `assume`, put in `function` since the cache was
+    /// made, tells of its values too.
+    ///
+    /// <https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Analysis/AssumptionCache.cpp#L246>
+    fn register_assumption(
+        &mut self,
+        context: &Context,
+        globals: &[GlobalValue],
+        metadata: &[MetadataNode],
+        function: &Function,
+        assume: InstId,
+    ) {
+        let layout = DataLayout::default();
+        self.assumes.push(assume);
+        self.update_affected_values(&Query { globals, metadata, ..Query::bare(context, function, &layout) }, assume);
+    }
+
     /// `assumptionsFor(V)`: the assumes that tell of `value`, in the order they
     /// were found. MIR has no operand bundles, so each is a plain condition.
     pub fn assumptions_for(
@@ -534,7 +553,7 @@ impl DomConditionCache {
 /// AC}`.
 pub struct FunctionAnalyses {
     layout: DataLayout,
-    dt: DomTree,
+    dt: Rc<DomTree>,
     assumptions: AssumptionCache,
     dom_conditions: Option<DomConditionCache>,
 }
@@ -547,7 +566,7 @@ impl FunctionAnalyses {
         let layout = module.datalayout.as_deref().and_then(|text| DataLayout::parse(text).ok()).unwrap_or_default();
         Self {
             layout,
-            dt: DomTree::of(function),
+            dt: Rc::new(DomTree::of(function)),
             assumptions: AssumptionCache::new(module, function),
             dom_conditions: None,
         }
@@ -561,24 +580,40 @@ impl FunctionAnalyses {
         layout: &DataLayout,
         function: &Function,
     ) -> Self {
-        Self::of_declared(context, globals, metadata, layout, function, assume_declared(globals))
+        let tree = Rc::new(DomTree::of(function));
+        Self::of_held(context, globals, metadata, layout, function, assume_declared(globals), tree)
     }
 
-    /// `of`, told whether the module declares `llvm.assume`.
-    pub fn of_declared(
+    /// `of` over the dominator tree the caller holds for `function`, told
+    /// whether the module declares `llvm.assume`.
+    pub fn of_held(
         context: &Context,
         globals: &[GlobalValue],
         metadata: &[MetadataNode],
         layout: &DataLayout,
         function: &Function,
         assume_declared: bool,
+        tree: Rc<DomTree>,
     ) -> Self {
         Self {
             layout: layout.clone(),
-            dt: DomTree::of(function),
+            dt: tree,
             assumptions: AssumptionCache::of_declared(context, globals, metadata, function, assume_declared),
             dom_conditions: None,
         }
+    }
+
+    /// `AC->registerAssumption(assume)`, an `llvm.assume` a pass has put in
+    /// `function` since these were made.
+    pub fn register_assumption(
+        &mut self,
+        context: &Context,
+        globals: &[GlobalValue],
+        metadata: &[MetadataNode],
+        function: &Function,
+        assume: InstId,
+    ) {
+        self.assumptions.register_assumption(context, globals, metadata, function, assume);
     }
 
     /// The same with the branch conditions that tell of a value (`SQ.DC`, the

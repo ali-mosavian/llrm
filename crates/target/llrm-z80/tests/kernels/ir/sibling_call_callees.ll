@@ -3,8 +3,8 @@ target triple = "msp430"
 
 ; Function Attrs: nounwind
 define dso_local i16 @main() #0 {
-  %1 = alloca i16, align 2
-  store i16 0, ptr %1, align 2
+  %1 = alloca i16, align 1
+  store i16 0, ptr %1, align 1
   call void @g(i16 noundef 1)
   call void @g(i16 noundef 2)
   call void @g(i16 noundef 3)
@@ -13,9 +13,9 @@ define dso_local i16 @main() #0 {
 
 ; Function Attrs: noinline nounwind
 define internal void @g(i16 noundef %0) #1 {
-  %2 = alloca i16, align 2
-  store i16 %0, ptr %2, align 2, !tbaa !7
-  %3 = load i16, ptr %2, align 2, !tbaa !7
+  %2 = alloca i16, align 1
+  store i16 %0, ptr %2, align 1, !tbaa !7
+  %3 = load i16, ptr %2, align 1, !tbaa !7
   %4 = icmp eq i16 %3, 1
   br i1 %4, label %5, label %6
 
@@ -24,7 +24,7 @@ define internal void @g(i16 noundef %0) #1 {
   br label %11
 
 6:                                                ; preds = %1
-  %7 = load i16, ptr %2, align 2, !tbaa !7
+  %7 = load i16, ptr %2, align 1, !tbaa !7
   %8 = icmp eq i16 %7, 2
   br i1 %8, label %9, label %10
 

@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/simplifyindvar.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/simplifyindvar.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/simplifyindvar.rs sha256:7299bb43d4494e6314a91bba4d97b04f3a9f7308ffac693827422006dc7fbec1 -->
+<!-- src: crates/opt/llrm-transforms/src/simplifyindvar.rs sha256:6fffe0b9a51e69cbfc626455641e145e7874bfd720c19fc2c36a493da3da6179 -->
 
 # simplifyindvar
 
@@ -15,6 +15,10 @@ at the comparison's own loop (`getSCEVAtScope`), at the common dominator of
 its users; a user that ScalarEvolution models as a recurrence of the loop
 is walked through in turn. A comparison with an answer has every use
 replaced by it; `decide` and `dead` then do the rest.
+
+A cast ends the walk, as in the pin, where the widening takes its users; if
+it widens nothing on a target with counters of illegal widths, the walk goes
+on (row 6502-IV-CAST-USERS).
 
 Not translated, each its own step: `foldIVUser`,
 `replaceIVUserWithLoopInvariant`, the `samesign` canonicalisation,

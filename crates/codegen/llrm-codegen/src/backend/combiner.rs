@@ -56,8 +56,8 @@
 //! the 230-EXE gate, or the aggregate cost passes +1.0%. The pin's allocator
 //! order (row COMBINER-MC-OS-RA) would replace it.
 //!
-//! DEVIATE MC1 (owner anyisa, exit 2026-12-31): the trace is the
-//! block alone. `MachineTraceMetrics`
+//! DEVIATE MC1 (owner anyisa, exit 2027-03-24, checked 2026-12-24): the trace
+//! is the block alone. `MachineTraceMetrics`
 //! ([updatePhysDepsDownwards](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/MachineTraceMetrics.cpp#L745))
 //! also follows predecessors and every physical register; here only the stack
 //! pointer around calls does, as a chain of `CALL_FRAME_LATENCY` per call, so
@@ -266,23 +266,52 @@ fn operands(one: &Insn) -> Option<(u32, Held, Held)> {
     plain.then_some((dest.width, *left, *right))
 }
 
-/// `X86InstrInfo::hasReassociableOperands`: the flags `insns[at]` sets are dead
-/// (their live ranges could not be moved), and both operands are values with
-/// a definition, one of them in this block.
-fn reassociable(
+/// The block being combined: its instructions before the walk, with a gap where
+/// a rebuilt one stood, and what defines each value so far.
+#[derive(Default)]
+struct Made {
+    insns: Vec<Option<Arc<Insn>>>,
+    /// `getUniqueVRegDef` in the block: a place in `insns`, none for a phi.
+    defined: HashMap<u32, Option<usize>>,
+}
+
+impl Made {
+    fn push(
+        &mut self,
+        one: Arc<Insn>,
+    ) {
+        self.defined.extend(one.defines.iter().map(|&value| (value, Some(self.insns.len()))));
+        self.insns.push(Some(one));
+    }
+
+    fn definition(
+        &self,
+        value: u32,
+    ) -> Option<(usize, &Arc<Insn>)> {
+        #[cfg(test)]
+        LOOKED.set(LOOKED.get() + 1);
+        let at = (*self.defined.get(&value)?)?;
+        Some((at, self.insns[at].as_ref()?))
+    }
+}
+
+/// `X86InstrInfo::hasReassociableOperands`: the flags `one` sets are dead in
+/// what is `after` it (their live ranges could not be moved), and both operands
+/// are values with a definition, one of them in this block.
+fn reassociable<'a>(
     facts: &Facts,
-    insns: &[Arc<Insn>],
-    at: usize,
-    here: &HashSet<u32>,
+    made: &Made,
+    one: &Insn,
+    after: impl IntoIterator<Item = &'a Arc<Insn>>,
 ) -> Option<(u32, Held, Held)> {
-    let (width, left, right) = operands(&insns[at])?;
+    let (width, left, right) = operands(one)?;
     if !facts.defined.contains(&left.value) || !facts.defined.contains(&right.value) {
         return None;
     }
-    if !here.contains(&left.value) && !here.contains(&right.value) {
+    if !made.defined.contains_key(&left.value) && !made.defined.contains_key(&right.value) {
         return None;
     }
-    let dead = !sets_flags(facts.regs, facts.bits, &insns[at]) || !flags_read_after(facts.regs, facts.bits, insns, at);
+    let dead = !sets_flags(facts.regs, facts.bits, one) || !flags_read_after(facts.regs, facts.bits, one, after);
     dead.then_some((width, left, right))
 }
 
@@ -394,80 +423,65 @@ fn combine_block(
     if !chain {
         return None;
     }
-    let mut insns: Vec<Arc<Insn>> = block.insns.iter().cloned().collect();
-    let mut here: HashSet<u32> = block.phis.iter().map(|phi| phi.result).collect();
+    let mut made = Made::default();
+    made.defined.extend(block.phis.iter().map(|phi| (phi.result, None)));
     // Depth of the instruction defining each value of the block made so far.
     let mut depth: HashMap<u32, u32> = HashMap::default();
     // Where the stack pointer's last call-frame definition is ready.
     let mut frame = 0u32;
     let mut changed = false;
-    let mut at = 0;
-    while at < insns.len() {
-        let root = Arc::clone(&insns[at]);
+    for (at, root) in block.insns.iter().enumerate() {
+        let after = &block.insns[at + 1..];
         let found = 'found: {
-            let Some((_, left, right)) = reassociable(facts, &insns, at, &here) else { break 'found None };
+            let Some((_, left, right)) = reassociable(facts, &made, root, after) else { break 'found None };
             let old_depth = depth_of(facts, &depth, &[left.value, right.value]);
             // `hasReassociableSibling`: `prev` is the first operand's
             // definition, or the second's where only that one is the root's
             // operation.
-            let defined_by = |held: &Held| {
-                insns[..at]
-                    .iter()
-                    .position(|one| one.defines.contains(&held.value))
-                    .filter(|&index| same_operation(&insns[index], &root))
-            };
-            let first = defined_by(&left);
-            let second = defined_by(&right);
-            let (index, commuted) = match (first, second) {
-                (Some(index), _) => (index, false),
-                (None, Some(index)) => (index, true),
+            let defined_by = |held: Held| made.definition(held.value).filter(|(_, one)| same_operation(one, root));
+            let (place, prev, commuted) = match (defined_by(left), defined_by(right)) {
+                (Some((place, prev)), _) => (place, prev, false),
+                (None, Some((place, prev))) => (place, prev, true),
                 (None, None) => break 'found None,
             };
             let prev_value = if commuted { right.value } else { left.value };
             if facts.reads.get(&prev_value) != Some(&1) {
                 break 'found None;
             }
-            if reassociable(facts, &insns, index, &here).is_none() {
+            let between = made.insns[place + 1..].iter().flatten();
+            if reassociable(facts, &made, prev, between.chain(&block.insns[at..])).is_none() {
                 break 'found None;
             }
-            for pattern in patterns(commuted) {
-                let new_value = *next;
-                if let Some(made) = rebuilt(facts, &depth, &insns[index], &root, pattern, new_value, old_depth) {
-                    break 'found Some((index, made, new_value));
-                }
-            }
-            None
+            patterns(commuted)
+                .into_iter()
+                .find_map(|pattern| rebuilt(facts, &depth, prev, root, pattern, *next, old_depth))
+                .map(|pair| (place, pair))
         };
-        let Some((index, made, new_value)) = found else {
-            let mut new_depth = depth_of(facts, &depth, &insns[at].uses);
-            if insns[at].call.is_some() {
+        let Some((place, pair)) = found else {
+            let mut new_depth = depth_of(facts, &depth, &root.uses);
+            if root.call.is_some() {
                 new_depth = new_depth.max(frame);
                 frame = new_depth + CALL_FRAME_LATENCY;
             }
-            for &value in &insns[at].defines {
-                depth.insert(value, new_depth);
-                here.insert(value);
-            }
-            at += 1;
+            depth.extend(root.defines.iter().map(|&value| (value, new_depth)));
+            made.push(Arc::clone(root));
             continue;
         };
+        let new_value = *next;
         *next += 1;
         let root_value = root.defines[0];
         like.push((new_value, root_value));
         facts.defined.insert(new_value);
         facts.latency.insert(new_value, 1);
         facts.reads.insert(new_value, 1);
-        depth.insert(new_value, made.inner_depth);
-        depth.insert(root_value, made.depth);
-        here.insert(new_value);
-        here.insert(root_value);
-        insns.splice(at..=at, [Arc::new(made.inner), Arc::new(made.outer)]);
-        insns.remove(index);
-        // `prev` left before `at`: the new root is one before `at + 1`.
-        at += 1;
+        depth.insert(new_value, pair.inner_depth);
+        depth.insert(root_value, pair.depth);
+        made.insns[place] = None;
+        made.push(Arc::new(pair.inner));
+        made.push(Arc::new(pair.outer));
         changed = true;
     }
-    changed.then_some(insns)
+    changed.then(|| made.insns.into_iter().flatten().collect())
 }
 
 /// At -Os a pattern is taken only where it inserts fewer instructions than it
@@ -537,6 +551,12 @@ const REASSOC_DELETES: usize = 2;
 /// Frame setup, the call and frame teardown: each reads and writes the stack
 /// pointer, one cycle apiece.
 const CALL_FRAME_LATENCY: u32 = 3;
+
+#[cfg(test)]
+thread_local! {
+    /// Instructions looked at for an operand's definition.
+    static LOOKED: Cell<usize> = const { Cell::new(0) };
+}
 
 /// `areOpcodesEqualOrInverse` and the same width: the same instruction form.
 fn same_operation(
@@ -921,5 +941,22 @@ mod tests {
         assert_eq!(facts_made() - before, 0, "tabled for a body with no chain");
         let _ = combined(late_chain("add"));
         assert_eq!(facts_made() - before, 1, "a chain tables once");
+    }
+
+    /// Each operand's definition was searched for from the top of the block:
+    /// 68 M, 255 M instructions for a block of 512, 1024 statements.
+    #[test]
+    fn an_operands_definition_is_looked_up_not_searched_for() {
+        for length in [40, 80] {
+            let mut chain = vec![binary("add", 100, 1, 9)];
+            chain.extend((1..length).map(|at| binary("add", 100 + at, 99 + at, 2)));
+            super::LOOKED.set(0);
+            let before = with_leaves(chain);
+            let after = result(&combined(before.clone()));
+            assert!(after.iter().all(|one| one.defines != [101]), "premise: the chain is rebuilt");
+            assert_eq!(after.len(), before.blocks[0].insns.len());
+            let looked = super::LOOKED.get();
+            assert!(looked <= 2 * length as usize, "{length} adds, {looked} instructions looked at");
+        }
     }
 }

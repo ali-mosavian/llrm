@@ -667,7 +667,7 @@ fn reduce_call(
     let pointer = context.types.ptr(0);
     let callee = Operand::Constant(context.constant(Constant { ty: pointer, kind: ConstantKind::Global(callee) }));
     let call = function.create_instruction(
-        Opcode::Call(Box::new(CallInfo {
+        Opcode::Call(llrm_mir::opcode::Shared::new(CallInfo {
             function_type,
             calling_convention: 0,
             return_attrs: Vec::new(),
@@ -739,7 +739,7 @@ fn try_tree(
     let lane_bits = int_ty(context, function.instruction(chain.root).ty).expect("an integer chain");
     let tree = {
         let unit = MemUnit::within(context, layout, function, outer);
-        let facts_now = &*facts.get_or_insert_with(|| crate::slptree::BlockFacts::of(&unit, declared, function, block));
+        let facts_now = &*facts.get_or_insert_with(|| crate::slptree::BlockFacts::of(&unit, declared, function));
         let mut session = llrm_analysis::scev::analysis::ScevSession::of(unit.context, function, outer);
         session.ask_within(unit.context, layout, &outer.globals, &outer.metadata, function, |se, cx| {
             let scaler = crate::slptree::Scaler::new(se, cx);

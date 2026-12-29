@@ -111,6 +111,22 @@ impl Mssa {
         mssa
     }
 
+    /// The accesses as the build leaves them: each use at the nearest def, no
+    /// answer of the walker's kept. `renamePass` with `RenameAllUses`, over the
+    /// whole function.
+    pub(crate) fn unoptimize(
+        &mut self,
+        function: &Function,
+    ) {
+        for at in 0..self.accesses.len() as AccessId {
+            if !self.accesses[at as usize].dead && self.accesses[at as usize].optimized_id.is_some() {
+                self.reset_optimized(at);
+            }
+        }
+        let entry = *function.layout().first().expect("a function with a block");
+        self.rename_pass(function, entry, Some(LIVE_ON_ENTRY), &mut IdSet::new(), false, true);
+    }
+
     /// [`MemorySSA::createNewAccess`](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Analysis/MemorySSA.cpp#L1761),
     /// without a template and without `isUseTriviallyOptimizableToLiveOnEntry`
     /// (stage 2).

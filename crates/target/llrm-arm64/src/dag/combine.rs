@@ -9,7 +9,7 @@
 //! `(shift - y) + z` to the outer add, so it becomes `(z - y) + shift` and the
 //! shift folds into the add's shifted-register form.
 //!
-//! DEVIATE MUL-MADD-OS arm64 2026-12-31 (closes when ours is at or under the
+//! DEVIATE MUL-MADD-OS arm64 2027-03-31 (closes when ours is at or under the
 //! pin at Os bytes and O3 instrs: class row CLASS-MISC): at `optsize` a
 //! multiply by a constant whose only user is an add or subtract
 //! stays a multiply, so the selector forms `madd`/`msub` (one instruction and

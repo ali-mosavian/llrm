@@ -167,6 +167,13 @@ fn a_hidden_main_and_its_alias_are_the_pins_object() {
     check("main_alias");
 }
 
+/// An order other than `seq_cst` is a flag of the alignment and a byte after
+/// it, another one for a read-modify-write; the encoder skipped the order.
+#[test]
+fn a_relaxed_atomic_encodes_its_order() {
+    check("atomics_relaxed");
+}
+
 const ALIAS_CALL: &str = "@other = alias i32 (i32), ptr @impl
 define i32 @impl(i32 %x) {
   %y = add i32 %x, 1

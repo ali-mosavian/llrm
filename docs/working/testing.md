@@ -154,12 +154,13 @@ Binaries are found at `LLRM_BIN`, else `$CARGO_TARGET_DIR/release`, else `target
 ## Code byte ceilings
 
 `tests/test_byte_ceilings.py` (step `pytest-programs`) holds each program of a target's corpus, per level, to the code bytes
-in `tools/byte_ratchet_TARGET.tsv`. A cell over its ceiling or no longer building fails. To accept a change, or lock in a
+in `tools/byte_ratchet_<target>.tsv`. A cell over its ceiling or no longer building fails. To accept a change, or lock in a
 smaller one:
 
     python3 tools/byte_ratchet.py z80 --update
 
-A target joins with a table in `tools/byte_ratchet.toml` and a first `--update`. `z80` needs `sdasz80` and the pin's clang.
+A target joins with a table in `tools/byte_ratchet.toml` and a first `--update`. `z80` counts a program's code and the runtime
+routines it reaches; it needs `sdasz80`, `sdldz80` and the z80's clang (`LLRM_CLANG_M68K`).
 
 `6502` holds the linked image (program and runtime members, pad 0) of every corpus program for the 6502 (`corpus_targets.programs`, no list beside it), and `6502-clocks` their
 sim65 clocks, both exact; each runs `tools/6502/ratchet_cells.py` once a level (35 s). They need `cl65`, `sim65` and the pin's clang.

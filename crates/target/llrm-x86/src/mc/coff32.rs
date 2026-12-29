@@ -120,7 +120,16 @@ mod tests {
         relocs: Vec<Reloc>,
     ) -> Section {
         let spans = vec![[0, image.len()]];
-        Section { name: "A_TEXT".into(), role: Role::Text, near: true, align: 16, image, spans, relocs }
+        Section {
+            title: Default::default(),
+            name: "A_TEXT".into(),
+            role: Role::Text,
+            near: true,
+            align: 16,
+            image,
+            spans,
+            relocs,
+        }
     }
 
     fn data(
@@ -135,7 +144,15 @@ mod tests {
         binding: Binding,
         definition: Definition,
     ) -> Symbol {
-        Symbol { name: name.into(), binding, definition, size: 0, group: None, visibility: Default::default() }
+        Symbol {
+            name: name.into(),
+            binding,
+            definition,
+            size: 0,
+            group: None,
+            visibility: Default::default(),
+            retain: false,
+        }
     }
 
     fn object(

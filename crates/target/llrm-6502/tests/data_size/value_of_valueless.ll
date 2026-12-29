@@ -2,51 +2,51 @@ target triple = "msp430"
 
 ; Function Attrs: nounwind optsize
 define dso_local i16 @nothing(i16 noundef %0) #0 {
-  %2 = alloca i16, align 2
-  %3 = alloca i16, align 2
-  store i16 %0, ptr %3, align 2, !tbaa !7
-  %4 = load i16, ptr %3, align 2, !tbaa !7
-  %5 = load i16, ptr %2, align 2
+  %2 = alloca i16, align 1
+  %3 = alloca i16, align 1
+  store i16 %0, ptr %3, align 1, !tbaa !7
+  %4 = load i16, ptr %3, align 1, !tbaa !7
+  %5 = load i16, ptr %2, align 1
   ret i16 %5
 }
 
 ; Function Attrs: nounwind optsize
 define dso_local i64 @nothing_wide(i64 noundef %0) #0 {
-  %2 = alloca i64, align 2
-  %3 = alloca i64, align 2
-  store i64 %0, ptr %3, align 2, !tbaa !8
-  %4 = load i64, ptr %3, align 2, !tbaa !8
-  %5 = load i64, ptr %2, align 2
+  %2 = alloca i64, align 1
+  %3 = alloca i64, align 1
+  store i64 %0, ptr %3, align 1, !tbaa !8
+  %4 = load i64, ptr %3, align 1, !tbaa !8
+  %5 = load i64, ptr %2, align 1
   ret i64 %5
 }
 
 ; Function Attrs: nounwind optsize
 define dso_local i16 @through(i16 noundef %0) #0 {
-  %2 = alloca i16, align 2
-  store i16 %0, ptr %2, align 2, !tbaa !7
-  %3 = load i16, ptr %2, align 2, !tbaa !7
+  %2 = alloca i16, align 1
+  store i16 %0, ptr %2, align 1, !tbaa !7
+  %3 = load i16, ptr %2, align 1, !tbaa !7
   %4 = call i16 @nothing(i16 noundef %3) #3
   ret i16 %4
 }
 
 ; Function Attrs: nounwind optsize
 define dso_local i64 @through_wide(i64 noundef %0) #0 {
-  %2 = alloca i64, align 2
-  store i64 %0, ptr %2, align 2, !tbaa !8
-  %3 = load i64, ptr %2, align 2, !tbaa !8
+  %2 = alloca i64, align 1
+  store i64 %0, ptr %2, align 1, !tbaa !8
+  %3 = load i64, ptr %2, align 1, !tbaa !8
   %4 = call i64 @nothing_wide(i64 noundef %3) #3
   ret i64 %4
 }
 
 ; Function Attrs: nounwind optsize
 define dso_local i16 @main() #0 {
-  %1 = alloca i16, align 2
-  %2 = alloca i16, align 2
-  store i16 0, ptr %1, align 2
+  %1 = alloca i16, align 1
+  %2 = alloca i16, align 1
+  store i16 0, ptr %1, align 1
   call void @llvm.lifetime.start.p0(ptr %2) #4
   %3 = call i16 @nothing(i16 noundef 3) #3
-  store i16 %3, ptr %2, align 2, !tbaa !7
-  %4 = load i16, ptr %2, align 2, !tbaa !7
+  store i16 %3, ptr %2, align 1, !tbaa !7
+  %4 = load i16, ptr %2, align 1, !tbaa !7
   %5 = call i16 @through(i16 noundef 4) #3
   %6 = call i64 @through_wide(i64 noundef 5) #3
   call void @report(i32 noundef 42) #3

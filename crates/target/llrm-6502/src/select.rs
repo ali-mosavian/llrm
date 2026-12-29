@@ -612,7 +612,20 @@ pub fn function_items_with_places(
     module: &Module,
     name: &str,
     selection: &Selection,
-) -> Result<(Vec<Item>, (Vec<String>, Vec<String>), Vec<llrm_codegen::model::lir::SrcLoc>), String> {
+) -> Result<PlacedItems, String> {
+    let (items, cells, places) = items_before_selects(module, name, selection)?;
+    Ok((expand_selects(name, items, selection.tuning == alloc::Tuning::SIZE), cells, places))
+}
+
+/// The items of a function, the byte and word cells it made, and its places.
+type PlacedItems = (Vec<Item>, (Vec<String>, Vec<String>), Vec<llrm_codegen::model::lir::SrcLoc>);
+
+/// [`function_items_with_places`] with every select still one instruction.
+fn items_before_selects(
+    module: &Module,
+    name: &str,
+    selection: &Selection,
+) -> Result<PlacedItems, String> {
     let mut places: Vec<llrm_codegen::model::lir::SrcLoc> = Vec::new();
     let mut number_of: HashMap<llrm_codegen::model::lir::SrcLoc, u32> = HashMap::default();
     let blocks = &selection.blocks;
@@ -750,14 +763,14 @@ pub fn function_items_with_places(
         }
     }
     body.extend(edges);
-    Ok((expand_selects(name, body), (cells.bytes, cells.words), places))
+    Ok((body, (cells.bytes, cells.words), places))
 }
 
-/// `EmitInstrWithCustomInserter` for `SELECT_CC`: every `SETCC8`, `CMOV8` and
-/// `CMOV16` becomes a head that branches over a block holding the true arm's
-/// move, so the blocks are real ones for everything after selection (the pin
-/// splits the machine block at the pseudo into head, true and join blocks and
-/// makes a phi of the two values,
+/// `EmitInstrWithCustomInserter` for `SELECT_CC`: every run of `SETCC8`,
+/// `CMOV8` and `CMOV16` on one condition (`Diamond`) becomes a head that
+/// branches over a block holding the true arms' moves, so the blocks are real
+/// ones for everything after selection (the pin splits the machine block at the
+/// pseudo into head, true and join blocks and makes a phi of the two values,
 /// <https://github.com/llvm/llvm-project/blob/d1106deb71cc/llvm/lib/Target/X86/X86ISelLowering.cpp#L38957>).
 ///
 /// The result is a cell of its own written on both edges, as the phi's copies
@@ -779,83 +792,295 @@ pub fn function_items_with_places(
 /// target has no shared machine function to split. Exit: the day the 6502
 /// reaches the shared flow (`crate::dagisel` into `llrm_codegen`).
 ///
-/// DEVIATE 6502-SELECT-2: for `BCC` and `BCS` the compare is made before the
-/// head's move (`spill::COMPARE`), where the pin copies at the end of the
-/// block, after the compare (`findPHICopyInsertPoint`,
+/// DEVIATE 6502-SELECT-2 (owner 6502, exit 2027-03-31): for `BCC` and `BCS` the
+/// compare is made before the head's move (`spill::COMPARE`), where the pin
+/// copies at the end of the block, after the compare (`findPHICopyInsertPoint`,
 /// <https://github.com/llvm/llvm-project/blob/d1106deb71cc/llvm/lib/CodeGen/PHIElimination.cpp>).
 /// For the other conditions the compare is redone at the branch, after the
 /// move: a load or a transfer sets N and Z. Reason: the flags are not
-/// allocated, so the carry alone survives a move. Exit: 2026-11-20, a
-/// generated flags description (see `compare_before_step`).
+/// allocated, so the carry alone survives a move. Measured 2026-12-28 without
+/// it, 170 programs: -Os +128 B and -2,410 clk, -O2 +116 B and +9,320 clk.
+/// Exit: a generated flags description (see `compare_before_step`).
 ///
 /// DEVIATE 6502-SELECT-3: the new blocks' labels are `<fn>_cm<n>`, not
 /// `_b<n>`: the loop depth of a block is read from the last `_b<n>` label
 /// (`timing`), and a block made here is as deep as the block it was cut from.
 /// Reason: the depth table is the IR's. Exit: a depth table of the machine
 /// blocks.
+///
+/// DEVIATE 6502-SELECT-4 (owner 6502, exit 2027-03-13): the pin joins every
+/// select it can, as the other levels do here; at `size` one that keeps both
+/// its arms ([`Lives::keeps_both_arms`]) has its own branch. Joined, neither
+/// arm can take the result's cell, so each is copied there through memory; on
+/// a branch of its own the value picked is in A and X and stored once.
+/// Measured 2026-12-28 without the rule: `__adddf3` -Os +27 B and the 47 B of
+/// `__csave_ax` it then links. Exit: the joined form no larger there.
 fn expand_selects(
     name: &str,
     items: Vec<Item>,
+    size: bool,
 ) -> Vec<Item> {
-    const BRANCHES: [u16; 6] = [op::BEQ, op::BNE, op::BCC, op::BCS, op::BMI, op::BPL];
     let sunk = sole_use_constants(&items);
+    let lives = size.then(|| Lives::of(&items));
     let mut out = Vec::with_capacity(items.len());
-    let mut made = 0;
+    let mut diamonds = 0;
+    // the flags the next select reads, where they were saved, and the diamond
+    // under construction with what follows its last select
+    let mut flags: Option<Operand> = None;
+    let mut open: Option<Diamond> = None;
+    let mut held: Vec<Item> = Vec::new();
     for (at, item) in items.into_iter().enumerate() {
-        let Item::Inst(inst) = &item else {
-            out.push(item);
-            continue;
-        };
         if sunk.defs.contains(&at) {
             continue;
         }
-        // (result, first value, second value, the condition under which the
-        // second is taken, move)
-        let o = &inst.operands;
-        // the result is made in a cell of its own and copied to the select's
-        // result after the join, as the pin's phi result is a fresh register
-        // that the allocator may or may not join with where it goes
-        let fresh = |prefix: &str| Operand::Reg(format!("{prefix}_sel{}_{name}", made + 1));
-        let (moves, code, copied) = match (inst.opcode, o.as_slice()) {
-            (op::SETCC8, [d, Operand::Imm(code), ..]) => {
-                let s = fresh("v");
-                let load = |value| MInst::new(op::LDI8, vec![s.clone(), Operand::Imm(value)]);
-                ((load(1), load(0)), *code, copy(8, d.clone(), s))
-            }
-            (op::CMOV8, [d, f, t, Operand::Imm(code), ..]) => {
-                let s = fresh("v");
-                let arm = |v: &Operand| sunk.value(at, v, &s, op::LDI8, 8);
-                ((arm(f), arm(t)), *code ^ 1, copy(8, d.clone(), s.clone()))
-            }
-            (op::CMOV16, [d, f, t, Operand::Imm(code), ..]) => {
-                let s = fresh("w");
-                let arm = |v: &Operand| sunk.value(at, v, &s, op::LDI16, 16);
-                ((arm(f), arm(t)), *code ^ 1, copy(16, d.clone(), s.clone()))
-            }
-            _ => {
-                out.push(item);
-                continue;
-            }
+        let loaded = match &item {
+            Item::Inst(inst) if inst.opcode == spill::LOAD_FLAGS => inst.operands.first().cloned(),
+            _ => None,
         };
-        made += 1;
-        let (join, arm) = (format!("{name}_cm{made}"), format!("{name}_cm{made}t"));
-        let place = |mut m: MInst| {
-            m.origin = inst.origin;
-            Item::Inst(m)
+        let code = match &item {
+            Item::Inst(inst) => branch_over_arm(inst),
+            _ => None,
         };
-        // the head's move runs after the compare where the branch reads only C
-        // (`BCC`, `BCS`): a load or a transfer sets N and Z, not C
-        if matches!(BRANCHES[code as usize], op::BCC | op::BCS) {
-            out.push(place(MInst::new(spill::COMPARE, vec![Operand::Imm(i64::from(code))])));
+        let alone = match (&lives, &item) {
+            (Some(lives), Item::Inst(select)) if code.is_some() => lives.keeps_both_arms(select, at, &sunk),
+            _ => false,
+        };
+        let stays = open
+            .as_ref()
+            .is_some_and(
+                |diamond| match code {
+                    Some(code) => !alone && !diamond.alone && flags == diamond.flags && diamond.decides(code),
+                    None => loaded.is_some() && loaded == diamond.flags,
+                },
+            );
+        if !stays && let Some(diamond) = open.take() {
+            diamond.close(&mut out);
+            out.append(&mut held);
         }
-        out.push(place(moves.0));
-        out.push(place(MInst::new(BRANCHES[code as usize], vec![Operand::Label(join.clone())])));
-        out.push(Item::Label(arm));
-        out.push(place(moves.1));
-        out.push(Item::Label(join));
-        out.push(place(copied));
+        if loaded.is_some() {
+            flags = loaded;
+        }
+        let (Some(code), Item::Inst(select)) = (code, &item) else {
+            if open.is_some() {
+                held.push(item)
+            } else {
+                out.push(item)
+            }
+            continue;
+        };
+        // the diamond's compare is this select's
+        held.clear();
+        let diamond = open.get_or_insert_with(|| {
+            diamonds += 1;
+            Diamond { label: format!("{name}_cm{diamonds}"), code, flags: flags.clone(), alone, selects: Vec::new() }
+        });
+        diamond.add(select, code, &sunk, at);
+    }
+    if let Some(diamond) = open {
+        diamond.close(&mut out);
+        out.append(&mut held);
     }
     out
+}
+
+/// The condition code of the branch over a select's true arm; `None` for any
+/// other instruction. A `SETCC8` is the select of 0 over 1 on its opposite.
+fn branch_over_arm(inst: &MInst) -> Option<i64> {
+    match (inst.opcode, inst.operands.as_slice()) {
+        (op::SETCC8, [_, Operand::Imm(code), ..]) => Some(*code),
+        (op::CMOV8 | op::CMOV16, [_, _, _, Operand::Imm(code), ..]) => Some(opposite(*code)),
+        _ => None,
+    }
+}
+
+/// `X86::GetOppositeBranchCondition` on the codes of the selects: they are
+/// numbered in pairs.
+fn opposite(code: i64) -> i64 {
+    code ^ 1
+}
+
+/// The selects in a row that one branch decides: all on one condition or its
+/// opposite (`X86TargetLowering::EmitLoweredSelect`, case 1,
+/// <https://github.com/llvm/llvm-project/blob/d1106deb71cc/llvm/lib/Target/X86/X86ISelLowering.cpp#L37588>).
+struct Diamond {
+    label: String,
+    /// The condition code of the branch over the arm.
+    code: i64,
+    /// Where the flags it reads were saved: another select's load of them is a
+    /// read of the same compare.
+    flags: Option<Operand>,
+    /// No other select shares its branch.
+    alone: bool,
+    selects: Vec<Choice>,
+}
+
+/// One select of a diamond.
+struct Choice {
+    /// The moves into `cell`: before the branch, and in the block it skips.
+    head: MInst,
+    arm: MInst,
+    /// The copy of `cell` to `result`, after the join.
+    joined: MInst,
+    cell: String,
+    result: Operand,
+}
+
+impl Diamond {
+    fn decides(
+        &self,
+        code: i64,
+    ) -> bool {
+        code == self.code || code == opposite(self.code)
+    }
+
+    /// Adds `select`, item `at`, whose branch has condition `code`.
+    fn add(
+        &mut self,
+        select: &MInst,
+        code: i64,
+        sunk: &SoleUse,
+        at: usize,
+    ) {
+        let (prefix, load, bits) = if select.opcode == op::CMOV16 { ("w", op::LDI16, 16) } else { ("v", op::LDI8, 8) };
+        // the cell is named for its diamond and its place there
+        let cell = format!("{prefix}_sel{}_{}", self.selects.len() + 1, self.label);
+        let (result, made) = (select.operands[0].clone(), Operand::Reg(cell.clone()));
+        let (mut head, mut arm) = if select.opcode == op::SETCC8 {
+            let constant = |value| MInst::new(load, vec![made.clone(), Operand::Imm(value)]);
+            (constant(1), constant(0))
+        } else {
+            let from = |value: &Operand| sunk.value(at, value, &made, load, bits, |value| self.on_an_edge(value));
+            (from(&select.operands[1]), from(&select.operands[2]))
+        };
+        if code != self.code {
+            std::mem::swap(&mut head, &mut arm);
+        }
+        let mut joined = copy(bits, result.clone(), made);
+        for inst in [&mut head, &mut arm, &mut joined] {
+            inst.origin = select.origin;
+        }
+        self.selects.push(Choice { head, arm, joined, cell, result });
+    }
+
+    /// `value` as an arm reads it: the result of an earlier select of the
+    /// diamond is not made before the join, its cell is
+    /// (`createPHIsForCMOVsInSinkBB`'s `RegRewriteTable`).
+    fn on_an_edge(
+        &self,
+        value: &Operand,
+    ) -> Operand {
+        let Operand::Reg(name) = value else { return value.clone() };
+        let (whole, half) = name.strip_suffix("+1").map_or((name.as_str(), ""), |whole| (whole, "+1"));
+        self.selects
+            .iter()
+            .rev()
+            .find(|earlier| matches!(&earlier.result, Operand::Reg(result) if result == whole))
+            .map_or_else(|| value.clone(), |earlier| Operand::Reg(format!("{}{half}", earlier.cell)))
+    }
+
+    fn close(
+        self,
+        out: &mut Vec<Item>,
+    ) {
+        const BRANCHES: [u16; 6] = [op::BEQ, op::BNE, op::BCC, op::BCS, op::BMI, op::BPL];
+        let (branch, join, arm) = (BRANCHES[self.code as usize], self.label.clone(), format!("{}t", self.label));
+        let origin = self.selects[0].head.origin;
+        let place = |mut inst: MInst| {
+            inst.origin = origin;
+            Item::Inst(inst)
+        };
+        // the head's moves run after the compare where the branch reads only C
+        // (`BCC`, `BCS`): a load or a transfer sets N and Z, not C
+        if matches!(branch, op::BCC | op::BCS) {
+            out.push(place(MInst::new(spill::COMPARE, vec![Operand::Imm(self.code)])));
+        }
+        let (mut arms, mut joins) = (Vec::new(), Vec::new());
+        for select in self.selects {
+            out.push(Item::Inst(select.head));
+            arms.push(Item::Inst(select.arm));
+            joins.push(Item::Inst(select.joined));
+        }
+        out.push(place(MInst::new(branch, vec![Operand::Label(join.clone())])));
+        out.push(Item::Label(arm));
+        out.extend(arms);
+        out.push(Item::Label(join));
+        out.extend(joins);
+    }
+}
+
+/// The cell `name` is of: a word and its high half are one.
+fn whole(name: &str) -> &str {
+    name.strip_suffix("+1").unwrap_or(name)
+}
+
+/// Where each cell of the item list is read last.
+struct Lives(HashMap<String, usize>);
+
+impl Lives {
+    /// The last item that reads each cell; the end of the loop where a cell
+    /// written once, before the loop, is read inside it.
+    fn of(items: &[Item]) -> Self {
+        let mut labels: HashMap<&str, usize> = HashMap::default();
+        let mut ends: HashMap<usize, usize> = HashMap::default();
+        let mut written: HashMap<&str, (usize, usize)> = HashMap::default();
+        for (at, item) in items.iter().enumerate() {
+            match item {
+                Item::Label(name) => {
+                    labels.insert(name, at);
+                }
+                Item::Inst(inst) => {
+                    if let Some(Operand::Reg(name)) = inst.operands.first() {
+                        written.entry(whole(name)).or_insert((0, at)).0 += 1;
+                    }
+                    for operand in &inst.operands {
+                        if let Operand::Label(name) = operand
+                            && let Some(&head) = labels.get(name.as_str())
+                        {
+                            ends.insert(head, at);
+                        }
+                    }
+                }
+                Item::Text(_) => {}
+            }
+        }
+        // the loops around the item, each its first item and its last
+        let mut around: Vec<(usize, usize)> = Vec::new();
+        let mut last = HashMap::default();
+        for (at, item) in items.iter().enumerate() {
+            around.retain(|&(_, end)| end >= at);
+            around.extend(ends.get(&at).map(|&end| (at, end)));
+            let Item::Inst(inst) = item else { continue };
+            for (place, operand) in inst.operands.iter().enumerate() {
+                let Operand::Reg(name) = operand else { continue };
+                let (writes, first) = written.get(whole(name)).copied().unwrap_or_default();
+                if place == 0 && (writes > 1 || first == at) {
+                    continue;
+                }
+                let through = around.iter().filter(|&&(head, _)| writes <= 1 && first < head).map(|&(_, end)| end);
+                let read = through.max().unwrap_or(at);
+                let known = last.entry(whole(name).to_owned()).or_insert(read);
+                *known = read.max(*known);
+            }
+        }
+        Self(last)
+    }
+
+    /// Whether both values `select`, item `at`, picks from are read after it.
+    fn keeps_both_arms(
+        &self,
+        select: &MInst,
+        at: usize,
+        sunk: &SoleUse,
+    ) -> bool {
+        matches!(select.opcode, op::CMOV8 | op::CMOV16)
+            && select.operands[1..3].iter().all(|arm| match arm {
+                Operand::Reg(name) => {
+                    !sunk.uses.contains_key(&(at, name.clone()))
+                        && self.0.get(whole(name)).is_some_and(|&last| last > at)
+                }
+                _ => false,
+            })
+    }
 }
 
 /// The constants (`LDI8`, `LDI16`) written once that a select reads.
@@ -868,7 +1093,7 @@ struct SoleUse {
 
 impl SoleUse {
     /// The arm's move into `d`: a load when `v` is such a constant, else a
-    /// copy.
+    /// copy of `v` as `read` names it there.
     fn value(
         &self,
         at: usize,
@@ -876,30 +1101,28 @@ impl SoleUse {
         d: &Operand,
         load: u16,
         bits: u32,
+        read: impl Fn(&Operand) -> Operand,
     ) -> MInst {
         match v {
-            Operand::Reg(name) => match self.uses.get(&(at, name.clone())) {
-                Some(value) => MInst::new(load, vec![d.clone(), Operand::Imm(*value)]),
-                None => copy(bits, d.clone(), v.clone()),
-            },
-            _ => copy(bits, d.clone(), v.clone()),
+            Operand::Reg(name) if let Some(value) = self.uses.get(&(at, name.clone())) => {
+                MInst::new(load, vec![d.clone(), Operand::Imm(*value)])
+            }
+            _ => copy(bits, d.clone(), read(v)),
         }
     }
 }
 
 fn sole_use_constants(items: &[Item]) -> SoleUse {
-    // occurrences of each cell, a word and its high half counted as one, and
-    // how many instructions write it
-    let base = |name: &str| name.strip_suffix("+1").unwrap_or(name).to_owned();
+    // occurrences of each cell, and how many instructions write it
     let mut seen: HashMap<String, usize> = HashMap::default();
     let mut written: HashMap<String, usize> = HashMap::default();
     for item in items {
         let Item::Inst(inst) = item else { continue };
         for (at, o) in inst.operands.iter().enumerate() {
             if let Operand::Reg(name) = o {
-                *seen.entry(base(name)).or_default() += 1;
+                *seen.entry(whole(name).to_owned()).or_default() += 1;
                 if at == 0 {
-                    *written.entry(base(name)).or_default() += 1;
+                    *written.entry(whole(name).to_owned()).or_default() += 1;
                 }
             }
         }
@@ -909,7 +1132,7 @@ fn sole_use_constants(items: &[Item]) -> SoleUse {
         let Item::Inst(inst) = item else { continue };
         if let (op::LDI8 | op::LDI16, [Operand::Reg(d), Operand::Imm(value)]) = (inst.opcode, inst.operands.as_slice())
             && (d.starts_with("v_") || d.starts_with("w_"))
-            && written[&base(d)] == 1
+            && written[whole(d)] == 1
         {
             loads.insert(d.clone(), (at, *value));
         }
@@ -924,7 +1147,7 @@ fn sole_use_constants(items: &[Item]) -> SoleUse {
                     && def < at
                 {
                     // the load moves when the select is its only reader
-                    if seen[&base(name)] == 2 {
+                    if seen[whole(name)] == 2 {
                         sunk.defs.insert(def);
                     }
                     sunk.uses.insert((at, name.clone()), value);
@@ -1359,7 +1582,7 @@ fn old_stack_pointer(
 /// the tails they share with other routines (`__mulsi3` jumps to `out32_st`,
 /// `__mulsi3_fast` returns itself).
 ///
-/// DEVIATE 6502-RT-VARIANT-OS (owner x87, exit 2026-12-31): the
+/// DEVIATE 6502-RT-VARIANT-OS (owner x87, exit 2027-03-24): the
 /// pin's runtime has one entry a routine.
 fn variant_chosen_at_size(
     module: &Module,

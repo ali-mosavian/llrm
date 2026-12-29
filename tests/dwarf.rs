@@ -1334,7 +1334,8 @@ fn a_value_plus_a_constant_is_written_with_its_constant() {
 /// Every entry starts and ends in the frame address the caller had
 /// (`CFA=ESP+4`): the exit of one function had opened the next one's at `16`
 /// (crc -Os), and a call that popped its own arguments left the address
-/// `8` too high at the exit (recmany -O0).
+/// `8` too high at the exit (recmany -O0). An m32 object carries `.eh_frame`
+/// only when asked (#11587), so the flag is passed.
 #[test]
 fn every_function_of_an_m32_object_has_an_eh_frame_entry_from_and_back_to_the_callers_frame() {
     let Some(dwarfdump) = dwarfdump() else {
@@ -1345,7 +1346,7 @@ fn every_function_of_an_m32_object_has_an_eh_frame_entry_from_and_back_to_the_ca
     for (program, level, functions) in [("bintree", "-O0", 4), ("crc", "-Os", 2), ("recmany", "-O0", 3)] {
         let object = scratch.path().join("x.o");
         let source = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("bench/{program}/{program}.c"));
-        let made = compile(&source, &["-m32", level, "-fobject-format=elf"], &object);
+        let made = compile(&source, &["-m32", level, "-fobject-format=elf", "-fasynchronous-unwind-tables"], &object);
         assert!(made.status.success(), "{}", String::from_utf8_lossy(&made.stderr));
         let dumped = Command::new(&dwarfdump).arg("--eh-frame").arg(&object).output().unwrap();
         let dump = String::from_utf8_lossy(&dumped.stdout).into_owned();

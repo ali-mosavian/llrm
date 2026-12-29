@@ -171,7 +171,7 @@ pub fn join_copy(
     }
     let block = lis.indexes.get_mbb_from_index(&lis.indexes.get_instruction_index(copy));
     // DEVIATE SPLIT-PARAMS: see `CoalescerEnv::keeps_split_params`.
-    if env.keeps_split_params() && block != lis.cfg.entry && is_parameter(&lis.blocks()[lis.cfg.entry], cp.src_reg()) {
+    if env.keeps_split_params() && block != lis.cfg.entry && is_parameter(lis, cp.src_reg()) {
         return JoinResult::Rejected;
     }
     // Dead code elimination. This really should be handled by MachineDCE, but
@@ -490,12 +490,11 @@ fn join_virt_regs(
     state: &mut State,
     cp: &CoalescerPair,
 ) -> JoinResult {
-    let (rhs_rc, lhs_rc) = (lis.interval_rc(cp.src_reg()), lis.interval_rc(cp.dst_reg()));
-    if state.is_high_cost(cp.dst_reg(), lhs_rc.valnos.len()) || state.is_high_cost(cp.src_reg(), rhs_rc.valnos.len()) {
+    let (rhs, lhs) = (lis.interval_rc(cp.src_reg()), lis.interval_rc(cp.dst_reg()));
+    if state.is_high_cost(cp.dst_reg(), lhs.valnos.len()) || state.is_high_cost(cp.src_reg(), rhs.valnos.len()) {
         return JoinResult::Rejected;
     }
-    let (mut lhs, mut rhs) = ((*lhs_rc).clone(), (*rhs_rc).clone());
-    let mut vals = JoinVals::new(lis, cp, std::mem::take(&mut lhs.range), std::mem::take(&mut rhs.range));
+    let mut vals = JoinVals::new(lis, cp, lhs, rhs);
     // First compute NewVNInfo and the simple value mappings. Conflicts found
     // here only reject this attempt; subsequent coalescing may still make the
     // same copy joinable, so keep it deferred.
@@ -518,21 +517,20 @@ fn join_virt_regs(
     let mut shrink_regs = Vec::new();
     vals.erase_instrs(0, &mut state.erased, &mut shrink_regs);
     vals.erase_instrs(1, &mut state.erased, &mut shrink_regs);
-    let lhs_assignments = vals.sides[0].assignments.clone();
-    let rhs_assignments = vals.sides[1].assignments.clone();
+    let lhs_assignments = std::mem::take(&mut vals.sides[0].assignments);
+    let rhs_assignments = std::mem::take(&mut vals.sides[1].assignments);
     let mut new_vn_info = std::mem::take(&mut vals.new_vn_info);
-    let (mut lhs_range, mut rhs_range) = vals.into_ranges();
+    let (mut lhs, mut rhs) = vals.into_intervals();
     while let Some(reg) = shrink_regs.pop() {
         lis.shrink_to_uses(reg);
     }
     // Join RHS into LHS.
-    lhs_range.join(&mut rhs_range, &lhs_assignments, &rhs_assignments, &mut new_vn_info);
+    lhs.range.join(&mut rhs.range, &lhs_assignments, &rhs_assignments, &mut new_vn_info);
     if !end_points.is_empty() {
         // Recompute the parts of the live range we had to remove because of
         // CR_Replace conflicts.
-        lis.extend_to_indices(&mut lhs_range, &end_points);
+        lis.extend_to_indices(&mut lhs.range, &end_points);
     }
-    lhs.range = lhs_range;
     lis.insert_interval(lhs);
     JoinResult::Joined
 }
@@ -1044,7 +1042,7 @@ fn remove_partial_redundancy(
     }
     let (a_reg, b_reg) = if cp.is_flipped() { (cp.dst_reg(), cp.src_reg()) } else { (cp.src_reg(), cp.dst_reg()) };
     let int_a = lis.interval_rc(a_reg);
-    let mut int_b = (*lis.interval_rc(b_reg)).clone();
+    let int_b = lis.interval_rc(b_reg);
     // A is defined by a phi at the entry of the block.
     let early = copy_idx.get_reg_slot(true);
     let Some(a_val) = int_a.get_vn_info_at(&early) else { return false };
@@ -1092,10 +1090,11 @@ fn remove_partial_redundancy(
     }
     // When the copy moves, its new block has a single successor, so the
     // block is hotter than it.
+    if copy_left.is_some_and(|left| lis.cfg.succs[left].len() > 1) {
+        return false;
+    }
+    let mut int_b = (*int_b).clone();
     if let Some(left) = copy_left {
-        if lis.cfg.succs[left].len() > 1 {
-            return false;
-        }
         // Where the new copy goes: before the first terminator, which must not
         // reference B (a new definition of B comes before it).
         let at = lis.block_insns(left).iter().find(|insn| env.is_terminator(insn)).map(|insn| insn.id());
@@ -1255,12 +1254,47 @@ mod tests {
 
 /// Whether the entry block delivers `value`, or copies it out of a value it
 /// delivers: a fixed delivery is split as instruction selection's live-in
-/// `COPY` (`FixedCopies`), and the copy is the parameter the body reads.
+/// `COPY` (`FixedCopies`), and the copy is the parameter the body reads. A
+/// value the body defines again (a loop's carrier, which starts as the
+/// parameter) is the parameter only at the entry: its copies below stay
+/// joinable.
 fn is_parameter(
-    entry: &[std::sync::Arc<crate::model::lir::Insn>],
+    lis: &LiveIntervals,
     value: u32,
 ) -> bool {
-    let delivered = |value: u32| entry.iter().any(|one| one.delivers.iter().any(|(held, _)| held.value == value));
+    let defs = lis.operands(value).iter().filter(|operand| operand.is_def);
+    if defs.clone().any(|operand| {
+        lis.indexes.get_mbb_from_index(&lis.indexes.get_instruction_index(operand.instr)) != lis.cfg.entry
+    }) {
+        return false;
+    }
+    let delivered =
+        |value: u32| entry_defs(lis, value).any(|one| one.delivers.iter().any(|(held, _)| held.value == value));
     delivered(value)
-        || entry.iter().any(|one| one.copy_of().is_some_and(|(into, out_of)| into == value && delivered(out_of)))
+        || entry_defs(lis, value)
+            .any(|one| one.copy_of().is_some_and(|(into, out_of)| into == value && delivered(out_of)))
+}
+
+/// The instructions of the entry block that define `value`.
+fn entry_defs(
+    lis: &LiveIntervals,
+    value: u32,
+) -> impl Iterator<Item = &Arc<crate::model::lir::Insn>> {
+    lis.operands(value)
+        .iter()
+        .filter(|operand| operand.is_def)
+        .inspect(|_| {
+            #[cfg(test)]
+            DEFS_LOOKED_AT.with(|looked| looked.set(looked.get() + 1));
+        })
+        .filter(|operand| {
+            lis.indexes.get_mbb_from_index(&lis.indexes.get_instruction_index(operand.instr)) == lis.cfg.entry
+        })
+        .map(|operand| lis.instr(operand.instr))
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The instructions `is_parameter` looked at.
+    pub(super) static DEFS_LOOKED_AT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }

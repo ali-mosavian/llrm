@@ -107,10 +107,7 @@ pub fn rewritten_in(
 ) -> bool {
     let headers: Vec<BlockId> = {
         let (_, env) = session.split(layout, &outer.globals, &outer.metadata);
-        let mut headers: Vec<BlockId> =
-            env.loops.get_loops_in_visit_order().iter().map(|one| one.get_header()).collect();
-        crate::loopfilter::retain(&mut headers);
-        headers
+        crate::loopfilter::headers(&env.loops)
     };
     let minimum_size = function.attrs.iter().any(|attr| matches!(attr, Attribute::Flag(flag) if flag == "minsize"));
     let tti = MachineCosts { tti: outer.target().tti(), minimum_size };
@@ -201,7 +198,7 @@ fn rewrite_loop_exit_values(
     // that motivated it is corpus m16 -Os. A target whose wide multiplies are
     // library calls takes it too (`Tti::sizes_exit_values`).
     //
-    // DEVIATE M68K-EXITVAL-SPEED (owner m68k, exit 2026-12-31): such a target
+    // DEVIATE M68K-EXITVAL-SPEED (owner m68k, exit 2027-03-31): such a target
     // takes it at speed too. Without it (2026-12-07): corpus +172/+56 B per
     // level (68000/68020, two programs, clocks unchanged), QuickrBasic
     // double.c +6 to +12 B, and the sum of squares of a 16-bit counter calls

@@ -7,7 +7,9 @@
 //! arrives in `a` or leaves in it costs no load or store once the passes
 //! drop the copy and the reload). Which is shorter depends on the copy before
 //! and the reload after, so each form is cleaned as the later passes will
-//! clean it and the shortest text is taken.
+//! clean it and the shortest text is taken. Where `a` still holds the byte the
+//! cell got and both go into an operation that takes them in either order, the
+//! byte is shifted in `a` and the cell keeps it as it arrived.
 //!
 //! The cleaned stretch ends where the block does: a cell the block's exit does
 //! not read is dead there, which the function's liveness says exactly. A
@@ -43,6 +45,9 @@ pub enum Form {
     Loop,
     /// `lda held; ...; sta held` with `held` (`one` or `two`) as `a`.
     Held(bool),
+    /// `held` as `a` with no load or store: `a` and the cell trade values
+    /// ([`trades`]).
+    Traded(bool),
 }
 
 /// An index register that may count a loop: its load and step, and the number
@@ -101,8 +106,8 @@ pub fn lines_of(
     let place = site.place;
     let mut out = Vec::with_capacity(2 * site.run + 6);
     let (one, two) = match form {
-        Form::Held(false) => (Operand::Acc, cell(&site.two)),
-        Form::Held(true) => (cell(&site.one), Operand::Acc),
+        Form::Held(false) | Form::Traded(false) => (Operand::Acc, cell(&site.two)),
+        Form::Held(true) | Form::Traded(true) => (cell(&site.one), Operand::Acc),
         _ => (cell(&site.one), cell(&site.two)),
     };
     let step = |out: &mut Vec<Line>| {
@@ -133,6 +138,54 @@ pub fn lines_of(
         }
     }
     out
+}
+
+/// Whether the run may shift `a` for `held`: `a` holds the cell's byte as the
+/// run begins (`before`), and after it (`after`, to the block's end) the two
+/// meet in `adc`, `and`, `ora` or `eor`, which take them in either order, and
+/// the cell is not read again.
+fn trades(
+    held: &str,
+    before: &[Line],
+    after: &[Line],
+    exit: &Exit,
+) -> bool {
+    let names = |inst: &Inst| inst.operand.name() == Some(held);
+    let mut arrived = false;
+    for line in before.iter().rev() {
+        let Line::Inst(inst) = line else { break };
+        match inst.op {
+            Op::Sta | Op::Lda if inst.operand == Operand::Direct(held.to_owned()) => {
+                arrived = true;
+                break;
+            }
+            Op::Stx | Op::Sty if !names(inst) => {}
+            Op::Sta | Op::Ldx | Op::Ldy | Op::Tax | Op::Tay | Op::Clc | Op::Sec => {}
+            _ => break,
+        }
+    }
+    let mut rest = after.iter().filter_map(Line::inst).skip_while(|inst| inst.op == Op::Clc);
+    let met = rest.next().is_some_and(|inst| {
+        matches!(inst.op, Op::Adc | Op::And | Op::Ora | Op::Eor) && inst.operand == Operand::Direct(held.to_owned())
+    });
+    if !arrived || !met {
+        return false;
+    }
+    for inst in rest {
+        // a callee, or an address made of cells, may read any of them
+        if matches!(inst.op, Op::Jsr | Op::Jmp)
+            || !matches!(
+                inst.operand,
+                Operand::None | Operand::Acc | Operand::Imm(_) | Operand::Direct(_)
+            )
+        {
+            return false;
+        }
+        if names(inst) {
+            return matches!(inst.op, Op::Sta | Op::Stx | Op::Sty);
+        }
+    }
+    !exit.cells.contains(held)
 }
 
 fn boundary(line: &Line) -> bool {
@@ -215,6 +268,11 @@ pub fn choose(
         if site.a_dead {
             offer(Form::Held(false));
             offer(Form::Held(true));
+        }
+        for (second, held) in [(false, &site.one), (true, &site.two)] {
+            if trades(held, &lines[start..site.start], &lines[site.end..block_end.min(lines.len())], exit) {
+                offer(Form::Traded(second));
+            }
         }
         let priced: Vec<(Form, Asm)> = forms
             .iter()

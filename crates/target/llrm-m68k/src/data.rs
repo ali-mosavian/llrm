@@ -7,36 +7,23 @@ use std::fmt::Write;
 use llrm_mir::Module;
 use llrm_mir::datalayout::DataLayout;
 use llrm_mir::image::{Export, Variable, variables_with_blocks};
+use llrm_object::own::{Place, Places};
+use llrm_object::{Role, Title};
 
 /// The variables `module` defines, as assembly text. Empty if it defines none.
 pub fn assembly(
     module: &Module,
     layout: &DataLayout,
+    places: &Places,
 ) -> Result<String, String> {
     let symbol_of = |name: &str| symbol(name);
     let mut out = String::new();
-    for variable in with_constructors(variables_with_blocks(
-        module,
-        layout,
-        &symbol_of,
-        Some(&llrm_codegen::backend::blockaddress::symbol),
-    )?)? {
-        object(&mut out, &variable);
+    for variable in
+        variables_with_blocks(module, layout, &symbol_of, Some(&llrm_codegen::backend::blockaddress::symbol))?
+    {
+        object(&mut out, &variable, places);
     }
     Ok(out)
-}
-
-/// `llvm.global_ctors` as the nameless table of init-function pointers the
-/// loader calls before `main` (`.init_array`); destructors are refused.
-pub fn with_constructors(variables: Vec<Variable>) -> Result<Vec<Variable>, String> {
-    variables
-        .into_iter()
-        .map(|variable| match variable.name.as_str() {
-            "llvm.global_ctors" => Ok(llrm_mir::image::constructor_table(&variable, 4, true)),
-            "llvm.global_dtors" => Err("llvm.global_dtors: destructors are not supported".to_owned()),
-            _ => Ok(variable),
-        })
-        .collect()
 }
 
 /// `\01` marks a name to be used as written.
@@ -44,24 +31,56 @@ pub(crate) fn symbol(name: &str) -> String {
     name.strip_prefix('\u{1}').unwrap_or(name).to_owned()
 }
 
-fn section(variable: &Variable) -> &'static str {
-    if variable.name.is_empty() {
-        ".init_array,\"aw\""
-    } else if variable.uninitialized() {
-        ".bss"
+/// The role of `variable` and the section it goes to.
+pub(crate) fn home<'a>(
+    variable: &'a Variable,
+    places: &'a Places,
+) -> (Role, Place<'a>) {
+    if let Some(name) = &variable.loader_section
+        && let Some(role) = llrm_object::named::loader_calls(name)
+    {
+        return (role, Place { name, title: Title::Role, retain: false });
+    }
+    let (role, base) = if variable.uninitialized() {
+        (Role::Bss, ".bss")
     } else if variable.constant {
-        ".rodata"
+        (Role::ROData, ".rodata")
     } else {
-        ".data"
+        (Role::Data, ".data")
+    };
+    let place = places.data(&symbol(&variable.name), base);
+    let named = || llrm_object::named::role(place.name, variable.constant, variable.zero);
+    (if place.title == Title::Program { named() } else { role }, place)
+}
+
+/// The operands of the `.section` that switches to `place`.
+pub(crate) fn section(
+    role: Role,
+    place: &Place,
+) -> String {
+    let flags = match role {
+        Role::Text => "ax",
+        Role::ROData => "a",
+        _ => "aw",
+    };
+    let retain = if place.retain { "R" } else { "" };
+    let kind = if role == Role::Bss { ",@nobits" } else { "" };
+    match &place.title {
+        Title::Role if matches!(role, Role::InitFunctions | Role::FiniFunctions) => format!("{},\"aw\"", place.name),
+        Title::Role => place.name.to_owned(),
+        Title::Definition(one) => format!("{}.{one},\"{flags}{retain}\"{kind}", place.name),
+        Title::Program => format!("{},\"{flags}{retain}\"{kind}", place.name),
     }
 }
 
 fn object(
     out: &mut String,
     variable: &Variable,
+    places: &Places,
 ) {
     let name = symbol(&variable.name);
-    let _ = writeln!(out, "\t.section\t{}", section(variable));
+    let (role, place) = home(variable, places);
+    let _ = writeln!(out, "\t.section\t{}", section(role, &place));
     let _ = writeln!(out, "\t.balign\t{}", variable.align);
     match variable.export {
         Export::Public => {
@@ -75,7 +94,7 @@ fn object(
     if !name.is_empty() {
         let _ = writeln!(out, "{name}:");
     }
-    if section(variable) == ".bss" {
+    if role == Role::Bss {
         let _ = writeln!(out, "\t.skip\t{}", variable.bytes.len().max(1));
         return;
     }

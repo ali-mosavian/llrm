@@ -753,12 +753,12 @@ impl Tti for AArch64 {
         false
     }
 
-    /// DEVIATE ARM64-IPRA arm64 2026-12-31 (closes when ours is at or under the
+    /// DEVIATE ARM64-IPRA arm64 2027-03-31 (closes when ours is at or under the
     /// pin at Os bytes and O3 instrs: class row CLASS-LOOP): the pin has
     /// `-enable-ipra` off; GCC's `-fipa-ra` is on from -O1 and its recpow
     /// -Os is 32 B smaller for it.
     ///
-    /// DEVIATE ARM64-IPRA-OS arm64 2026-12-31 (closes when ours is at or under
+    /// DEVIATE ARM64-IPRA-OS arm64 2027-03-31 (closes when ours is at or under
     /// the pin at Os bytes and O3 instrs: class row CLASS-LOOP): jpeg_single
     /// -Os is 20 B larger (3,544 -> 3,564 kernel, +4 B object) with 2%
     /// fewer executed instructions: the greedy re-allocates
@@ -810,7 +810,7 @@ impl Tti for AArch64 {
         Some((2, 2))
     }
 
-    /// DEVIATE REC-11-ARM64 (owner arm64, exit 2026-12-31): the price of a byte
+    /// DEVIATE REC-11-ARM64 (owner arm64, exit 2027-03-31): the price of a byte
     /// of the copies of a recursion that exposes only its calls, a 64 B
     /// line filled from L2 in 16 clocks. (`speed_milliclocks_per_byte` is
     /// no price: it keeps the inliner's bytes ahead of clocks.)

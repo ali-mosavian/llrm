@@ -33,19 +33,13 @@ fn graphs() -> Vec<(String, Vec<cfg::Block>)> {
 }
 
 /// Functions the optimizer leaves irreducible although their source is not.
-/// Both are the pin's own passes, run as it runs them; the pin does not keep
-/// loops reducible:
-/// - `entries/@main`: the late SimplifyCFG's `sinkCommonCodeFromPredecessors`
-///   after a loop peel gives the loop header a second entry
-///   (`-fno-unroll-loops` hides it). The pin's `opt` makes the same split block
-///   from the same CFG:
-///   `tests/fixtures/pin-simplifycfg/sink_split_irreducible.*.ll`.
+/// It is the pin's own pass, run as it runs it; the pin does not keep loops
+/// reducible:
 /// - `pipeline/@$state3.next`: DFAJumpThreading on a state machine (on in the
 ///   pin; `LLRM_NO_DFAJUMPTHREADING=1` makes it reducible).
 /// A known function that is reducible fails the test, so the entry goes with
 /// the change that makes it so.
-const KNOWN_IRREDUCIBLE: &[&str] =
-    &["optimized/nib-examples-entries/@main", "optimized/nib-examples-pipeline/@$state3.next"];
+const KNOWN_IRREDUCIBLE: &[&str] = &["optimized/nib-examples-pipeline/@$state3.next"];
 
 /// A function with an error handler has a personality: its RESUME switch
 /// (`hir/mir/handling.rs`) enters the statement after, or the statement

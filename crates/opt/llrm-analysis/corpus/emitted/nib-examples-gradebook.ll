@@ -1,4 +1,4 @@
-target datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:16:16-i32:16-i64:16-f80:16-n8:16:32-ni:2:3"
+target datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:16:16-i32:16-i64:16-f32:16:32-f64:16:64-f80:16-n8:16:32-S16-ni:2:3"
 
 @$str1 = internal constant [10 x i8] c"\08\00\03\00\03\00ada\00"
 @$str2 = internal constant [7 x i8] c"\08\00\00\00\00\00\00"
@@ -10,7 +10,7 @@ target datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:1
 @$str8 = internal constant [21 x i8] c"\08\00\0E\00\0E\00week 2 day 2: \00"
 @$str9 = internal constant [20 x i8] c"\08\00\0D\00\0D\00, week 1 has \00"
 
-define internal cc 1005 void @curve(ptr addrspace(1) nocapture %0, i16 %1) addrspace(1) nearcode "llrm-fp-eval"="x87-extended" {
+define internal cc 1005 void @curve(ptr addrspace(1) nocapture %0, i16 %1) addrspace(1) nearcode runtimeframe "llrm-fp-eval"="x87-extended" {
 b1:
   %2 = alloca i16
   %3 = alloca i16
@@ -33,7 +33,7 @@ b3:
   %12 = getelementptr i8, ptr %10, i16 -4
   %13 = load i16, ptr %12
   %14 = icmp ult i16 %11, %13
-  br i1 %14, label %b6, label %b7
+  br i1 %14, label %b7, label %b6, !prof !10
 
 b4:
   %15 = load i16, ptr %3, !tbaa !2
@@ -53,67 +53,74 @@ b5:
   ret void
 
 b6:
+  call cc 1005 addrspace(1) void @N$EBND()
+  unreachable
+
+b7:
   %23 = mul i16 %11, 2
   %24 = getelementptr inbounds i8, ptr %10, i16 %23
   %25 = load i16, ptr %24
   %26 = add i16 %25, %1
   store i16 %26, ptr %24
   br label %b4
-
-b7:
-  call cc 1005 addrspace(1) void @N$EBND()
-  unreachable
 }
 
-define internal cc 1005 i16 @average(ptr addrspace(1) noalias readonly dereferenceable(8) nocapture %0) addrspace(1) nearcode "llrm-fp-eval"="x87-extended" {
+define internal cc 1005 i16 @average(i16 %0, i16 %1, ptr addrspace(1) noalias readonly nocapture %2) addrspace(1) nearcode runtimeframe "llrm-fp-eval"="x87-extended" {
 b1:
-  %1 = alloca i16
-  %2 = alloca i16
-  store i16 0, ptr %2, !tbaa !2
-  %3 = load i16, ptr addrspace(1) %0
-  store i16 0, ptr %1, !tbaa !2
+  %3 = alloca i16
+  %4 = alloca i16
+  %5 = alloca [8 x i8]
+  store i16 %0, ptr %5, !tbaa !2
+  %6 = getelementptr inbounds i8, ptr %5, i16 2
+  store i16 %1, ptr %6, !tbaa !2
+  %7 = getelementptr inbounds i8, ptr %5, i16 4
+  store ptr addrspace(1) %2, ptr %7, !tbaa !2
+  %8 = addrspacecast ptr %5 to ptr addrspace(1)
+  store i16 0, ptr %4, !tbaa !2
+  %9 = load i16, ptr addrspace(1) %8
+  store i16 0, ptr %3, !tbaa !2
   br label %b2
 
 b2:
-  %4 = load i16, ptr %1, !tbaa !2
-  %5 = icmp ult i16 %4, %3
-  br i1 %5, label %b3, label %b5
+  %10 = load i16, ptr %3, !tbaa !2
+  %11 = icmp ult i16 %10, %9
+  br i1 %11, label %b3, label %b5
 
 b3:
-  %6 = getelementptr i8, ptr addrspace(1) %0, i16 4
-  %7 = load ptr addrspace(1), ptr addrspace(1) %6
-  %8 = mul i16 %4, 2
-  %9 = getelementptr inbounds i8, ptr addrspace(1) %7, i16 %8
-  %10 = load i16, ptr %2, !tbaa !2
-  %11 = load i16, ptr addrspace(1) %9
-  %12 = add i16 %10, %11
-  store i16 %12, ptr %2, !tbaa !2
+  %12 = getelementptr i8, ptr addrspace(1) %8, i16 4
+  %13 = load ptr addrspace(1), ptr addrspace(1) %12, !tbaa !2
+  %14 = mul i16 %10, 2
+  %15 = getelementptr inbounds i8, ptr addrspace(1) %13, i16 %14
+  %16 = load i16, ptr %4, !tbaa !2
+  %17 = load i16, ptr addrspace(1) %15
+  %18 = add i16 %16, %17
+  store i16 %18, ptr %4, !tbaa !2
   br label %b4
 
 b4:
-  %13 = load i16, ptr %1, !tbaa !2
-  %14 = add i16 %13, 1
-  store i16 %14, ptr %1, !tbaa !2
+  %19 = load i16, ptr %3, !tbaa !2
+  %20 = add i16 %19, 1
+  store i16 %20, ptr %3, !tbaa !2
   br label %b2
 
 b5:
-  %15 = load i16, ptr %2, !tbaa !2
-  %16 = load i16, ptr addrspace(1) %0
-  %17 = sdiv i16 %15, %16
-  %18 = srem i16 %15, %16
-  %19 = icmp ne i16 %18, 0
-  %20 = zext i1 %19 to i8
-  %21 = xor i16 %18, %16
-  %22 = icmp slt i16 %21, 0
-  %23 = zext i1 %22 to i8
-  %24 = and i8 %20, %23
-  %25 = zext i8 %24 to i16
-  %26 = and i16 %25, 1
-  %27 = sub i16 %17, %26
-  ret i16 %27
+  %21 = load i16, ptr %4, !tbaa !2
+  %22 = load i16, ptr addrspace(1) %8
+  %23 = sdiv i16 %21, %22
+  %24 = srem i16 %21, %22
+  %25 = icmp ne i16 %24, 0
+  %26 = zext i1 %25 to i8
+  %27 = xor i16 %24, %22
+  %28 = icmp slt i16 %27, 0
+  %29 = zext i1 %28 to i8
+  %30 = and i8 %26, %29
+  %31 = zext i8 %30 to i16
+  %32 = and i16 %31, 1
+  %33 = sub i16 %23, %32
+  ret i16 %33
 }
 
-define internal cc 1005 i16 @main() addrspace(1) nearcode "llrm-fp-eval"="x87-extended" {
+define internal cc 1005 i16 @main() addrspace(1) nearcode runtimeframe "llrm-fp-eval"="x87-extended" {
 b1:
   %0 = alloca i16
   %1 = alloca ptr
@@ -175,9 +182,13 @@ b1:
   %45 = getelementptr i8, ptr %44, i16 -4
   %46 = load i16, ptr %45
   %47 = icmp ult i16 0, %46
-  br i1 %47, label %b2, label %b3
+  br i1 %47, label %b3, label %b2, !prof !10
 
 b2:
+  call cc 1005 addrspace(1) void @N$EBND()
+  unreachable
+
+b3:
   %48 = getelementptr inbounds i8, ptr %44, i16 0
   %49 = load i16, ptr %48
   call cc 1005 addrspace(1) void @N$PI2(i16 %49)
@@ -191,11 +202,7 @@ b2:
   %55 = load i16, ptr %54
   %56 = addrspacecast ptr %53 to ptr addrspace(1)
   %57 = icmp ule i16 1, %55
-  br i1 %57, label %b4, label %b5
-
-b3:
-  call cc 1005 addrspace(1) void @N$EBND()
-  unreachable
+  br i1 %57, label %b4, label %b2, !prof !10
 
 b4:
   %58 = getelementptr inbounds i8, ptr addrspace(1) %56, i16 2
@@ -208,189 +215,178 @@ b4:
   %62 = addrspacecast ptr %7 to ptr addrspace(1)
   %63 = load i16, ptr addrspace(1) %62
   store i16 %63, ptr %6, !tbaa !2
-  %64 = call cc 1005 addrspace(1) i16 @average(ptr addrspace(1) %62)
-  store i16 %64, ptr %5, !tbaa !2
-  %65 = getelementptr i8, ptr @$str5, i16 6
-  call cc 1005 addrspace(1) void @N$PS(ptr %65)
-  %66 = load i16, ptr %6, !tbaa !2
-  call cc 1005 addrspace(1) void @N$PU2(i16 %66)
-  %67 = getelementptr i8, ptr @$str6, i16 6
-  call cc 1005 addrspace(1) void @N$PS(ptr %67)
-  %68 = load i16, ptr %5, !tbaa !2
-  call cc 1005 addrspace(1) void @N$PI2(i16 %68)
+  %64 = load i16, ptr addrspace(1) %62, !tbaa !2
+  %65 = getelementptr i8, ptr addrspace(1) %62, i16 2
+  %66 = load i16, ptr addrspace(1) %65, !tbaa !2
+  %67 = getelementptr i8, ptr addrspace(1) %62, i16 4
+  %68 = load ptr addrspace(1), ptr addrspace(1) %67, !tbaa !2
+  %69 = call cc 1005 addrspace(1) i16 @average(i16 %64, i16 %66, ptr addrspace(1) %68)
+  store i16 %69, ptr %5, !tbaa !2
+  %70 = getelementptr i8, ptr @$str5, i16 6
+  call cc 1005 addrspace(1) void @N$PS(ptr %70)
+  %71 = load i16, ptr %6, !tbaa !2
+  call cc 1005 addrspace(1) void @N$PU2(i16 %71)
+  %72 = getelementptr i8, ptr @$str6, i16 6
+  call cc 1005 addrspace(1) void @N$PS(ptr %72)
+  %73 = load i16, ptr %5, !tbaa !2
+  call cc 1005 addrspace(1) void @N$PI2(i16 %73)
   call cc 1005 addrspace(1) void @N$PN()
   store i16 0, ptr %4, !tbaa !2
-  %69 = getelementptr inbounds i8, ptr %8, i16 2
-  %70 = load ptr, ptr %69, !tbaa !2
-  %71 = getelementptr i8, ptr %70, i16 -4
-  %72 = load i16, ptr %71
-  %73 = addrspacecast ptr %70 to ptr addrspace(1)
-  store i16 %72, ptr %3, !tbaa !2
-  %74 = getelementptr inbounds i8, ptr %3, i16 2
-  store i16 %72, ptr %74, !tbaa !2
-  %75 = getelementptr inbounds i8, ptr %3, i16 4
-  store ptr addrspace(1) %73, ptr %75, !tbaa !2
-  %76 = addrspacecast ptr %3 to ptr addrspace(1)
-  %77 = load i16, ptr addrspace(1) %76
+  %74 = getelementptr inbounds i8, ptr %8, i16 2
+  %75 = load ptr, ptr %74, !tbaa !2
+  %76 = getelementptr i8, ptr %75, i16 -4
+  %77 = load i16, ptr %76
+  %78 = addrspacecast ptr %75 to ptr addrspace(1)
+  store i16 %77, ptr %3, !tbaa !2
+  %79 = getelementptr inbounds i8, ptr %3, i16 2
+  store i16 %77, ptr %79, !tbaa !2
+  %80 = getelementptr inbounds i8, ptr %3, i16 4
+  store ptr addrspace(1) %78, ptr %80, !tbaa !2
+  %81 = addrspacecast ptr %3 to ptr addrspace(1)
+  %82 = load i16, ptr addrspace(1) %81
   store i16 0, ptr %2, !tbaa !2
-  br label %b6
+  br label %b5
 
 b5:
-  call cc 1005 addrspace(1) void @N$EBND()
-  unreachable
+  %83 = load i16, ptr %2, !tbaa !2
+  %84 = icmp ult i16 %83, %82
+  br i1 %84, label %b6, label %b8
 
 b6:
-  %78 = load i16, ptr %2, !tbaa !2
-  %79 = icmp ult i16 %78, %77
-  br i1 %79, label %b7, label %b9
+  %85 = getelementptr i8, ptr addrspace(1) %81, i16 4
+  %86 = load ptr addrspace(1), ptr addrspace(1) %85, !tbaa !2
+  %87 = mul i16 %83, 2
+  %88 = getelementptr inbounds i8, ptr addrspace(1) %86, i16 %87
+  %89 = load i16, ptr addrspace(1) %88
+  %90 = load i16, ptr %4, !tbaa !2
+  %91 = icmp sgt i16 %89, %90
+  br i1 %91, label %b9, label %b10
 
 b7:
-  %80 = getelementptr i8, ptr addrspace(1) %76, i16 4
-  %81 = load ptr addrspace(1), ptr addrspace(1) %80, !tbaa !2
-  %82 = mul i16 %78, 2
-  %83 = getelementptr inbounds i8, ptr addrspace(1) %81, i16 %82
-  %84 = load i16, ptr addrspace(1) %83
-  %85 = load i16, ptr %4, !tbaa !2
-  %86 = icmp sgt i16 %84, %85
-  br i1 %86, label %b10, label %b11
+  %92 = load i16, ptr %2, !tbaa !2
+  %93 = add i16 %92, 1
+  store i16 %93, ptr %2, !tbaa !2
+  br label %b5
 
 b8:
-  %87 = load i16, ptr %2, !tbaa !2
-  %88 = add i16 %87, 1
-  store i16 %88, ptr %2, !tbaa !2
-  br label %b6
+  %94 = getelementptr i8, ptr @$str7, i16 6
+  call cc 1005 addrspace(1) void @N$PS(ptr %94)
+  %95 = load i16, ptr %4, !tbaa !2
+  call cc 1005 addrspace(1) void @N$PI2(i16 %95)
+  call cc 1005 addrspace(1) void @N$PN()
+  %96 = getelementptr i8, ptr @$str2, i16 6
+  store ptr %96, ptr %1, !tbaa !2
+  %97 = load ptr, ptr %1, !tbaa !2
+  %98 = getelementptr i8, ptr %97, i16 -4
+  %99 = load i16, ptr %98
+  %100 = call cc 1005 addrspace(1) ptr @N$BGRW(ptr %97, i16 1, i16 2)
+  store ptr %100, ptr %1, !tbaa !2
+  %101 = mul i16 %99, 2
+  %102 = getelementptr inbounds i8, ptr %100, i16 %101
+  %103 = getelementptr i8, ptr @$str2, i16 6
+  %104 = call cc 1005 addrspace(1) ptr @N$BGRW(ptr %103, i16 3, i16 2)
+  %105 = getelementptr inbounds i8, ptr %104, i16 0
+  store i16 1, ptr %105
+  %106 = getelementptr inbounds i8, ptr %104, i16 2
+  store i16 2, ptr %106
+  %107 = getelementptr inbounds i8, ptr %104, i16 4
+  store i16 3, ptr %107
+  store ptr %104, ptr %102
+  %108 = load ptr, ptr %1, !tbaa !2
+  %109 = getelementptr i8, ptr %108, i16 -4
+  %110 = load i16, ptr %109
+  %111 = call cc 1005 addrspace(1) ptr @N$BGRW(ptr %108, i16 1, i16 2)
+  store ptr %111, ptr %1, !tbaa !2
+  %112 = mul i16 %110, 2
+  %113 = getelementptr inbounds i8, ptr %111, i16 %112
+  %114 = getelementptr i8, ptr @$str2, i16 6
+  %115 = call cc 1005 addrspace(1) ptr @N$BGRW(ptr %114, i16 2, i16 2)
+  %116 = getelementptr inbounds i8, ptr %115, i16 0
+  store i16 4, ptr %116
+  %117 = getelementptr inbounds i8, ptr %115, i16 2
+  store i16 5, ptr %117
+  store ptr %115, ptr %113
+  %118 = getelementptr i8, ptr @$str8, i16 6
+  call cc 1005 addrspace(1) void @N$PS(ptr %118)
+  %119 = load ptr, ptr %1, !tbaa !2
+  %120 = getelementptr i8, ptr %119, i16 -4
+  %121 = load i16, ptr %120
+  %122 = icmp ult i16 1, %121
+  br i1 %122, label %b12, label %b2, !prof !10
 
 b9:
-  %89 = getelementptr i8, ptr @$str7, i16 6
-  call cc 1005 addrspace(1) void @N$PS(ptr %89)
-  %90 = load i16, ptr %4, !tbaa !2
-  call cc 1005 addrspace(1) void @N$PI2(i16 %90)
-  call cc 1005 addrspace(1) void @N$PN()
-  %91 = getelementptr i8, ptr @$str2, i16 6
-  store ptr %91, ptr %1, !tbaa !2
-  %92 = load ptr, ptr %1, !tbaa !2
-  %93 = getelementptr i8, ptr %92, i16 -4
-  %94 = load i16, ptr %93
-  %95 = call cc 1005 addrspace(1) ptr @N$BGRW(ptr %92, i16 1, i16 2)
-  store ptr %95, ptr %1, !tbaa !2
-  %96 = mul i16 %94, 2
-  %97 = getelementptr inbounds i8, ptr %95, i16 %96
-  %98 = getelementptr i8, ptr @$str2, i16 6
-  %99 = call cc 1005 addrspace(1) ptr @N$BGRW(ptr %98, i16 3, i16 2)
-  %100 = getelementptr inbounds i8, ptr %99, i16 0
-  store i16 1, ptr %100
-  %101 = getelementptr inbounds i8, ptr %99, i16 2
-  store i16 2, ptr %101
-  %102 = getelementptr inbounds i8, ptr %99, i16 4
-  store i16 3, ptr %102
-  store ptr %99, ptr %97
-  %103 = load ptr, ptr %1, !tbaa !2
-  %104 = getelementptr i8, ptr %103, i16 -4
-  %105 = load i16, ptr %104
-  %106 = call cc 1005 addrspace(1) ptr @N$BGRW(ptr %103, i16 1, i16 2)
-  store ptr %106, ptr %1, !tbaa !2
-  %107 = mul i16 %105, 2
-  %108 = getelementptr inbounds i8, ptr %106, i16 %107
-  %109 = getelementptr i8, ptr @$str2, i16 6
-  %110 = call cc 1005 addrspace(1) ptr @N$BGRW(ptr %109, i16 2, i16 2)
-  %111 = getelementptr inbounds i8, ptr %110, i16 0
-  store i16 4, ptr %111
-  %112 = getelementptr inbounds i8, ptr %110, i16 2
-  store i16 5, ptr %112
-  store ptr %110, ptr %108
-  %113 = getelementptr i8, ptr @$str8, i16 6
-  call cc 1005 addrspace(1) void @N$PS(ptr %113)
-  %114 = load ptr, ptr %1, !tbaa !2
-  %115 = getelementptr i8, ptr %114, i16 -4
-  %116 = load i16, ptr %115
-  %117 = icmp ult i16 1, %116
-  br i1 %117, label %b13, label %b14
+  %123 = load i16, ptr addrspace(1) %88
+  store i16 %123, ptr %4, !tbaa !2
+  br label %b11
 
 b10:
-  %118 = load i16, ptr addrspace(1) %83
-  store i16 %118, ptr %4, !tbaa !2
-  br label %b12
+  br label %b11
 
 b11:
-  br label %b12
+  br label %b7
 
 b12:
-  br label %b8
+  %124 = getelementptr inbounds i8, ptr %119, i16 2
+  %125 = load ptr, ptr %124
+  %126 = getelementptr i8, ptr %125, i16 -4
+  %127 = load i16, ptr %126
+  %128 = icmp ult i16 1, %127
+  br i1 %128, label %b13, label %b2, !prof !10
 
 b13:
-  %119 = getelementptr inbounds i8, ptr %114, i16 2
-  %120 = load ptr, ptr %119
-  %121 = getelementptr i8, ptr %120, i16 -4
-  %122 = load i16, ptr %121
-  %123 = icmp ult i16 1, %122
-  br i1 %123, label %b15, label %b16
-
-b14:
-  call cc 1005 addrspace(1) void @N$EBND()
-  unreachable
-
-b15:
-  %124 = getelementptr inbounds i8, ptr %120, i16 2
-  %125 = load i16, ptr %124
-  call cc 1005 addrspace(1) void @N$PI2(i16 %125)
-  %126 = getelementptr i8, ptr @$str9, i16 6
-  call cc 1005 addrspace(1) void @N$PS(ptr %126)
-  %127 = load ptr, ptr %1, !tbaa !2
-  %128 = getelementptr i8, ptr %127, i16 -4
-  %129 = load i16, ptr %128
-  %130 = icmp ult i16 0, %129
-  br i1 %130, label %b17, label %b18
-
-b16:
-  call cc 1005 addrspace(1) void @N$EBND()
-  unreachable
-
-b17:
-  %131 = getelementptr inbounds i8, ptr %127, i16 0
-  %132 = load ptr, ptr %131
+  %129 = getelementptr inbounds i8, ptr %125, i16 2
+  %130 = load i16, ptr %129
+  call cc 1005 addrspace(1) void @N$PI2(i16 %130)
+  %131 = getelementptr i8, ptr @$str9, i16 6
+  call cc 1005 addrspace(1) void @N$PS(ptr %131)
+  %132 = load ptr, ptr %1, !tbaa !2
   %133 = getelementptr i8, ptr %132, i16 -4
   %134 = load i16, ptr %133
-  call cc 1005 addrspace(1) void @N$PU2(i16 %134)
+  %135 = icmp ult i16 0, %134
+  br i1 %135, label %b14, label %b2, !prof !10
+
+b14:
+  %136 = getelementptr inbounds i8, ptr %132, i16 0
+  %137 = load ptr, ptr %136
+  %138 = getelementptr i8, ptr %137, i16 -4
+  %139 = load i16, ptr %138
+  call cc 1005 addrspace(1) void @N$PU2(i16 %139)
   call cc 1005 addrspace(1) void @N$PN()
-  %135 = load ptr, ptr %1, !tbaa !2
-  %136 = icmp ne ptr %135, null
-  br i1 %136, label %b20, label %b19
+  %140 = load ptr, ptr %1, !tbaa !2
+  %141 = icmp ne ptr %140, null
+  br i1 %141, label %b16, label %b15
 
-b18:
-  call cc 1005 addrspace(1) void @N$EBND()
-  unreachable
-
-b19:
-  call cc 1005 addrspace(1) void @N$BDRP(ptr %135)
-  %137 = getelementptr inbounds i8, ptr %8, i16 2
-  %138 = load ptr, ptr %137, !tbaa !2
-  call cc 1005 addrspace(1) void @N$BDRP(ptr %138)
-  %139 = load ptr, ptr %8, !tbaa !2
-  call cc 1005 addrspace(1) void @N$BDRP(ptr %139)
+b15:
+  call cc 1005 addrspace(1) void @N$BDRP(ptr %140)
+  %142 = getelementptr inbounds i8, ptr %8, i16 2
+  %143 = load ptr, ptr %142, !tbaa !2
+  call cc 1005 addrspace(1) void @N$BDRP(ptr %143)
+  %144 = load ptr, ptr %8, !tbaa !2
+  call cc 1005 addrspace(1) void @N$BDRP(ptr %144)
   ret i16 0
 
-b20:
-  %140 = getelementptr i8, ptr %135, i16 -4
-  %141 = load i16, ptr %140
+b16:
+  %145 = getelementptr i8, ptr %140, i16 -4
+  %146 = load i16, ptr %145
   store i16 0, ptr %0, !tbaa !2
-  br label %b21
+  br label %b17
 
-b21:
-  %142 = load i16, ptr %0, !tbaa !2
-  %143 = icmp ult i16 %142, %141
-  br i1 %143, label %b23, label %b22
+b17:
+  %147 = load i16, ptr %0, !tbaa !2
+  %148 = icmp ult i16 %147, %146
+  br i1 %148, label %b19, label %b18
 
-b22:
-  br label %b19
+b18:
+  br label %b15
 
-b23:
-  %144 = mul i16 %142, 2
-  %145 = getelementptr inbounds i8, ptr %135, i16 %144
-  %146 = load ptr, ptr %145
-  call cc 1005 addrspace(1) void @N$BDRP(ptr %146)
-  %147 = add i16 %142, 1
-  store i16 %147, ptr %0, !tbaa !2
-  br label %b21
+b19:
+  %149 = mul i16 %147, 2
+  %150 = getelementptr inbounds i8, ptr %140, i16 %149
+  %151 = load ptr, ptr %150
+  call cc 1005 addrspace(1) void @N$BDRP(ptr %151)
+  %152 = add i16 %147, 1
+  store i16 %152, ptr %0, !tbaa !2
+  br label %b17
 }
 
 declare cc 1005 ptr @N$BGRW(ptr, i16, i16) addrspace(1)
@@ -408,7 +404,13 @@ declare cc 1005 void @N$PN() addrspace(1) memory(inaccessiblemem: readwrite)
 declare cc 1005 void @N$BDRP(ptr) addrspace(1)
 
 !0 = !{!"llrm hir"}
-!1 = !{!"place", !0, i64 0}
+!1 = !{!"place", !5, i64 0}
 !2 = !{!1, !1, i64 0}
-!3 = !{!"allocation", !0, i64 0}
+!3 = !{!"allocation", !5, i64 0}
 !4 = !{!3, !3, i64 0}
+!5 = !{!"referent", !0, i64 0}
+!6 = !{!5, !5, i64 0}
+!7 = !{!"absolute", !0, i64 0}
+!8 = !{!7, !7, i64 0}
+!9 = !{!"branch_weights", i32 1, i32 1048575}
+!10 = !{!"branch_weights", i32 1048575, i32 1}

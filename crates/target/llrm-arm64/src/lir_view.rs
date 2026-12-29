@@ -436,9 +436,9 @@ fn view_with(
                     Op::Imm { .. }
                         | Op::FrameAddress { .. }
                         | Op::I(Inst::FpMoveImm { .. } | Inst::Adr { .. })
-                        // `MOVIv2d_ns`:
+                        // `MOVIv2d_ns`, `FMOVv2f64_ns`:
                         // `isReMaterializable`, `isAsCheapAsAMove`.
-                        | Op::I(Inst::VectorFill { fill: Fill::Zero | Fill::Mask(_), .. })
+                        | Op::I(Inst::VectorFill { fill: Fill::Zero | Fill::Mask(_) | Fill::Float(..), .. })
                         | Op::I(Inst::MoveWide { op: Wide::Zero | Wide::Not, .. })
                 );
             inst.invariant_load = matches!(

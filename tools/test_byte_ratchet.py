@@ -30,10 +30,23 @@ def test_a_cell_that_no_longer_builds_is_not_zero_bytes():
     assert failures == ["t a -Os: did not build (llc: refused), ceiling 20 B"]
 
 
-def test_a_listed_unbuilt_cell_passes_and_fails_once_it_builds():
-    assert judge({"a": ["no:llc", 20]}, {"a": [byte_ratchet.Unbuilt("llc", "x"), 20]}) == ([], 0)
-    failures, _ = judge({"a": ["no:llc", 20]}, {"a": [7, 20]})
-    assert failures == ["t a -O1: builds now (7 B) but is listed no:llc"]
+def test_an_unbuilt_cell_cannot_be_listed(tmp_path):
+    """A `no:clang` ceiling let 16 z80 cells go unmeasured (jpeg and stft, `llrm_os.h` not found) while the ratchet exited 0."""
+    path = tmp_path / "c.tsv"
+    path.write_text("program\tO1\tOs\na\tno:clang\t20\n")
+    with pytest.raises(ValueError, match="no:clang"):
+        byte_ratchet.read(path, LEVELS)
+
+
+def test_an_update_refuses_an_unbuilt_cell(tmp_path, monkeypatch):
+    monkeypatch.setattr(byte_ratchet, "HERE", tmp_path)
+    monkeypatch.setattr(byte_ratchet, "tools", lambda config, bins: {})
+    monkeypatch.setattr(byte_ratchet.pin_clang, "path", lambda which: "clang")
+    monkeypatch.setattr(byte_ratchet, "measure", lambda config, names, jobs: {"a": [1, 1, 1, byte_ratchet.Unbuilt("clang", "x")]})
+    monkeypatch.setattr(sys, "argv", ["byte_ratchet.py", "z80", "--update"])
+    with pytest.raises(SystemExit, match="unbuilt"):
+        byte_ratchet.main()
+    assert not list(tmp_path.iterdir())
 
 
 def test_a_program_without_a_row_and_a_row_without_a_program_fail():
@@ -43,7 +56,7 @@ def test_a_program_without_a_row_and_a_row_without_a_program_fail():
 
 def test_the_ceiling_file_reads_back(tmp_path):
     path = tmp_path / "c.tsv"
-    rows = {"a": [10, "no:llc"]}
+    rows = {"a": [10, 20]}
     byte_ratchet.write(path, LEVELS, rows)
     assert byte_ratchet.read(path, LEVELS) == rows
 
@@ -103,6 +116,13 @@ def test_the_z80_ceilings_are_written_back_byte_for_byte(tmp_path):
     assert again.read_bytes() == path.read_bytes()
 
 
+def test_the_z80s_cells_are_compiled_by_its_own_front_end():
+    """The pin's clang states alignments nobody asked for, which llrm-z80 now keeps: the cells would hold padding no z80 program has."""
+    rows = tomllib.loads((byte_ratchet.ROOT / "crates/driver/llrm-cc/targets.toml").read_text())
+    config = tomllib.loads(byte_ratchet.TABLE.read_text())["z80"]
+    assert rows[config["corpus_target"]]["clang_env"] == f"LLRM_CLANG_{config['clang'].upper()}"
+
+
 def test_the_6502_target_is_a_batch_of_the_four_levels():
     config = tomllib.loads(byte_ratchet.TABLE.read_text())["6502"]
     assert list(config["levels"]) == ["O1", "O2", "O3", "Os"] and "batch" in config
@@ -116,7 +136,7 @@ def test_a_clock_ceiling_is_reported_in_clocks():
 def test_a_ceiling_that_would_rise_is_named_and_needs_a_reason():
     """A ceiling seeded after the growth gated nothing (6502 -Os memory_expansion 22,432 -> 30,351 B, 2026-12-12): a rise is the cell, was and now."""
     levels = ["O1", "Os"]
-    old = {"a": [10, 20], "b": [5, "no:compile"], "c": [7, 7]}
-    new = {"a": [10, 25], "b": [5, 9], "c": [6, 7], "d": [1, 1]}
+    old = {"a": [10, 20], "c": [7, 7]}
+    new = {"a": [10, 25], "c": [6, 7], "d": [1, 1]}
     assert byte_ratchet.raised(old, new, levels) == [("a", "Os", 20, 25)]
     assert byte_ratchet.raised(old, old, levels) == []

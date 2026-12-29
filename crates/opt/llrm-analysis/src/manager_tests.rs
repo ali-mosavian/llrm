@@ -450,7 +450,7 @@ fn test_a_functions_exposed_frames_are_found_once_not_per_access() {
     analyses.get::<Annotated>(&module.context, &layout, function).as_ref().as_ref().expect("annotates");
     assert_eq!(crate::frameescape::scans() - before, 0, "an access scanned its alloca's uses");
     let exposed = analyses.get::<super::ExposedFrames>(&module.context, &layout, function);
-    let names: Vec<_> = exposed.iter().map(|one| function.value(*one).name.clone()).collect();
+    let names: Vec<_> = exposed.iter().map(|one| function.value(one).name.clone()).collect();
     assert_eq!(names.len(), 1, "only @hidden's address is handed out: {names:?}");
 }
 
@@ -828,6 +828,50 @@ fn test_exposed_frames_update_reads_no_edit_in_a_function_with_no_alloca() {
     let before = crate::frameescape::reads();
     assert!(analyses.get::<super::ExposedFrames>(context, &layout, f).is_empty());
     assert_eq!(crate::frameescape::reads() - before, 0, "operands of the edits read with no alloca to renew");
+}
+
+/// Each edit of a function with no alloca looked through all of it for one:
+/// `analysis exposed-frames` x3.6 per doubling of `branches`, a look for each
+/// loop LICM visits.
+#[test]
+fn an_edit_that_makes_no_alloca_does_not_look_for_one() {
+    let mut module = parsed(&format!(
+        "{DOS}define ptr @f(i1 %c, ptr %x, ptr %y) {{\nentry:\n  br i1 %c, label %l, label %r\nl:\n  br label %j\nr:\n  br label %j\nj:\n  %p = phi ptr [ %x, %l ], [ %y, %r ]\n  ret ptr %p\n}}\n"
+    ));
+    let layout = layout(&module);
+    let outer = Rc::new(Outer::of(&module, None));
+    let (context, f) = module.function_mut("f").expect("@f");
+    let mut analyses = Analyses::new(outer);
+    analyses.get::<super::ExposedFrames>(context, &layout, f);
+    let phi = f.walk().map(|(_, inst)| inst).find(|&inst| f.instruction(inst).opcode == Opcode::Phi).expect("a phi");
+    f.set_operand(phi, 0, f.instruction(phi).operands[2]);
+    analyses.invalidate(f, &PreservedAnalyses::none());
+    let before = crate::frameescape::alloca_looks();
+    assert!(analyses.get::<super::ExposedFrames>(context, &layout, f).is_empty());
+    assert_eq!(crate::frameescape::alloca_looks() - before, 0, "the function was looked through again");
+}
+
+/// An alloca an edit makes in a function that had none is answered for.
+#[test]
+fn an_alloca_made_by_an_edit_is_found() {
+    let text =
+        |body: &str| format!("{DOS}declare void @g(ptr)\ndefine void @f(ptr %x) {{\nb0:\n{body}  ret void\n}}\n");
+    let mut module = parsed(&text("  call void @g(ptr %x)\n"));
+    let layout = layout(&module);
+    let outer = Rc::new(Outer::of(&module, None));
+    let (context, f) = module.function_mut("f").expect("@f");
+    let mut analyses = Analyses::new(outer);
+    assert!(analyses.get::<super::ExposedFrames>(context, &layout, f).is_empty());
+    let call = f.walk().map(|(_, inst)| inst).next().expect("the call");
+    let (ptr, allocated) = (context.types.ptr(0), context.types.int(16));
+    let opcode = Opcode::Alloca { allocated, align: None, address_space: 0 };
+    let made = f.create_instruction(opcode, ptr, vec![], Default::default(), Some("a"));
+    f.insert(made, llrm_mir::Position::Before(call)).expect("placed");
+    let a = f.instruction(made).result.expect("an address");
+    f.set_operand(call, 0, Operand::Value(a));
+    analyses.invalidate(f, &PreservedAnalyses::none());
+    let kept = analyses.get::<super::ExposedFrames>(context, &layout, f);
+    assert_eq!(kept.iter().collect::<Vec<_>>(), [a], "the alloca passed to a call is exposed");
 }
 
 /// A scalar written in each arm of N joins is reached by up to N stores at
@@ -1358,6 +1402,170 @@ fn test_the_memory_graph_is_made_once_per_body_state() {
     let graph = |at: usize| &graphs[at].0;
     assert!(Rc::ptr_eq(graph(0), graph(1)), "two asks of one body state made two graphs");
     assert!(!Rc::ptr_eq(graph(1), graph(2)), "an edit left the old graph");
+}
+
+/// Two stores and a load of the first one's cell, its address worked out from
+/// arithmetic that folds; `@h` touches no memory and `@g` may.
+fn walkable() -> (Module, Rc<Outer>) {
+    let module = parsed(&format!(
+        "{DOS}declare void @g(i16)\ndeclare void @h(i16) memory(none)\n\ndefine i16 @f(ptr noalias %p, ptr noalias %q, i16 %i) {{
+entry:
+  %j = add i16 %i, 1
+  %k = add i16 %j, 0
+  %at = getelementptr i16, ptr %p, i16 %k
+  store i16 1, ptr %at
+  store i16 2, ptr %q
+  %v = load i16, ptr %at
+  call void @h(i16 %v)
+  call void @g(i16 %v)
+  ret i16 %v
+}}
+"
+    ));
+    let outer = Rc::new(Outer::of(&module, None));
+    (module, outer)
+}
+
+/// `%k`, the same value as `%j`, replaced by it.
+fn fold(f: &mut llrm_mir::module::Function) {
+    let (j, k) = (value(f, "j"), value(f, "k"));
+    f.replace_value(k, Operand::Value(j));
+}
+
+fn ops(
+    f: &llrm_mir::module::Function,
+    wanted: fn(&Opcode) -> bool,
+) -> Vec<llrm_mir::module::InstId> {
+    f.walk().map(|(_, inst)| inst).filter(|&inst| wanted(&f.instruction(inst).opcode)).collect()
+}
+
+/// The instruction the walker says clobbers the function's load, the answer
+/// left in the manager's graph.
+fn ask_walker(
+    analyses: &mut Analyses,
+    context: &llrm_mir::context::Context,
+    layout: &llrm_mir::datalayout::DataLayout,
+    f: &llrm_mir::module::Function,
+    outer: &Rc<Outer>,
+) -> Option<llrm_mir::module::InstId> {
+    let graph = analyses.take_unique::<MemorySsa>(context, layout, f).expect("the only holder").expect("a graph");
+    let mut graph = Rc::try_unwrap(graph).unwrap_or_else(|_| panic!("the only holder"));
+    let accesses = graph.accesses(context, layout, f, analyses).expect("accesses");
+    let unit = Unit::within(context, layout, f, outer);
+    let load = ops(f, |opcode| matches!(opcode, Opcode::Load { .. }))[0];
+    let access = graph.mssa.get_memory_access(load).expect("the load's access");
+    let found = graph.mssa.get_clobbering_memory_access(&crate::mssa::alias::AliasQuery::new(&unit, &accesses), access);
+    let clobber = graph.mssa.access(found).inst;
+    analyses.replace::<MemorySsa>(f, Ok(Rc::new(graph)));
+    clobber
+}
+
+/// How the graph of `walkable` came back after `edit`: "replayed" (kept) or
+/// not. `walked` asks the walker first.
+fn graph_after(
+    walked: bool,
+    edit: fn(&mut llrm_mir::module::Function),
+) -> &'static str {
+    let (mut module, outer) = walkable();
+    let layout = layout(&module);
+    let (context, f) = module.function_mut("f").expect("@f");
+    let mut analyses = Analyses::new(Rc::clone(&outer));
+    llrm_mir::passes::trace_recomputes(true);
+    if walked {
+        ask_walker(&mut analyses, context, &layout, f, &outer);
+    } else {
+        analyses.get::<MemorySsa>(context, &layout, f);
+    }
+    edit(f);
+    analyses.invalidate(f, &PreservedAnalyses::none());
+    let kept = analyses.get::<MemorySsa>(context, &layout, f);
+    let counts = llrm_mir::passes::recomputes();
+    llrm_mir::passes::trace_recomputes(false);
+    let fresh = Analyses::new(outer).get::<MemorySsa>(context, &layout, f);
+    assert!(*kept == *fresh, "the graph is not what the body has");
+    counts
+        .iter()
+        .filter(|(name, _, how, _)| *name == "mssa" && *how != "first")
+        .map(|&(_, _, how, _)| how)
+        .next()
+        .expect("a second ask")
+}
+
+/// Every pass that edited an instruction had the memory graph made again, also
+/// where no memory operation, edge or address was touched: 49 of synth's 155
+/// graphs at -O2 came out as the one just dropped.
+#[test]
+fn test_an_edit_of_plain_arithmetic_keeps_the_memory_graph() {
+    assert_eq!(graph_after(false, fold), "replayed");
+    assert_eq!(graph_after(true, fold), "replayed", "the address is the same value: the walker's answer stands");
+}
+
+/// Which of two stores, the first to `%a` and the second to `second`, the
+/// walker says a load of `%a` reads: before `edit`, then after it in the graph
+/// the manager kept. `%either` is `%a` or `%b`.
+fn read_store(
+    second: &str,
+    edit: fn(&mut llrm_mir::module::Function),
+) -> [Option<usize>; 2] {
+    let mut module = parsed(&format!(
+        "{DOS}define i16 @f(i1 %c) {{
+entry:
+  %a = alloca i16
+  %b = alloca i16
+  %either = select i1 %c, ptr %a, ptr %b
+  store i16 1, ptr %a
+  store i16 2, ptr {second}
+  %v = load i16, ptr %a
+  ret i16 %v
+}}
+"
+    ));
+    let layout = layout(&module);
+    let outer = Rc::new(Outer::of(&module, None));
+    let (context, f) = module.function_mut("f").expect("@f");
+    let mut analyses = Analyses::new(Rc::clone(&outer));
+    let stores = ops(f, |opcode| matches!(opcode, Opcode::Store { .. }));
+    let place = |at| stores.iter().position(|&store| Some(store) == at);
+    let before = place(ask_walker(&mut analyses, context, &layout, f, &outer));
+    edit(f);
+    analyses.invalidate(f, &PreservedAnalyses::none());
+    [before, place(ask_walker(&mut analyses, context, &layout, f, &outer))]
+}
+
+/// The kept graph kept the walker's answers too: a store that may have been to
+/// the load's address stood as its clobber after a fold showed it is not, and
+/// LICM left in the loop a load it had hoisted (fold.c, arm64 -Os, +8 B).
+#[test]
+fn test_a_kept_memory_graph_is_walked_again_once_an_address_is_better_known() {
+    let folded = |f: &mut llrm_mir::module::Function| {
+        let (either, b) = (value(f, "either"), value(f, "b"));
+        f.replace_value(either, Operand::Value(b));
+    };
+    assert_eq!(read_store("%either", folded), [Some(1), Some(0)]);
+}
+
+/// A walk past a store is of the addresses then: with the load moved to that
+/// store's cell, a kept answer would read the value before it.
+#[test]
+fn test_a_kept_memory_graph_is_walked_again_once_an_address_changes() {
+    let load_moved = |f: &mut llrm_mir::module::Function| {
+        let b = value(f, "b");
+        let load = ops(f, |opcode| matches!(opcode, Opcode::Load { .. }))[0];
+        f.set_operand(load, 0, Operand::Value(b));
+    };
+    assert_eq!(read_store("%b", load_moved), [Some(0), Some(1)]);
+}
+
+/// A call given another callee may write where it did not: its access is made
+/// again, not kept.
+#[test]
+fn test_a_call_of_another_callee_drops_the_memory_graph() {
+    let retargeted = |f: &mut llrm_mir::module::Function| {
+        let calls = ops(f, |opcode| matches!(opcode, Opcode::Call(_)));
+        let writes = f.instruction(calls[1]).operands.to_vec();
+        f.set_operands(calls[0], writes);
+    };
+    assert_ne!(graph_after(false, retargeted), "replayed");
 }
 
 /// `ScevCache` compares equal to every other, so `verify_invalidation` could

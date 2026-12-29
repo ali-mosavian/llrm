@@ -475,17 +475,17 @@ impl Tti for M68k {
         (Some(32), Some(400))
     }
 
-    /// DEVIATE UNROLL-BAR-68000 (owner wasm-3, exit 2026-12-31): the 68000 at
-    /// -O2/-O3 takes 400, over the pin's -O3 bar (300). It has no cache and
-    /// bytes are free at speed (ruling 2026-11-14). Measured 2026-12-13 (bars
-    /// 150/200/300 vs 400, tests/run/c, qemu-traced clocks, 68000 O2/O3): the
-    /// pin's bar is slower in 38 of 53 cells; bar 300 in 22 of 55 (median
-    /// 0.00%, bytes -27..-40%, sum +9.1% of which 99% is one program). No
-    /// loop property (call, size, analysis) separates winners from losers. The
-    /// 68020 keeps 32: its 256 B cache holds the rolled loop (word_compares
-    /// 49581 -> 61030 clk unrolled). -O1 and -Os do not read it. Exit:
-    /// re-measure at every pin move; the pin's bar when no 68000 O2/O3 cell
-    /// is slower by clocks.
+    /// DEVIATE UNROLL-BAR-68000 (owner wasm-3, exit 2027-03-31): the 68000 at
+    /// -O2/-O3 takes 400, over the pin's 150 and 300. It has no cache and
+    /// bytes are free at speed (ruling 2026-11-14). Measured 2026-12-25 on
+    /// tests/run/c and bench, qemu-traced clocks: the pin's bars change 69
+    /// timed cells, 54 slower and 9 faster (geomean +19.3%, median +1.4%), for
+    /// 41% fewer bytes in them; 300 at both levels is slower in 30 of 46
+    /// (+2.5%). No loop property (call, size, analysis) separates winners from
+    /// losers. The 68020 keeps 32: its 256 B cache holds the rolled loop
+    /// (word_compares 49581 -> 61030 clk unrolled). -O1 and -Os do not read
+    /// it. Exit: re-measure at every pin move; the pin's bar when no 68000
+    /// O2/O3 cell is slower by clocks.
     fn unroll_threshold_at_speed(&self) -> Option<u32> {
         (self.cpu == crate::dagisel::hooks::Cpu::M68000).then_some(400)
     }
@@ -516,10 +516,11 @@ impl Tti for M68k {
         "M68k"
     }
 
-    /// DEVIATE SINK-COMMON-SIZE-M68K (owner m68k, exit 2026-12-31;
+    /// DEVIATE SINK-COMMON-SIZE-M68K (owner m68k, exit 2027-03-31;
     /// M32-SINK-COMMON-SIZE, gcc `-fcrossjumping`): at -Os SimplifyCFG
-    /// sinks common code in every slot; the pin does so only in the late
-    /// one. Priced by the phis it makes.
+    /// sinks common code in every slot; the pin does so only in the mid and
+    /// vector slots (`PassBuilderPipelines.cpp` `.sinkCommonInsts(true)`), not
+    /// the late one. Priced by the phis it makes.
     fn sink_common_at_size(&self) -> bool {
         true
     }
@@ -580,12 +581,6 @@ impl Tti for M68k {
         true
     }
 
-    /// DEVIATE SZ1-O1 (row SZ1-O1): the SZ1 rule holds -O1 too; a small
-    /// platform pays for bytes at every level.
-    fn opt_size_inline_rule_at_o1(&self) -> bool {
-        true
-    }
-
     /// DEVIATE LASTCALL-COLD (gcc `-finline-functions-called-once`): a static
     /// function with one caller is inlined at -Os wherever its call sits;
     /// the pin drops the bonus at a cold site.
@@ -629,7 +624,7 @@ impl Tti for M68k {
         true
     }
 
-    /// DEVIATE MERGEFUNC-OS-M68K (owner m68k, exit 2026-12-31; z80 and x86 m32
+    /// DEVIATE MERGEFUNC-OS-M68K (owner m68k, exit 2027-03-31; z80 and x86 m32
     /// have it): `MergeFunctions` is off in the pin's pipeline; at -Os two
     /// functions of one body are one, the other a `bra` to it. gcc's
     /// `-fipa-icf` folds them (shift_int32_variable: `shl`/`shl2`,
@@ -675,7 +670,7 @@ impl Tti for M68k {
         if table > 0 { 18 + 2 * table as i64 } else { 10 * clusters as i64 }
     }
 
-    /// DEVIATE NRW-1 (`narrowrange`, owner m68k, exit 2026-12-31): where the
+    /// DEVIATE NRW-1 (`narrowrange`, owner m68k, exit 2027-03-31): where the
     /// CPU has no 32-bit divide instruction (68000, 68010) the divide is a
     /// libcall, and `divu.w` (16 bits) is one instruction.
     fn range_narrowing_width(&self) -> Option<u32> {

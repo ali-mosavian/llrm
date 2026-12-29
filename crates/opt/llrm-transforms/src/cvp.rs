@@ -2266,7 +2266,14 @@ impl State<'_, '_> {
             attrs: Vec::new(),
             tail: Default::default(),
         };
-        self.emit(at, Opcode::Call(Box::new(info)), ty, vec![lhs, rhs, Operand::Constant(callee)], Flags::default(), "")
+        self.emit(
+            at,
+            Opcode::Call(llrm_mir::opcode::Shared::new(info)),
+            ty,
+            vec![lhs, rhs, Operand::Constant(callee)],
+            Flags::default(),
+            "",
+        )
     }
 
     /// `CallBase::setAttributes` with `nonnull` added to argument `arg`, at the

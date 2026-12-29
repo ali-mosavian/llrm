@@ -444,14 +444,20 @@ fn split_costs<C>(
         .collect()
 }
 
-/// Whether `inst` stores to (`true`) or loads from a spill slot in `slots`: a
-/// store reads its register first, a load defines it.
-fn slot_access<C>(
+/// Where each slot is in `slots`.
+fn slot_places<C>(slots: &[(i32, C)]) -> llrm_support::hash::HashMap<i32, usize> {
+    slots.iter().enumerate().map(|(at, &(slot, _))| (slot, at)).collect()
+}
+
+/// Whether `inst` stores to (`true`) or loads from a spill slot, and the slot's
+/// place in `slots` ([`slot_places`]): a store reads its register first, a load
+/// defines it.
+fn slot_access(
     inst: &Inst,
-    slots: &[(i32, C)],
+    slots: &llrm_support::hash::HashMap<i32, usize>,
 ) -> Option<(usize, bool)> {
     let slot = inst.operands.iter().find_map(|o| if let Operand::Frame(s) = o { Some(*s) } else { None })?;
-    let at = slots.iter().position(|(s, _)| *s == slot)?;
+    let at = *slots.get(&slot)?;
     // a read folded into an instruction that names no register (`cmpi #k,
     // slot`) or leads with a use (`cmp slot, reg`) is a read, whatever its
     // first operand is
@@ -485,6 +491,7 @@ fn slot_sources<C>(
 ) -> Vec<((usize, usize), Sites)> {
     use llrm_support::hash::HashMap;
     type State = HashMap<i32, Sites>;
+    let places = slot_places(slots);
     let next = successors(function);
     let mut entry: Vec<Option<State>> = vec![None; function.blocks.len()];
     entry[0] = Some(State::default());
@@ -493,7 +500,7 @@ fn slot_sources<C>(
         // slot
         let mut loaded: HashMap<Reg, Sites> = HashMap::default();
         for (i, inst) in function.blocks[b].insts.iter().enumerate() {
-            let access = slot_access(inst, slots);
+            let access = slot_access(inst, &places);
             let reload = access.is_some_and(|(_, stores)| !stores) && is_reload(inst);
             match access {
                 Some((slot, true)) => {
@@ -619,56 +626,76 @@ pub fn share_slots_counting<C: Copy + PartialEq>(
         return;
     }
     let next = successors(function);
+    let places = slot_places(slots);
+    // the accesses of each block in order; a store's `source` is the slot of
+    // the reload before it whose register it stores
+    struct Access {
+        slot: usize,
+        store: bool,
+        source: Option<usize>,
+    }
+    let accesses: Vec<Vec<Access>> = function
+        .blocks
+        .iter()
+        .map(|block| {
+            // a load only: a read of the slot folded into an instruction is
+            // not a copy source
+            let mut loaded = None;
+            let of = |inst: &Inst| {
+                let access = slot_access(inst, &places);
+                let source = access
+                    .filter(|&(_, store)| store)
+                    .and(loaded)
+                    .and_then(|(from, r)| (stored(inst) == Some(r)).then_some(from));
+                loaded = match (access, inst.operands.first()) {
+                    (Some((from, false)), Some(Operand::Def(r))) if is_reload(inst) => Some((from, *r)),
+                    _ => None,
+                };
+                access.map(|(slot, store)| Access { slot, store, source })
+            };
+            block.insts.iter().filter_map(of).collect()
+        })
+        .collect();
     // slots live into each block, by backward dataflow
     let mut live_in = vec![vec![false; n]; function.blocks.len()];
-    let mut interferes = vec![vec![false; n]; n];
-    let mut copies = Vec::new();
-    for round in 0.. {
-        let mut changed = false;
-        for b in (0..function.blocks.len()).rev() {
-            let mut live = vec![false; n];
-            for s in &next[b] {
-                for (x, l) in live_in[*s].iter().enumerate() {
-                    live[x] |= l;
-                }
+    let live_out = |live_in: &[Vec<bool>], b: usize| {
+        let mut live = vec![false; n];
+        for s in &next[b] {
+            for (x, l) in live_in[*s].iter().enumerate() {
+                live[x] |= l;
             }
-            let insts = &function.blocks[b].insts;
-            for i in (0..insts.len()).rev() {
-                match slot_access(&insts[i], slots) {
-                    Some((slot, true)) => {
-                        // the copy's source holds the same value: no clash
-                        let loaded = |p: usize| match (slot_access(&insts[p], slots), insts[p].operands.first()) {
-                            // a load only: a read of the slot folded into an
-                            // instruction is not a copy source
-                            (Some((from, false)), Some(Operand::Def(r))) if is_reload(&insts[p]) => Some((from, *r)),
-                            _ => None,
-                        };
-                        let source = match (i.checked_sub(1).and_then(loaded), stored(&insts[i])) {
-                            (Some((from, r)), Some(stored)) if r == stored => {
-                                if round == 0 {
-                                    copies.push((from, slot));
-                                }
-                                Some(from)
-                            }
-                            _ => None,
-                        };
-                        for x in (0..n).filter(|x| live[*x] && *x != slot && Some(*x) != source) {
-                            interferes[slot][x] = true;
-                            interferes[x][slot] = true;
-                        }
-                        live[slot] = false;
-                    }
-                    Some((slot, false)) => live[slot] = true,
-                    None => {}
-                }
+        }
+        live
+    };
+    let mut changed = true;
+    while changed {
+        changed = false;
+        for b in (0..function.blocks.len()).rev() {
+            let mut live = live_out(&live_in, b);
+            for one in accesses[b].iter().rev() {
+                live[one.slot] = !one.store;
             }
             if live != live_in[b] {
                 live_in[b] = live;
                 changed = true;
             }
         }
-        if !changed {
-            break;
+    }
+    // what is live at a store shares no cell with it, but for the slot whose
+    // value it copies
+    let mut interferes = vec![vec![false; n]; n];
+    let mut copies = Vec::new();
+    for (b, accesses) in accesses.iter().enumerate() {
+        let mut live = live_out(&live_in, b);
+        for &Access { slot, store, source } in accesses.iter().rev() {
+            if store {
+                copies.extend(source.map(|from| (from, slot)));
+                for x in (0..n).filter(|x| live[*x] && *x != slot && Some(*x) != source) {
+                    interferes[slot][x] = true;
+                    interferes[x][slot] = true;
+                }
+            }
+            live[slot] = !store;
         }
     }
     copies.sort_unstable();
@@ -716,11 +743,10 @@ pub fn share_slots_counting<C: Copy + PartialEq>(
     }
     let verify = VERIFY_SLOTS.load(std::sync::atomic::Ordering::Relaxed).then(|| (function.clone(), slots.clone()));
     let numbers: Vec<i32> = (0..n).map(|x| slots[find(&rep, x)].0).collect();
-    let originals: Vec<i32> = slots.iter().map(|(s, _)| *s).collect();
-    let renumber = |slot: i32| numbers[originals.iter().position(|s| *s == slot).unwrap()];
+    let renumber = |slot: i32| numbers[places[&slot]];
     for block in &mut function.blocks {
         for inst in &mut block.insts {
-            if slot_access(inst, slots).is_some() {
+            if slot_access(inst, &places).is_some() {
                 for operand in &mut inst.operands {
                     if let Operand::Frame(s) = operand {
                         *s = renumber(*s);
@@ -764,6 +790,7 @@ fn drop_self_copies<C>(
     slots: &[(i32, C)],
     by_lane: &llrm_support::hash::HashMap<Reg, usize>,
 ) -> Vec<Vec<usize>> {
+    let places = slot_places(slots);
     let mut mentions = llrm_support::hash::HashMap::<Reg, usize>::default();
     for inst in function.blocks.iter().flat_map(|b| &b.insts) {
         for operand in &inst.operands {
@@ -780,9 +807,9 @@ fn drop_self_copies<C>(
         let mut origin: Vec<usize> = Vec::with_capacity(block.insts.len());
         for (at, inst) in std::mem::take(&mut block.insts).into_iter().enumerate() {
             if let Some(load) = out.last()
-                && slot_access(load, slots).is_some_and(|(_, stores)| !stores)
+                && slot_access(load, &places).is_some_and(|(_, stores)| !stores)
                 && is_reload(load)
-                && slot_access(&inst, slots).is_some_and(|(_, stores)| stores)
+                && slot_access(&inst, &places).is_some_and(|(_, stores)| stores)
                 && frame(load) == frame(&inst)
                 && let (Some(Operand::Def(d)), Some(r)) = (load.operands.first(), stored(&inst))
                 && *d == r
@@ -865,13 +892,14 @@ pub fn remove_dead_slot_stores<T: Target>(
 /// A spill-slot store of a register that still holds the slot's value, and a
 /// reload into a register that already does, are dropped.
 ///
-/// DEVIATE R-SSC1 (owner greedy-subreg, exit 2026-12-31): the pin's
-/// `StackSlotColoring::RemoveDeadStores` ([StackSlotColoring.cpp#L460]) takes
-/// only a store that follows its load at once; here the pair may be apart.
-/// A sibling copy of a reload (`COPY dst <- reload`) folds to a store of it
-/// ([InlineSpiller.cpp#L1058]), and a use sits between the two when the pair
-/// is not adjacent. The pin's rule is +5116 B on z80 -O2 (50 cells, worst
-/// `memory_expansion` +1582 B) and +5132 B at -Os. Exit: the split that leaves
+/// DEVIATE R-SSC1 (owner greedy-subreg, exit 2027-03-24, checked 2026-12-24):
+/// the pin's `StackSlotColoring::RemoveDeadStores`
+/// ([StackSlotColoring.cpp#L460]) takes only a store that follows its load at
+/// once; here the pair may be apart. A sibling copy of a reload (`COPY dst <-
+/// reload`) folds to a store of it ([InlineSpiller.cpp#L1058]), and a use sits
+/// between the two when the pair is not adjacent. The pin's rule is +813 B on
+/// z80 -O2 (44 programs of 252, worst `memory_expansion` +314 B) and +711 B at
+/// -Os; the 6502 has no change. Exit: the split that leaves
 /// no such copy, or a pass of the pin that removes them.
 ///
 /// The scan is per block: a register holds a slot's value from a reload or a

@@ -489,6 +489,12 @@ pub struct Module {
     /// The defined functions and globals of weak linkage (`weak`, `weak_odr`,
     /// `linkonce`, `linkonce_odr`), by their names in the object.
     pub weak: BTreeSet<String>,
+    /// What each segment of `data` the program named holds
+    /// (`__attribute__((section("NAME")))`).
+    pub named: std::collections::BTreeMap<String, llrm_object::named::Contents>,
+    /// The definitions the linker keeps though nothing refers to them
+    /// (`llvm.used`), by their names in the object.
+    pub retained: BTreeSet<String>,
     /// The code segment of a procedure that is not in `code` (`#pragma
     /// code_seg`), by its name.
     pub code_segments: std::collections::BTreeMap<String, String>,
@@ -1501,6 +1507,40 @@ pub fn exits_inserted(procedure: Procedure) -> Procedure {
         .collect();
     let body = procedure.body.with_blocks(blocks);
     Procedure { body: lir::LirBody { frame_exit: Some(omit), frame_saved: Some(saved), ..body }, ..procedure }
+}
+
+/// `procedure` with `bytes` more of locals. Where its body moves SP, the exits
+/// `exits_inserted` made find the registers pushed below the locals by their
+/// distance from BP, which grows as much.
+pub fn grow_locals(
+    procedure: &mut Procedure,
+    bytes: i64,
+) {
+    procedure.reserve += bytes;
+    if procedure.body.frame_exit != Some(false) || procedure.body.saved_first || !moves_stack(&procedure.body) {
+        return;
+    }
+    let lowered = |what: &Semantics| match (what.op, &what.dests[..], &what.sources[..]) {
+        (Operation::Address, [to], [Loc::Mem(from)])
+            if *to == sp_reg() && from.through == FRAME && from.addr.is_none() =>
+        {
+            let from = ir::Mem { offset: from.offset - bytes, ..from.clone() };
+            Some(Semantics { sources: vec![Loc::Mem(from)].into(), ..what.clone() })
+        }
+        _ => None,
+    };
+    let of_insn = |one: &Arc<lir::Insn>| match one.what.as_ref().and_then(lowered) {
+        Some(what) => Arc::new(lir::Insn { what: Some(what), ..lir::Insn::clone(one) }),
+        None => Arc::clone(one),
+    };
+    let of_block = |block: &crate::model::lir::Block| -> crate::model::lir::Block {
+        lir::LirBlock {
+            insns: block.insns.iter().map(of_insn).collect::<Vec<_>>().into(),
+            ..lir::LirBlock::clone(block)
+        }
+        .into()
+    };
+    procedure.body = procedure.body.with_blocks(procedure.body.blocks.iter().map(of_block).collect());
 }
 
 /// The stack-limit comparison once the frame is allocated, if the procedure
@@ -5552,6 +5592,8 @@ mod tests {
             private: BTreeSet::new(),
             far_bss: BTreeSet::new(),
             weak: BTreeSet::new(),
+            named: Default::default(),
+            retained: Default::default(),
             code_segments: Default::default(),
             code_data: Default::default(),
             comdats: Default::default(),

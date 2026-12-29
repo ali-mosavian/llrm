@@ -5,6 +5,7 @@ use crate::abi::qb::HirAbi;
 use crate::abi::runtime::Reg;
 use crate::backend::assemble;
 use crate::backend::cpu::{self, Profile, ProfileOrName};
+use crate::backend::framed;
 use crate::backend::masm;
 use crate::backend::reads::{self, Read};
 use crate::greedy::greedy::with_free_csr;
@@ -13,7 +14,7 @@ fn module(text: &str) -> llrm_mir::Module {
     crate::testing::module(&format!("target datalayout = \"@m16-datalayout@\"\n{text}")).expect("parses")
 }
 
-fn text(module: &llrm_mir::Module) -> String {
+pub(super) fn text(module: &llrm_mir::Module) -> String {
     let abi = HirAbi {
         runtime: crate::hir::model::RuntimeProfile::Freestanding,
         objects: Default::default(),
@@ -124,6 +125,58 @@ fn a_global_whose_id_moved_lowers_the_functions_that_name_it() {
     assert!(count > 0 && count < lowered_again("", &format!("{moved}{LEAVES}"), |build| build()), "{count}");
 }
 
+/// How many functions are selected for a build of `second` after `first`.
+fn selected_again(
+    first: &str,
+    second: &str,
+) -> usize {
+    use llrm_mir::counts::{Event, get};
+    let (after, count) = assemble::memoized(|| {
+        text(&module(first));
+        let before = get(Event::Selections);
+        (text(&module(second)), get(Event::Selections) - before)
+    });
+    assert_eq!(after, text(&module(second)), "built after another, it came out other than alone");
+    count as usize
+}
+
+/// A trial that added or dropped a function moved the ids of those after it,
+/// and each caller of one was selected again: 413 of the 744 lookups that
+/// found nothing in an x86-32 -Os compile of one C module.
+#[test]
+fn a_callee_whose_id_moved_does_not_select_its_caller_again() {
+    let source = format!("declare i16 @g(i16)\n{CALLER}");
+    assert_eq!(selected_again(&source, &format!("declare void @other(i16)\n{source}")), 0);
+}
+
+/// A trial that marked a loop of one function added a node to the module's
+/// metadata, and every function was selected again: 84 of the 172 selections
+/// of an x86-32 -Os compile of one C module.
+#[test]
+fn a_node_another_function_names_selects_none_again() {
+    let cell = "@cell = global i16 0\n";
+    let marked = LEAVES.replace("ptr @cell\n", "ptr @cell, !note !0\n") + "!0 = !{!\"marked\"}\n";
+    assert_eq!(selected_again(&format!("{cell}{LEAVES}"), &format!("{cell}{marked}")), 1, "@q alone");
+}
+
+/// What `@q` loads is told by the node its load names, not by its text.
+#[test]
+fn a_function_is_selected_again_where_a_node_it_names_changed() {
+    let ranged = |high: u32| {
+        let leaves =
+            LEAVES.replace("ptr @cell\n  ret i16 %r", "ptr @cell, !range !0\n  %s = and i16 %r, 255\n  ret i16 %s");
+        format!("@cell = global i16 0\n{leaves}!0 = !{{i16 0, i16 {high}}}\n")
+    };
+    assert_eq!(selected_again(&ranged(1000), &ranged(256)), 1, "@q alone");
+}
+
+/// The address of a function is named by its id.
+#[test]
+fn an_address_whose_id_moved_selects_the_function_that_takes_it_again() {
+    let source = "declare i16 @g(i16)\ndefine ptr @f() {\nb0:\n  ret ptr @g\n}\n";
+    assert_eq!(selected_again(source, &format!("declare void @other(i16)\n{source}")), 1);
+}
+
 /// CSR-OS-TRIAL's build lowered every function of the module again: a leaf that
 /// uses no callee-saved register is the same with their first use free.
 #[test]
@@ -159,4 +212,22 @@ fn a_function_selected_as_before_is_not_put_through_the_machine_phases_again() {
     let wraps = LEAVES.replace("add i16", "add nsw i16");
     let cell = "@cell = global i16 0\n";
     assert_eq!(lowered_again(&format!("{cell}{LEAVES}"), &format!("{cell}{wraps}"), |build| build()), 0);
+}
+
+/// Each assembly of a trial laid the frame of every function again, though it
+/// took the function itself from an earlier build: 457 frames for the 35
+/// functions of a QB module, a twentieth of its -Os compile.
+#[test]
+fn a_function_taken_from_an_earlier_build_is_not_given_its_frame_again() {
+    let cell = "@cell = global i16 0\n";
+    let changed = LEAVES.replace("add i16 %x, 7", "add i16 %x, 9");
+    let laid = assemble::memoized(|| {
+        let laid = |source: &str| {
+            let before = framed::laid();
+            text(&module(&format!("{cell}{source}")));
+            framed::laid() - before
+        };
+        [laid(LEAVES), laid(LEAVES), laid(&changed)]
+    });
+    assert_eq!(laid, [2, 0, 1]);
 }

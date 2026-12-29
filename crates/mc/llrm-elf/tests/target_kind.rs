@@ -50,6 +50,7 @@ fn object(fix: Fix) -> Object {
         name: "made.s".into(),
         bits: 64,
         sections: vec![Section {
+            title: Default::default(),
             name: ".text".into(),
             role: Role::Text,
             image: vec![0; 4],
@@ -65,6 +66,7 @@ fn object(fix: Fix) -> Object {
             size: 0,
             group: None,
             visibility: Default::default(),
+            retain: false,
         }],
         omf_groups: Vec::new(),
         omf_comdat: Vec::new(),

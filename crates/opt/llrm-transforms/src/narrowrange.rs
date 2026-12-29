@@ -11,7 +11,7 @@
 //! that holds them: the instruction selector then sees a narrow   divide, whose
 //! result and remainder are known narrow in turn;
 //!
-//! DEVIATE NRW-1 (owner m68k, exit 2026-12-31: LVI reads loop bounds, or this
+//! DEVIATE NRW-1 (owner m68k, exit 2027-03-31: LVI reads loop bounds, or this
 //! is deleted): the pin narrows a divide by LazyValueInfo ranges only
 //! (`CorrelatedValuePropagation::narrowUDivOrURem`), which carry no loop bound,
 //! so its `div8_os`-like loops call `__udivsi3` and `__mulsi3` as ours did. The
@@ -117,7 +117,7 @@ impl FunctionPass for NarrowByRange {
 /// A separate entry, not a pipeline pass: the target's own strength reduction
 /// after the pipeline (`lsr_pass`) replaces `zext (trunc iv)` by the counter
 /// itself, as ScalarEvolution proves them equal, so the wrapper is made after
-/// it. DEVIATE NRW-2 (owner m68k, exit 2026-12-31: the pin narrows a multiply
+/// it. DEVIATE NRW-2 (owner m68k, exit 2027-03-31: the pin narrows a multiply
 /// by ranges, or this is deleted; numbers at NRW-1): the pin does not narrow a
 /// multiply by ranges; gcc's `expand_mult` does by `nonzero_bits`.
 pub fn multiplies_narrowed(

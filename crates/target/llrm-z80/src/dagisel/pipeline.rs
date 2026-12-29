@@ -7,7 +7,9 @@
 //! `PreprocessISelDAG`. Reason: the slice does not reach them. Exit: M7.
 
 use llrm_codegen::backend::registerinfo::RegId;
-use llrm_codegen::backend::selectiondag::dag_combiner::{CombineHooks, CombineLevel, DagCombiner};
+use llrm_codegen::backend::selectiondag::dag_combiner::{
+    BooleanCompare, CombineHooks, CombineLevel, DagCombiner, shifts_an_operand_of_its_own,
+};
 use llrm_codegen::backend::selectiondag::dag_select::do_instruction_selection_with;
 use llrm_codegen::backend::selectiondag::dagisel_adapter::PinRegisters;
 use llrm_codegen::backend::selectiondag::function_lowering::FunctionLoweringInfo;
@@ -27,6 +29,7 @@ use super::generated::{z80_z80, z80_z180};
 use super::hooks::{Cpu, Z80Hooks};
 use super::lowering::{Z80Lowering, target_lowering};
 use crate::reg;
+use crate::step::is_step;
 use crate::target::Z80;
 
 /// Every register the pin numbers, with ours.
@@ -103,8 +106,8 @@ thread_local! {
     pub static CALL_SHIFTS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// Set while a function with a long divide is
     /// selected the second time, a function tuned for size calling the speed
-    /// routines (`target_lowering(true)`); priced against the size routines by
-    /// the smaller relative regret (`compile::decomposed_functions`).
+    /// routines (`target_lowering(true)`); priced against the size routines
+    /// (`compile::decomposed_functions`).
     pub static SPEED_ROUTINES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// Set while a function is selected with the words of its long adds and
     /// subtracts left to the generic expansion (an add and a compare of the
@@ -238,14 +241,13 @@ fn word_chain_price(chain: &[(&'static str, i64)]) -> (i64, i64) {
 /// the constant. Taken by the rate 1 B = 3 T, and 1 B = 40 T at -O1, -Os and
 /// -Oz (word_sign_zero_guard's `* 1000` is 12 B for 43% of the clocks).
 ///
-/// DEVIATE Z80-MUL-CHAIN (owner z80, exit 2027-01-14): the pin has no such
+/// DEVIATE Z80-MUL-CHAIN (owner z80, exit 2027-03-25): the pin has no such
 /// search; AArch64's `performMulCombine` and X86's `combineMul` are the
 /// table-driven analogues. The chain of shifts and adds for a word times `c`,
 /// with its bytes and T-states, and the `ld de, #c; call` it replaces; `None`
 /// where the call is no dearer. `forced` takes the chain whatever its bytes
 /// (the routine is paid for).
-/// Renewed 2026-12-15 on row Z80-MUL-CHAIN (docs/working/above-main-rows.md);
-/// re-measure by 2027-01-07, owner z80.
+/// Renewed 2026-12-25 on row Z80-MUL-CHAIN-OFF (z80-deviation-rows.md).
 pub(crate) fn word_chain(
     c: i64,
     strict: bool,
@@ -317,6 +319,15 @@ fn near_power_factor(c: u128) -> bool {
 }
 
 impl CombineHooks for Z80Combines {
+    /// DEVIATE M16B-BOOL-SETCC (owner m16, exit 2027-03-31): only of a compare;
+    /// the pin also takes an `and` with 1. Measured 2026-12-24, the pin's form
+    /// against this over `tests/run/c` and `bench`: +51 B at -Os and +49 B at
+    /// -O1 to -O3, 3 programs larger and none smaller
+    /// (`shift_until_idioms` +31 B). Exit: the pin's form when none is larger.
+    fn simplify_boolean_compare(&self) -> BooleanCompare {
+        BooleanCompare::OfACompare
+    }
+
     /// `isTruncateFree` and `isZExtFree` for a pair or a long and its low
     /// byte or word: the narrow value is a lane of the wide one, and an
     /// any-extension leaves the high lanes unwritten. `ShrinkDemandedOp` then
@@ -334,16 +345,33 @@ impl CombineHooks for Z80Combines {
         )
     }
 
-    /// DEVIATE Z80-SHL-COMMUTE: `(x + c) << n` stays. Commuted, the folded
-    /// constant `c << n` is a `ld bc, #k` and an `add hl, bc` where the add of
-    /// a small `c` was `inc hl`s (bintree -O2 +14 B). The pin's default is
-    /// true. Owner: llrm-target-z80. Exit: 2026-11-20, a price per constant.
+    /// As `RISCVTargetLowering::isDesirableToCommuteWithShift`: not where the
+    /// constant is free to add before the shift and not after it. A word steps
+    /// by three at most (`inc hl`, 1 B); more is a pair that holds the constant
+    /// and an `add hl, rr` (4 B).
     fn is_desirable_to_commute_with_shift(
         &self,
-        _dag: &SelectionDAG,
-        _shift: SDValue,
+        dag: &SelectionDAG,
+        shift: SDValue,
         _level: CombineLevel,
     ) -> bool {
+        let sum = dag.operand(shift, 0);
+        let steps_only_before = dag.opcode(sum) == ISD::Add
+            && dag.value_type(sum) == EVT::I16
+            && dag
+                .constant(dag.operand(sum, 1))
+                .zip(dag.constant(dag.operand(shift, 1)))
+                .is_some_and(|(added, by)| is_step(added as i64) && !is_step(((added << by) & 0xFFFF) as i64));
+        shifts_an_operand_of_its_own(dag, shift) && !steps_only_before
+    }
+
+    /// DEVIATE SXS1 (owner translate, exit 2027-03-24, checked 2026-12-24): the
+    /// pin makes `sext (setcc)` `select (setcc), -1, 0` here too; ours makes
+    /// that select later, in `lower_extend`. Early, no program of 252 changes
+    /// size at any level, and a spilled word shifted by a byte is 3 B larger
+    /// (130 to 133): one more joined copy moves the allocator's weights.
+    /// Exit: no larger early.
+    fn sext_setcc_as_select(&self) -> bool {
         false
     }
 

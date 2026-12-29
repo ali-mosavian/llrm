@@ -51,7 +51,7 @@ pub fn builder_target() -> BuilderTarget {
         preselection_blocks: Some(crate::prepare::PHI_EDGE),
         variable_shift_legal: false,
         string_instructions: false,
-        max_alloca_align: Some(crate::MAX_ALLOCA_ALIGN),
+        max_alloca_align: Some(crate::KEPT_STACK_ALIGN),
         // the runtime's own routines (runtime/z80_rt.s). `memcpy` and `memmove`
         // take the C library's registers. The compiler's `memset` has the byte
         // as `i8` (in A) where C's takes an `int`: its own entry, `__memseta`.
@@ -71,6 +71,10 @@ pub fn builder_target() -> BuilderTarget {
         // the symbol's linkage (`isOffsetFoldingLegal`)
         dag: DagConfig {
             dso_local_symbols: true,
+            // DEVIATE Z80-SEXT-BOOL (owner z80, exit 2027-03-28 or a pin hook
+            // that prices the two extensions; measured 2026-12-28, 157
+            // programs: without it +5 B and +13616 T at every level, no program
+            // smaller)
             sext_bool_add_max_bits: u32::MAX,
             known_bits_of_build_pair: true,
             ..BuilderTarget::for_pointer_bits(16).dag
@@ -148,14 +152,9 @@ pub struct Selection {
     /// The function carries `optsize` or `minsize`: tuned for size at any
     /// level.
     pub sized: bool,
-    /// Selected the second time for the module price with the speed routines or
-    /// the shift loops (`pipeline::SPEED_ROUTINES`, `INLINE_SHIFTS`): a
-    /// function tuned for size chooses between its two by the
-    /// smaller relative regret, not by bytes first.
-    pub wide_alternative: bool,
     /// Selected the second time with the routine's call for the one long
-    /// multiply of its module (`prepare::LONE_MULTIPLY`): taken only where
-    /// it is no bigger and no slower.
+    /// multiply of its module (`prepare::LONE_MULTIPLY`): at the speed levels
+    /// taken only where it is no bigger and no slower.
     pub lone_alternative: bool,
     /// The same function selected with its long adds as the generic expansion,
     /// not carry ops (`pipeline::GENERIC_CARRY`); none where it has no
@@ -193,9 +192,8 @@ impl Selection {
 
 /// Function `name` of `module`, block by block in layout order.
 ///
-/// DEVIATE: static allocas share no frame object (no stack coloring) and none
-/// is aligned: the Z80 has no alignment. Reason: nothing here needs the
-/// saving. Exit: with the shared frame code.
+/// DEVIATE: static allocas share no frame object (no stack coloring). Reason:
+/// nothing here needs the saving. Exit: with the shared frame code.
 pub fn select_function(
     module: &Module,
     name: &str,
@@ -233,7 +231,8 @@ pub fn select_function_with(
         || long_multiply_lone_call;
     let frequencies =
         crate::frequency::block_frequencies(module, function, &layout, FLAT_LOOP_TRIPS.with(std::cell::Cell::get));
-    let mut info = FunctionLoweringInfo::new(function);
+    let mut info =
+        FunctionLoweringInfo::without_realignment(function, &module.context.types, &layout, crate::KEPT_STACK_ALIGN);
     let mut locals = alloca_sizes(module, function, &layout, &info)?;
     let mut selected = Vec::new();
     let mut visited = llrm_support::hash::HashSet::default();
@@ -315,8 +314,6 @@ pub fn select_function_with(
         returns_twice,
         local,
         sized: tuned_for_size,
-        wide_alternative: super::pipeline::SPEED_ROUTINES.with(std::cell::Cell::get)
-            || super::pipeline::INLINE_SHIFTS.with(std::cell::Cell::get),
         lone_alternative: long_multiply_lone_call,
         generic: None,
         unreachable,

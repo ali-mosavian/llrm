@@ -1,6 +1,8 @@
-//! The dirty-line protocol of the host video (runtime/qb/dev/host/video.h)
-//! under a writer and a presenter thread, tests/qbhost/dirty_stress.c: plain
-//! and under ThreadSanitizer. The weak-memory case is arm64 hardware (the Mac
+//! What two threads of a host share: the dirty-line protocol of the video
+//! (runtime/qb/dev/host/video.h) under a writer and a presenter,
+//! tests/qbhost/dirty_stress.c, and the key queue (runtime/qb/dev/host/keys.h)
+//! under a typist and the program, tests/qbhost/keys_stress.c. Plain and under
+//! ThreadSanitizer. The weak-memory case is arm64 hardware (the Mac
 //! session runs this file; qemu on an x86 host orders memory strongly and
 //! cannot show a tear).
 
@@ -16,19 +18,23 @@ fn uncapped(program: &Path) -> Command {
     command
 }
 
-fn stress(sanitize: Option<&str>) {
-    stress_under(sanitize, None);
+fn stress(
+    program: &str,
+    sanitize: Option<&str>,
+) {
+    stress_under(program, sanitize, None);
 }
 
 /// With `hard`, the whole run sits under a finite hard data limit of that many
 /// bytes, as the gate's runners are.
 fn stress_under(
+    program: &str,
     sanitize: Option<&str>,
     hard: Option<&str>,
 ) {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let out = std::env::temp_dir().join(format!(
-        "dirty_stress_{}_{}_{}",
+        "{program}_{}_{}_{}",
         sanitize.unwrap_or("plain"),
         hard.map_or("soft", |_| "hard"),
         std::process::id()
@@ -40,6 +46,7 @@ fn stress_under(
     }
     for include in [
         "runtime/qb/dev",
+        "runtime/qb/dev/headless",
         "runtime/qb/dev/sdl",
         "runtime/qb/dev/host",
         "runtime/shared/posix",
@@ -49,10 +56,12 @@ fn stress_under(
         build.arg("-I").arg(root.join(include));
     }
     for source in [
-        "tests/qbhost/dirty_stress.c",
+        &format!("tests/qbhost/{program}.c"),
+        "runtime/qb/dev/headless/headless.c",
         "runtime/qb/dev/host/video.c",
         "runtime/qb/dev/host/vgadata.c",
         "runtime/qb/dev/host/tick.c",
+        "runtime/qb/dev/host/keys.c",
         "runtime/shared/posix/os.c",
     ] {
         build.arg(root.join(source));
@@ -78,12 +87,25 @@ fn stress_under(
 
 #[test]
 fn the_presenter_never_sees_a_torn_line() {
-    stress(None);
+    stress("dirty_stress", None);
 }
 
 #[test]
 fn the_dirty_line_protocol_is_race_free_under_thread_sanitizer() {
-    stress(Some("thread"));
+    stress("dirty_stress", Some("thread"));
+}
+
+/// The headless keyboard counted a key before it stored it: a program that
+/// looked in between read a 0, so a typed INPUT of -0.0001 came in as -0.001,
+/// about once in 1,500 runs.
+#[test]
+fn a_program_reads_every_key_typed_on_another_thread() {
+    stress("keys_stress", None);
+}
+
+#[test]
+fn the_key_queue_is_race_free_under_thread_sanitizer() {
+    stress("keys_stress", Some("thread"));
 }
 
 /// The old `prlimit --data=unlimited` wrapper died with "failed to set the DATA
@@ -91,5 +113,5 @@ fn the_dirty_line_protocol_is_race_free_under_thread_sanitizer() {
 /// so qb_dirty was red on every runner that has one.
 #[test]
 fn the_presenter_never_sees_a_torn_line_under_a_finite_hard_data_limit() {
-    stress_under(None, Some("8000000000"));
+    stress_under("dirty_stress", None, Some("8000000000"));
 }

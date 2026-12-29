@@ -175,7 +175,7 @@ impl Function {
         &mut self,
         name: &str,
     ) -> String {
-        let Names { held, taken_below } = self
+        let names = self
             .names
             .0
             .get_or_insert_with(
@@ -187,9 +187,10 @@ impl Function {
                         NAMES_LOOKED_AT.with(|one| one.set(one.get() + 1));
                         *held.entry(held_name.to_owned()).or_default() += 1;
                     }
-                    Names { held, taken_below: Default::default() }
+                    Names { held, taken_below: Default::default() }.into()
                 },
             );
+        let Names { held, taken_below } = &mut **names;
         let unique = if !held.contains_key(name) {
             name.to_owned()
         } else {
@@ -288,10 +289,11 @@ impl Function {
         inst: InstId,
     ) {
         let b = &mut self.blocks[block.0 as usize];
+        let instructions = &mut *self.instructions;
         let id = inst.0 + 1;
-        self.instructions[inst.0 as usize].link = (b.tail, 0);
+        instructions[inst.0 as usize].link = (b.tail, 0);
         if b.tail != 0 {
-            self.instructions[(b.tail - 1) as usize].link.1 = id;
+            instructions[(b.tail - 1) as usize].link.1 = id;
         } else {
             b.head = id;
         }
@@ -306,13 +308,14 @@ impl Function {
         inst: InstId,
         next: InstId,
     ) {
+        let instructions = &mut *self.instructions;
         let id = inst.0 + 1;
-        let prev = self.instructions[next.0 as usize].link.0;
-        self.instructions[inst.0 as usize].link = (prev, next.0 + 1);
-        self.instructions[next.0 as usize].link.0 = id;
+        let prev = instructions[next.0 as usize].link.0;
+        instructions[inst.0 as usize].link = (prev, next.0 + 1);
+        instructions[next.0 as usize].link.0 = id;
         let b = &mut self.blocks[block.0 as usize];
         if prev != 0 {
-            self.instructions[(prev - 1) as usize].link.1 = id;
+            instructions[(prev - 1) as usize].link.1 = id;
         } else {
             b.head = id;
         }
@@ -325,19 +328,20 @@ impl Function {
         block: BlockId,
         inst: InstId,
     ) {
-        let (prev, next) = self.instructions[inst.0 as usize].link;
+        let instructions = &mut *self.instructions;
+        let (prev, next) = instructions[inst.0 as usize].link;
         let b = &mut self.blocks[block.0 as usize];
         if prev != 0 {
-            self.instructions[(prev - 1) as usize].link.1 = next;
+            instructions[(prev - 1) as usize].link.1 = next;
         } else {
             b.head = next;
         }
         if next != 0 {
-            self.instructions[(next - 1) as usize].link.0 = prev;
+            instructions[(next - 1) as usize].link.0 = prev;
         } else {
             b.tail = prev;
         }
-        self.instructions[inst.0 as usize].link = (0, 0);
+        instructions[inst.0 as usize].link = (0, 0);
         b.len -= 1;
     }
 
@@ -850,8 +854,10 @@ impl Function {
             self.log(Change::Substituted { from: value, to: with });
             while let Some(one) = self.uses.head(Held::Value(value.0)) {
                 self.uses.unlink(Held::Value(value.0), one);
-                self.instructions[one.user.0 as usize].operands[one.index as usize] = with;
-                self.add_use(with, one, self.instructions[one.user.0 as usize].opcode == Opcode::Phi);
+                let user = &mut self.instructions[one.user.0 as usize];
+                user.operands[one.index as usize] = with;
+                let phi = user.opcode == Opcode::Phi;
+                self.add_use(with, one, phi);
                 self.log(Change::Operand { inst: one.user, index: one.index, was: Operand::Value(value) });
                 self.log(Change::Rewritten(one.user));
             }
@@ -1519,7 +1525,7 @@ impl Function {
         kind: &str,
         node: MetadataId,
     ) {
-        self.instructions[inst.0 as usize].metadata.push((kind.to_owned(), node));
+        self.instructions[inst.0 as usize].metadata.push((kind.into(), node));
         self.log(Change::Rewritten(inst));
     }
 
@@ -1535,7 +1541,7 @@ impl Function {
         let before = metadata.clone();
         metadata.retain(|(one, _)| one != kind);
         if let Some(node) = node {
-            metadata.push((kind.to_owned(), node));
+            metadata.push((kind.into(), node));
         }
         if self.instructions[inst.0 as usize].metadata != before {
             self.log(Change::Rewritten(inst));
@@ -1550,7 +1556,7 @@ impl Function {
         &mut self,
         map: &dyn Fn(MetadataId) -> MetadataId,
     ) {
-        for inst in &mut self.instructions {
+        for inst in self.instructions.iter_mut() {
             for (_, node) in &mut inst.metadata {
                 *node = map(*node);
             }

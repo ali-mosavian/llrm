@@ -37,8 +37,11 @@
 //! %b = mul i32 %a, 1   ; %a becomes %x, then %b becomes %x
 //! ```
 
+use std::rc::Rc;
+
 use llrm_mir::context::Context;
 use llrm_mir::datalayout::DataLayout;
+use llrm_mir::domtree::DomTree;
 use llrm_mir::edit::Position;
 use llrm_mir::memory::Callees;
 use llrm_mir::module::{BlockId, Function, GlobalValue, InstId, MetadataNode, Operand, ValueDef};
@@ -818,9 +821,17 @@ pub(crate) fn combine_for(
 ) -> bool {
     // InstCombine's `SQ.DC`: what the branches dominating an instruction say,
     // those visited so far.
-    let analyses =
-        FunctionAnalyses::of_declared(context, globals, metadata, layout, function, declared.assume_declared(globals))
-            .with_lazy_dom_conditions();
+    let tree = Rc::new(DomTree::of(function));
+    let analyses = FunctionAnalyses::of_held(
+        context,
+        globals,
+        metadata,
+        layout,
+        function,
+        declared.assume_declared(globals),
+        tree,
+    )
+    .with_lazy_dom_conditions();
     let env = Env { globals, metadata, callees, layout, analyses, sinking, hooks, back_edges: Default::default() };
     let mut c = Combiner {
         context,

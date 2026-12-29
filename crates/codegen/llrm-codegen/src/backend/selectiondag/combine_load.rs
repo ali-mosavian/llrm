@@ -7,7 +7,7 @@
 //! vector only as the stored type: no bitcast or subvector case. Exit:
 //! those ports. Owner w10. Review 2026-11-13.
 //!
-//! DEVIATE LS1-SPLIT-DWORD (owner x86-m16, exit 2026-12-31):
+//! DEVIATE LS1-SPLIT-DWORD (owner x86-m16, exit 2027-03-31):
 //! [`DagCombiner::split_dword_load`] splits a plain `i32` load read only as its
 //! two words. The pin's `ReduceLoadWidth`
 //! ([pin](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/SelectionDAG/DAGCombiner.cpp#L17095))

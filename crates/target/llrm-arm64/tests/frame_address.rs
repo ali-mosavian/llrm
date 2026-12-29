@@ -5,6 +5,9 @@
 use std::path::PathBuf;
 use std::process::Command;
 
+#[path = "support/cross_tools.rs"]
+mod cross_tools;
+
 fn llc(
     level: &str,
     extra: &[&str],
@@ -38,12 +41,7 @@ fn a_frame_address_of_a_leaf_keeps_the_frame_record_and_loads_up_the_chain() {
 
 #[test]
 fn the_caller_frame_of_a_callee_is_the_caller_s_own_frame_under_qemu() {
-    for tool in ["aarch64-linux-gnu-gcc", "qemu-aarch64"] {
-        assert!(
-            Command::new(tool).arg("--version").output().is_ok_and(|said| said.status.success()),
-            "environment fault: {tool} is missing"
-        );
-    }
+    cross_tools::require();
     for level in ["-O0", "-O1", "-O2"] {
         let directory = tempfile::tempdir().unwrap();
         let ir = directory.path().join("t.ll");

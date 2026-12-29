@@ -1,17 +1,21 @@
-target datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:16:16-i32:16-i64:16-f80:16-n8:16:32-ni:2:3"
+target datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:16:16-i32:16-i64:16-f32:16:32-f64:16:64-f80:16-n8:16:32-S16-ni:2:3"
 
 @$str1 = internal constant [8 x i8] c"\08\00\01\00\01\00 \00"
 
-define internal cc 1005 i16 @mix(i16 %0, i16 %1, i8 %2) addrspace(1) nearcode "llrm-fp-eval"="x87-extended" {
+define internal cc 1005 i16 @mix(i16 %0, i16 %1, i8 %2) addrspace(1) nearcode runtimeframe "llrm-fp-eval"="x87-extended" {
 b1:
   %3 = alloca i16
   store i16 %0, ptr %3, !tbaa !2
   %4 = load i16, ptr %3, !tbaa !2
   %5 = zext i8 %2 to i16
   %6 = icmp ult i16 %5, 16
-  br i1 %6, label %b2, label %b3
+  br i1 %6, label %b3, label %b2, !prof !12
 
 b2:
+  call cc 1005 addrspace(1) void @N$ESHF()
+  unreachable
+
+b3:
   %7 = zext i8 %2 to i16
   %8 = shl i16 %4, %7
   store i16 %8, ptr %3, !tbaa !2
@@ -27,11 +31,7 @@ b2:
   %15 = load i16, ptr %3, !tbaa !2
   %16 = zext i8 %2 to i16
   %17 = icmp ult i16 %16, 16
-  br i1 %17, label %b4, label %b5
-
-b3:
-  call cc 1005 addrspace(1) void @N$ESHF()
-  unreachable
+  br i1 %17, label %b4, label %b2, !prof !12
 
 b4:
   %18 = zext i8 %2 to i16
@@ -43,39 +43,31 @@ b4:
   %23 = xor i16 %22, %1
   %24 = or i16 %20, %23
   ret i16 %24
-
-b5:
-  call cc 1005 addrspace(1) void @N$ESHF()
-  unreachable
 }
 
-define internal cc 1005 i32 @shifts(i32 %0, i16 %1) addrspace(1) nearcode "llrm-fp-eval"="x87-extended" {
+define internal cc 1005 i32 @shifts(i32 %0, i16 %1) addrspace(1) nearcode runtimeframe "llrm-fp-eval"="x87-extended" {
 b1:
   %2 = icmp ult i16 %1, 32
-  br i1 %2, label %b2, label %b3
+  br i1 %2, label %b3, label %b2, !prof !12
 
 b2:
+  call cc 1005 addrspace(1) void @N$ESHF()
+  unreachable
+
+b3:
   %3 = zext i16 %1 to i32
   %4 = ashr i32 %0, %3
   %5 = icmp ult i16 %1, 32
-  br i1 %5, label %b4, label %b5
-
-b3:
-  call cc 1005 addrspace(1) void @N$ESHF()
-  unreachable
+  br i1 %5, label %b4, label %b2, !prof !12
 
 b4:
   %6 = zext i16 %1 to i32
   %7 = shl i32 %0, %6
   %8 = add i32 %4, %7
   ret i32 %8
-
-b5:
-  call cc 1005 addrspace(1) void @N$ESHF()
-  unreachable
 }
 
-define internal cc 1005 i8 @logic(i16 %0, i16 %1) addrspace(1) nearcode "llrm-fp-eval"="x87-extended" {
+define internal cc 1005 i8 @logic(i16 %0, i16 %1) addrspace(1) nearcode runtimeframe "llrm-fp-eval"="x87-extended" {
 b1:
   %2 = alloca i8
   %3 = alloca i8
@@ -92,7 +84,7 @@ b2:
   br label %b3
 
 b3:
-  %9 = load i8, ptr %2, !tbaa !2, !range !5
+  %9 = load i8, ptr %2, !tbaa !2, !range !9
   store i8 %9, ptr %3, !tbaa !2
   %10 = icmp ne i8 %9, 0
   br i1 %10, label %b5, label %b4
@@ -104,11 +96,11 @@ b4:
   br label %b5
 
 b5:
-  %13 = load i8, ptr %3, !tbaa !2, !range !6
+  %13 = load i8, ptr %3, !tbaa !2, !range !10
   ret i8 %13
 }
 
-define internal cc 1005 i32 @widen(i8 %0, i8 %1, i8 %2) addrspace(1) nearcode "llrm-fp-eval"="x87-extended" {
+define internal cc 1005 i32 @widen(i8 %0, i8 %1, i8 %2) addrspace(1) nearcode runtimeframe "llrm-fp-eval"="x87-extended" {
 b1:
   %3 = sext i8 %0 to i32
   %4 = zext i8 %1 to i32
@@ -122,7 +114,7 @@ b1:
   ret i32 %11
 }
 
-define internal cc 1005 i16 @narrow(i32 %0) addrspace(1) nearcode "llrm-fp-eval"="x87-extended" {
+define internal cc 1005 i16 @narrow(i32 %0) addrspace(1) nearcode runtimeframe "llrm-fp-eval"="x87-extended" {
 b1:
   %1 = trunc i32 %0 to i8
   %2 = sext i8 %1 to i16
@@ -132,7 +124,7 @@ b1:
   ret i16 %5
 }
 
-define internal cc 1005 i16 @filled(i16 %0) addrspace(1) nearcode "llrm-fp-eval"="x87-extended" {
+define internal cc 1005 i16 @filled(i16 %0) addrspace(1) nearcode runtimeframe "llrm-fp-eval"="x87-extended" {
 b1:
   %1 = alloca i16
   %2 = alloca i16
@@ -202,7 +194,7 @@ b9:
   ret i16 %29
 }
 
-define internal cc 1005 i16 @main() addrspace(1) nearcode "llrm-fp-eval"="x87-extended" {
+define internal cc 1005 i16 @main() addrspace(1) nearcode runtimeframe "llrm-fp-eval"="x87-extended" {
 b1:
   %0 = alloca i16
   %1 = alloca i16
@@ -302,9 +294,15 @@ declare cc 1005 void @N$PN() addrspace(1) memory(inaccessiblemem: readwrite)
 declare cc 1005 void @N$PI2(i16) addrspace(1) memory(inaccessiblemem: readwrite)
 
 !0 = !{!"llrm hir"}
-!1 = !{!"place", !0, i64 0}
+!1 = !{!"place", !5, i64 0}
 !2 = !{!1, !1, i64 0}
-!3 = !{!"allocation", !0, i64 0}
+!3 = !{!"allocation", !5, i64 0}
 !4 = !{!3, !3, i64 0}
-!5 = !{i8 0, i8 2}
-!6 = !{i8 0, i8 2}
+!5 = !{!"referent", !0, i64 0}
+!6 = !{!5, !5, i64 0}
+!7 = !{!"absolute", !0, i64 0}
+!8 = !{!7, !7, i64 0}
+!9 = !{i8 0, i8 2}
+!10 = !{i8 0, i8 2}
+!11 = !{!"branch_weights", i32 1, i32 1048575}
+!12 = !{!"branch_weights", i32 1048575, i32 1}

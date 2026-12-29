@@ -358,9 +358,9 @@ fn lower_function(
     let ccmp = std::env::var("LLRM_ARM64_CCMP");
     if !flagged(function, &["optnone"]) && ccmp.as_deref() != Ok("off") {
         // `stress` is `-aarch64-stress-ccmp`: every candidate converts.
-        // DEVIATE CCMP-OS (owner x87, exit 2026-12-31): the pin takes the
-        // code-size branch of `shouldConvert` at `minsize`; here at `optsize`
-        // too (-Os is optsize alone, D8).
+        // DEVIATE CCMP-OS (owner x87, exit 2027-03-24, checked 2026-12-24): the
+        // pin takes the code-size branch of `shouldConvert` at
+        // `minsize`; here at `optsize` too (-Os is optsize alone, D8).
         llrm_support::debug::timed("arm64 ccmp", || {
             crate::ccmp::run(&mut machine, flagged(function, &["minsize", "optsize"]), ccmp.as_deref() == Ok("stress"))
         });
@@ -649,17 +649,34 @@ pub fn object(
     object_with(text, platform, name, level, false).map(|described| described.object)
 }
 
-/// [`object`], with the debug information (`-g`) where `debug`.
+/// What an object holds and how, besides the code the level makes.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Emit {
+    /// `-g`.
+    pub debug: bool,
+    /// The definitions with a section of their own. A Mach-O linker drops any
+    /// unused one as it is (`.subsections_via_symbols`), so it has none.
+    pub own: llrm_object::own::OwnSections,
+}
+
+impl From<bool> for Emit {
+    fn from(debug: bool) -> Self {
+        Emit { debug, ..Emit::default() }
+    }
+}
+
+/// [`object`], as `emit` says.
 pub fn object_with(
     text: &str,
     platform: Platform,
     name: &str,
     level: impl Into<Level>,
-    debug: bool,
+    emit: impl Into<Emit>,
 ) -> Result<llrm_debug::Described, String> {
+    let Emit { debug, own } = emit.into();
     let (program, lowered) = compiled(text, platform, level.into(), debug, false)?;
     let emitting = llrm_support::debug::span("arm64 object emit");
-    let object = crate::emit::object(&program.modules[0], &program.layout, platform, name, &lowered)?;
+    let object = crate::emit::object(&program.modules[0], &program.layout, platform, name, &lowered, own)?;
     drop(emitting);
     let debug = if debug { crate::debug::info(&program.modules[0], platform, &object, &lowered, name)? } else { None };
     Ok(llrm_debug::Described { object, debug })
@@ -1044,16 +1061,16 @@ pub fn object_file(
     object_file_with(text, platform, name, level, false)
 }
 
-/// [`object_file`], with the debug information (`-g`) where `debug`.
+/// [`object_file`], as `emit` says.
 pub fn object_file_with(
     text: &str,
     platform: Platform,
     name: &str,
     level: impl Into<Level>,
-    debug: bool,
+    emit: impl Into<Emit>,
 ) -> Result<Vec<u8>, String> {
     use llrm_target::object::Format;
-    let object = object_with(text, platform, name, level, debug)?;
+    let object = object_with(text, platform, name, level, emit)?;
     use llrm_debug::DebugObjectTarget;
     let objects = crate::mc::Arm64Objects;
     let macho =
