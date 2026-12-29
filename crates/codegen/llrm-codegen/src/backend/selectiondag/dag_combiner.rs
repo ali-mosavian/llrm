@@ -655,6 +655,25 @@ pub trait CombineHooks {
         false
     }
 
+    /// Whether the average `op` of two values, of the type `vt` the target has
+    /// no node for, is made of the narrow values' bits (`expandAVG`) and not
+    /// left the halved sum it is in the source.
+    ///
+    /// DEVIATE AVG-SUM (owner 6502, exit 2027-03-31): the pin always takes the
+    /// bits. A target answers false where the sum is smaller: its carry shifts
+    /// back in, or a wider register holds it. Bytes of a function, 2026-12-29,
+    /// the pin's form against this: `unsigned` round down x86-32 -Os 20/18 and
+    /// -O2 19/18, m68k 8 and 16 bits 24/18 to 24/22. No program of the corpus
+    /// or of QB has one that differs. Exit: each target selects the node as an
+    /// add and a rotate through the carry, as the 6502 does at 8 bits.
+    fn averages_by_bits(
+        &self,
+        _op: ISD,
+        _vt: EVT,
+    ) -> bool {
+        true
+    }
+
     /// `isTruncateFree(wide, narrow) && isZExtFree(narrow, wide)`: the casts
     /// `ShrinkDemandedOp` and the shift narrowings of `SimplifyDemandedBits`
     /// need to run an operation at the narrower type. X86 has them only from

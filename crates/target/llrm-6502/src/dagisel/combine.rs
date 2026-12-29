@@ -172,6 +172,15 @@ fn folds_shared_shift(
 }
 
 impl CombineHooks for MosCombines {
+    /// DEVIATE AVG-SUM: `adc` leaves the carry of a word's sum to shift in.
+    fn averages_by_bits(
+        &self,
+        op: ISD,
+        vt: EVT,
+    ) -> bool {
+        (op, vt) != (ISD::AvgFloorU, EVT::I16)
+    }
+
     /// `isTruncateFree` and `isZExtFree` for a word and its low byte: the
     /// byte is a lane of the pair, and an any-extension leaves the high one
     /// unwritten. `ShrinkDemandedOp` then does an add or a subtract whose

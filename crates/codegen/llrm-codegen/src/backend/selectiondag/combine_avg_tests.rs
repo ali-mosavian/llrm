@@ -46,11 +46,13 @@ fn a_target_without_the_average_keeps_the_add_and_the_shift_of_a_nuw_sum() {
 /// The average of two registers through a sum twice as wide was an `add`, an
 /// `adc` and a double shift: the node was formed only where the target has it.
 /// The pin's clang (i386, -O2) emits `and`, `xor`, a shift and `add` to round
-/// down, `or`, `xor`, a shift and `sub` to round up.
+/// down, `or`, `xor`, a shift and `sub` to round up. The unsigned one rounded
+/// down keeps its sum (DEVIATE AVG-SUM): with the pin's form it grew from 18 to
+/// 20 bytes.
 #[test]
-fn an_average_of_two_registers_needs_no_wider_sum() {
+fn an_average_of_two_registers_needs_a_wider_sum_only_for_its_carry() {
     for (extend, up, want) in [
-        ("zext", false, ["and", "xor", "shr", "add"]),
+        ("zext", false, ["add", "adc", "shld", "mov"]),
         ("sext", false, ["and", "xor", "sar", "add"]),
         ("zext", true, ["or", "xor", "shr", "sub"]),
     ] {
@@ -68,7 +70,7 @@ fn an_average_of_two_registers_needs_no_wider_sum() {
         for name in want {
             assert!(seen.iter().any(|seen| seen == name), "{extend} {up}: no {name} in {seen:?}");
         }
-        assert!(!seen.iter().any(|name| name == "adc"), "{extend} {up}: {seen:?}");
+        assert_eq!(seen.iter().any(|name| name == "adc"), want.contains(&"adc"), "{extend} {up}: {seen:?}");
     }
 }
 

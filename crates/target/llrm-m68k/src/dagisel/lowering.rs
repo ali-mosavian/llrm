@@ -333,6 +333,15 @@ impl llrm_codegen::backend::selectiondag::dag_combiner::CombineHooks for M68kLow
             && from.size_in_bits() > to.size_in_bits()
     }
 
+    /// DEVIATE AVG-SUM: a data register holds the sum of two bytes or words.
+    fn averages_by_bits(
+        &self,
+        _op: ISD,
+        vt: EVT,
+    ) -> bool {
+        vt == EVT::I32
+    }
+
     /// `getScalarShiftAmountTy`: the pin's m68k keeps the default, the pointer
     /// type (`i32`). A shift a combine made after legalization with the
     /// shared `i8` amount had no pattern: `CannotSelect(Shl)`.

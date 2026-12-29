@@ -146,10 +146,8 @@ impl<H: CombineHooks> DagCombiner<'_, H> {
         }
         // "Don't create a AVGFLOOR node with a scalar constant unless its legal
         // as this is likely to stop other folds."
-        if !ceil
-            && !tli.is_operation_legal(avg, narrow)
-            && (self.dag.constant(a).is_some() || self.dag.constant(b).is_some())
-        {
+        let constant = !ceil && (self.dag.constant(a).is_some() || self.dag.constant(b).is_some());
+        if !tli.is_operation_legal(avg, narrow) && (constant || !self.hooks.averages_by_bits(avg, narrow)) {
             return None;
         }
         let (x, y) = if signed {
