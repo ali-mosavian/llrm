@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/codegen/llrm-codegen/src/backend/callframe.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/codegen/llrm-codegen/src/backend/callframe.rs); edit the header, not this file.
-<!-- src: crates/codegen/llrm-codegen/src/backend/callframe.rs sha256:b17e71350f17331571b23ecd045aee6254f3eea17c5e86e9b77177bcc2ff7891 -->
+<!-- src: crates/codegen/llrm-codegen/src/backend/callframe.rs sha256:42dfa5cbc1869bedd5314e010620bf539da7a43d70a9806d4a2a7fbf0cc72525 -->
 
 # callframe
 
@@ -40,16 +40,15 @@ rows. Pushes made at m32 selection time (DEVIATE CG6 of row 50,
 
 N/A: the Darwin and Win64 conditions of `isLegal`, the stack probe, the
 64-bit forms (`PUSH64`, `INSERT_SUBREG`) and `BuildCFI` (LIR has no CFI
-instruction). DEVIATE CF2 (no number yet): `hasVarSizedObjects` is not in
-LIR; the pass is given it (false until row 80). Owner llrm-target-x86-m16,
-review 2026-11-20.
+instruction). LIR has no `hasVarSizedObjects`: `allocates_dynamically` reads
+it from the body.
 
-DEVIATE CF3 (owner x86-m32, exit: never; upstream-report candidate): as
-`pushfold.rs`'s CF2, a volatile load is not folded into `push [m]`, nor is
-one moved past another volatile access. The pin's `canFoldIntoRegPush` asks
-only `isLoadFoldBarrier`, so it loads `p[0]`, `p[1]` (the IR's last reads)
-before `pushl 28(%esp)` six times (the first reads). Cost:
-os_locals_between_pushes -O2 m32 +29 B (226 vs 197).
+DEVIATE CF3 (owner x86-m32, exit: never; upstream-report candidate),
+here and in `pushfold.rs`: a volatile load is not folded into `push [m]`,
+nor is one moved past another volatile access. The pin's
+`canFoldIntoRegPush` asks only `isLoadFoldBarrier`, so it loads `p[0]`,
+`p[1]` (the IR's last reads) before `pushl 28(%esp)` six times (the first
+reads). Cost: os_locals_between_pushes -O2 m32 +29 B (226 vs 197).
 
 [L147]:
 https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/X86/X86CallFrameOptimization.cpp#L147

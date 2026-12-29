@@ -951,7 +951,7 @@ pub fn fold_with_odds(
     crate::copyprop::run_lowered(&mut ordered, exits, &gotos);
     // `MachineBlockPlacement`'s tail merging, over the placed blocks as they
     // fall through; it asks for more than three blocks.
-    // DEVIATE ARM64-TM-NO-REPLACE (owner arm64, exit 2026-12-31): the pin
+    // DEVIATE ARM64-TM-NO-REPLACE (owner arm64, exit 2027-01-31): the pin
     // places the blocks again after a merge; here they keep their order.
     fall_through(&mut ordered);
     if ordered.len() > 3 {
@@ -1446,21 +1446,16 @@ mod tests {
         }
     }
 
-    /// ARM64-TAILMERGE-SURVIVOR: at -O1 to -O3, of three identical blocks the
-    /// last stays whole. The pin keeps the first, which cost QB `int_index`
-    /// -O1 +1.50% instructions.
+    /// As the pin: `llc -O1 -run-pass=branch-folder -enable-tail-merge` on a
+    /// MIR function of three `MOVZ w9,7; MOVZ w10,8; B bb.9` blocks between
+    /// other blocks, `optsize` or not, leaves one, where the first was. Keeping
+    /// the last at speed cost QB arm64 16 B at -O1, 68 at -O2 and 80 at -O3 for
+    /// no instruction saved.
     #[test]
-    fn of_identical_blocks_the_last_stays_whole() {
-        assert_eq!(whole_after_merging_three(false), [".Lf.5"]);
-    }
-
-    /// At -Os the first stays, as in the pin: `llc -O1 -run-pass=branch-folder
-    /// -enable-tail-merge` on a MIR function of three `MOVZ w9,7; MOVZ w10,8;
-    /// B bb.9` blocks between other blocks, `optsize` or not, leaves one, where
-    /// the first was. Keeping the last cost QB arm64 -Os 8 B.
-    #[test]
-    fn at_optsize_of_identical_blocks_the_first_stays_whole() {
-        assert_eq!(whole_after_merging_three(true), [".Lf.1"]);
+    fn of_identical_blocks_the_first_stays_whole_at_every_level() {
+        for optsize in [false, true] {
+            assert_eq!(whole_after_merging_three(optsize), [".Lf.1"], "optsize {optsize}");
+        }
     }
 
     fn whole_after_merging_three(optsize: bool) -> Vec<String> {

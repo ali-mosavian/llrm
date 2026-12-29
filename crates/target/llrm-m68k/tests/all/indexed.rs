@@ -151,17 +151,21 @@ fn a_pointer_walked_down_is_pre_decremented_and_the_sum_is_unchanged() {
 /// updated one. `v + (q - p)` is 7 + 4.
 #[test]
 fn a_base_that_is_live_after_the_access_keeps_its_old_value() {
-    // `%k` (0) keeps the base from being a frame index, which is never indexed
+    // `%k` (0) keeps the base from being a frame index, which is never indexed;
+    // `%kept` keeps `q - p` from folding to 4, which reads no base
     let ir = "define i32 @f(i32 %k) {
 entry:
   %buf = alloca [8 x i32], align 4
+  %kept = alloca i32, align 4
   %p = getelementptr i8, ptr %buf, i32 %k
   store volatile i32 7, ptr %p, align 4
   %v = load volatile i32, ptr %p, align 4
   %q = getelementptr i8, ptr %p, i32 4
   %a = ptrtoint ptr %p to i32
   %b = ptrtoint ptr %q to i32
-  %d = sub i32 %b, %a
+  store volatile i32 %b, ptr %kept, align 4
+  %c = load volatile i32, ptr %kept, align 4
+  %d = sub i32 %c, %a
   %r = add i32 %v, %d
   ret i32 %r
 }";

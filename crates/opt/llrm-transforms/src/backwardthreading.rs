@@ -547,7 +547,7 @@ fn decided(
     by_range.or_else(|| if relations { decided_by_relation(function, dt, branch, block, edge) } else { None })
 }
 
-/// DEVIATE BACKTHREAD-CALL-COST (owner arm64, exit 2026-12-31): what a call
+/// DEVIATE BACKTHREAD-CALL-COST (owner arm64, exit 2027-03-31): what a call
 /// costs in a copy, as the pin's `getJumpThreadDuplicationCost`
 /// (JumpThreading.cpp:428) prices a call that is not an intrinsic; every other
 /// instruction but a phi is 1. An intrinsic is priced as a call here too (the

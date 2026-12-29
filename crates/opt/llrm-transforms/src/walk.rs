@@ -1447,18 +1447,6 @@ pub(crate) fn self_calls(
     id: GlobalId,
     for_size: bool,
 ) -> Option<llrm_support::hash::SparseIdMap<llrm_mir::module::InstId, f64>> {
-    self_calls_from(module, layout, id, for_size, 2)
-}
-
-/// `self_calls` with `fewest` distinct self calls: one for a body whose
-/// tail-call elimination has already left a single call in a loop.
-pub(crate) fn self_calls_from(
-    module: &mut Module,
-    layout: &llrm_mir::datalayout::DataLayout,
-    id: GlobalId,
-    for_size: bool,
-    fewest: usize,
-) -> Option<llrm_support::hash::SparseIdMap<llrm_mir::module::InstId, f64>> {
     let function = module.global(id).function()?;
     let pure = {
         let effects = llrm_mir::memory::stated(&function.attrs);
@@ -1486,14 +1474,13 @@ pub(crate) fn self_calls_from(
     let calls: f64 = distinct.iter().map(|(_, inst)| frequencies.get(inst).copied().unwrap_or(0.0)).sum();
     // One call is a tree only when a loop runs it more than once per entry
     // (queens `place`); `f(n - 1) + n` has frequency exactly 1.
-    let linear = calls < 1.0 - 1e-9 || (distinct.len() < fewest && calls <= 1.0 + 1e-9);
+    let linear = calls < 1.0 - 1e-9 || (distinct.len() < 2 && calls <= 1.0 + 1e-9);
     // gcc copies a linear recursion too (`want_inline_self_recursive_call_p`
     // tests the call's probability only), but runs `tailr1` first: a call
     // that elimination turns into a loop is no recursion to copy (recpow,
     // `f(n - 1) + n`: +3.7% clocks copied); one it cannot (`1 + f(n - 1) +
-    // pad[0]`, a frame) is copied. After a tail-call elimination made before
-    // the copies (`fewest` 1) the loop's own call is not a recursion either.
-    if linear && (fewest != 2 || !crate::tailcallelim::eliminated_self_calls(module, layout, id).is_empty()) {
+    // pad[0]`, a frame) is copied.
+    if linear && !crate::tailcallelim::eliminated_self_calls(module, layout, id).is_empty() {
         return None;
     }
     Some(frequencies)
@@ -1887,37 +1874,11 @@ impl SelfInline {
                 module.functions().filter(|(_, _, function)| waiting(function)).map(|(id, _, _)| id).collect();
             for id in marked {
                 let mut copies = 0;
-                // DEVIATE REC-2: where the target says so, the tail-call
-                // elimination comes first and the copies are
-                // made of the loop it leaves (gcc's order).
-                let tre_first = {
-                    let (o2, o3) = program.target.tti().map_or((false, false), |tti| tti.recursive_tre_first());
-                    if self.o3 { o3 } else { o2 }
-                };
-                if tre_first {
-                    function_mut(module, id)
-                        .1
-                        .attrs
-                        .retain(
-                            |one| !matches!(
-                                one,
-                                llrm_mir::opcode::Attribute::Flag(flag) if flag == crate::tailcallelim::DEFERRED
-                            ),
-                        );
-                    modules[at].changed(id);
-                    modules[at].invalidate_bodies(&PreservedAnalyses::none().preserve_module::<GlobalsAA>());
-                    (self.simplify)(module, &mut modules[at], id, "tre-first.");
-                }
-                let frequencies =
-                    self_calls_from(module, &program.layout, id, self.for_size, if tre_first { 1 } else { 2 }).filter(
-                        |_| {
-                            let bar = edge_growth_bar(program.target.tti().as_deref(), self.o3);
-                            let body = module.global(id).function().expect("a marked function");
-                            // The bar was fitted on the body as marked; the
-                            // elimination's loop is larger (queens 22 -> 27).
-                            tre_first || crate::inline::recursive_edge_growth(body) <= bar
-                        },
-                    );
+                let frequencies = self_calls(module, &program.layout, id, self.for_size).filter(|_| {
+                    let bar = edge_growth_bar(program.target.tti().as_deref(), self.o3);
+                    let body = module.global(id).function().expect("a marked function");
+                    crate::inline::recursive_edge_growth(body) <= bar
+                });
                 if let Some(frequencies) = frequencies {
                     let tti = program.target.tti();
                     let (depth, callee) = match (
