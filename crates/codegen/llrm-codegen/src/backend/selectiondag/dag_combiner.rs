@@ -661,11 +661,12 @@ pub trait CombineHooks {
     ///
     /// DEVIATE AVG-SUM (owner 6502, exit 2027-03-31): the pin always takes the
     /// bits. A target answers false where the sum is smaller: its carry shifts
-    /// back in, or a wider register holds it. Bytes of a function, 2026-12-29,
-    /// the pin's form against this: `unsigned` round down x86-32 -Os 20/18 and
-    /// -O2 19/18, m68k 8 and 16 bits 24/18 to 24/22. No program of the corpus
-    /// or of QB has one that differs. Exit: each target selects the node as an
-    /// add and a rotate through the carry, as the 6502 does at 8 bits.
+    /// back in, or a wider register holds it. An unsigned average rounded down,
+    /// 2026-12-29, the pin's form against this: x86-32 -Os 20/18 B and -O2
+    /// 19/18, m68k bytes and words 24/18 B, z80 words 19/12 instructions, 6502
+    /// words +5 B of object. No program of `tests/run/c` or of QB differs.
+    /// Exit: each target selects the node as an add and a rotate through
+    /// the carry, as the 6502 does at 8 bits.
     fn averages_by_bits(
         &self,
         _op: ISD,

@@ -52,7 +52,7 @@ fn a_target_without_the_average_keeps_the_add_and_the_shift_of_a_nuw_sum() {
 #[test]
 fn an_average_of_two_registers_needs_a_wider_sum_only_for_its_carry() {
     for (extend, up, want) in [
-        ("zext", false, ["add", "adc", "shld", "mov"]),
+        ("zext", false, ["add", "adc", "shrd", "mov"]),
         ("sext", false, ["and", "xor", "sar", "add"]),
         ("zext", true, ["or", "xor", "shr", "sub"]),
     ] {

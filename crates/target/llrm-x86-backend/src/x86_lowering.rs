@@ -633,7 +633,8 @@ impl CombineHooks for X86Lowering<'_> {
         self.sext_load
     }
 
-    /// DEVIATE AVG-SUM: `add`, `adc 0` and `shld` are two instructions fewer.
+    /// DEVIATE AVG-SUM: `add`, `adc 0` and a double shift are two instructions
+    /// fewer.
     fn averages_by_bits(
         &self,
         op: ISD,

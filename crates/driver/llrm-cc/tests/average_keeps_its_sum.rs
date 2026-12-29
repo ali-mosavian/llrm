@@ -12,8 +12,9 @@ mod tools;
 const BYTES: &str = "unsigned char f(unsigned char a, unsigned char b) { return (a + b) >> 1; }";
 const WORDS: &str = "unsigned short f(unsigned short a, unsigned short b) { return ((unsigned long)a + b) >> 1; }";
 const LONGS: &str = "unsigned f(unsigned a, unsigned b) { return ((unsigned long long)a + b) >> 1; }";
-/// A signed one, whose sum needs its operands' signs extended.
-const SIGNED: &str = "int f(int a, int b) { return ((long long)a + b) >> 1; }";
+/// Signed ones, whose sum needs its operands' signs extended.
+const SIGNED_BYTES: &str = "signed char f(signed char a, signed char b) { return (a + b) >> 1; }";
+const SIGNED_LONGS: &str = "int f(int a, int b) { return ((long long)a + b) >> 1; }";
 
 /// Whether the average is made of the exclusive or of its operands.
 fn by_bits(
@@ -34,7 +35,7 @@ fn by_bits(
                 let words: Vec<_> = line.split_whitespace().collect();
                 words.first().is_some_and(|name| name.starts_with("eor") || name.starts_with("xor"))
                     && words[1] != words[words.len() - 1]
-            && !words[1].starts_with('#')
+                    && !words[1].starts_with('#')
             },
         )
 }
@@ -58,9 +59,14 @@ fn an_unsigned_average_rounded_down_stays_a_halved_sum() {
 
 #[test]
 fn a_signed_average_extends_no_sign() {
-    for target in ["x86_32-linux", "m68k-68000", "z80-sdcc", "6502-sim65"] {
+    for (target, source) in [
+        ("x86_32-linux", SIGNED_LONGS),
+        ("m68k-68000", SIGNED_LONGS),
+        ("z80-sdcc", SIGNED_BYTES),
+        ("6502-sim65", SIGNED_BYTES),
+    ] {
         if tools::needs(target) {
-            assert!(by_bits(target, SIGNED), "{target}");
+            assert!(by_bits(target, source), "{target}");
         }
     }
 }
