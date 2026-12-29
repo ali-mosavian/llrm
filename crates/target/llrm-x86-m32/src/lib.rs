@@ -333,6 +333,14 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         inline_o1_weighs_entry: true,
         x87_zero_fill_at_size: true,
         speed_milliclocks_per_byte: per_byte,
+        // DEVIATE REPFILL (owner x86-m32, exit 2027-03-31): at -Os a constant
+        // fill is `rep stos` where its stores take more bytes and are more
+        // than MaxStoresPerMemsetOptSize (the pin keeps up to that many
+        // stores; lru -Os: 7 stores were `rep stosd`, 201 clk against
+        // 124). `mov dword/word/byte [esp+d8], imm` 8/7/5 B, at an absolute
+        // address 10/9/7; `xor eax, eax` 2,
+        // `or eax, -1` 3, `mov eax, imm32` 5; `lea edi, [esp+d8]` (4) or `mov
+        // edi, imm32` (5), `mov ecx, imm32` 5, `rep stos` 2; `fst qword` 4 / 6.
         // DEVIATE SINK-CONST-PHI (owner x86-m32, exit 2027-03-13;
         // measured #7797 2026-11-07: x_cordic -O3 32134 clk vs gcc 26743
         // before; re-measure by 2027-01-14): the pin sinks
@@ -349,6 +357,12 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // DEVIATE PHICONST-2 (owner x86-m32, exit 2027-03-13, re-measure by
         // 2027-01-14): see `Tti::folds_phi_constant_chains`.
         phi_constant_chains: true,
+        size_fill: Some(llrm_mir::target::SizeFill {
+            store: [[8, 7, 5], [10, 9, 7]],
+            value: [2, 3, 5],
+            setup: [11, 12],
+            fst: [4, 6],
+        }),
         // DEVIATE LASTCALL-COLD (owner x87, exit 2027-03-24):
         // see `Tuning`.
         inline_last_call_in_cold_site: true,

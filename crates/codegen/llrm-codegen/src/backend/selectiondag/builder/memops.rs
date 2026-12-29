@@ -988,6 +988,7 @@ impl Builder<'_> {
         length: u64,
         opt_size: bool,
         fill: Option<u128>,
+        frame: bool,
         place: StorePlace,
         alignment: u64,
     ) -> bool {
@@ -998,6 +999,41 @@ impl Builder<'_> {
             && self.target.target_nodes.is_none()
         {
             return self.sse_fill_is_longer(length, fill.unwrap_or(0), alignment, place);
+        }
+        if opt_size && let Some(costs) = self.target.tti.as_ref().and_then(|tti| tti.0.size_fill()) {
+            // `rep stosd` takes whole aligned dwords; a tail or an unaligned
+            // fill is `rep stosb` or stores again (rep_tails -Os
+            // grew a byte).
+            if length % 4 != 0 || alignment < 4 {
+                return false;
+            }
+            // The pin keeps up to `MaxStoresPerMemsetOptSize` stores; the
+            // fill's clocks (`rep stos` start-up) lose to them.
+            // Only the x87 zero fill below is priced inside the
+            // limit.
+            let x87_zero =
+                fill == Some(0) && length >= 8 && length % 8 == 0 && !self.volatile_memory && self.x87_zero_fill();
+            let pieces = length / 4 + u64::from(length % 4 >= 2) + length % 2;
+            if !x87_zero && pieces <= self.target.tuning.max_stores_per_memset_opt_size as u64 {
+                return false;
+            }
+            let place = usize::from(!frame);
+            let value = match fill {
+                Some(0) => costs.value[0],
+                Some(0xff) => costs.value[1],
+                Some(_) => costs.value[2],
+                None => return false,
+            };
+            let store = costs.store[place];
+            let mut stores = length / 4 * store[0] + u64::from(length % 4 >= 2) * store[1] + length % 2 * store[2];
+            // DEVIATE X87-ZERO-FILL stores whole doubles of zero as `fldz` (2)
+            // and one `fst qword` each: its stores are the pin's to
+            // beat, so the fill is taken only where it beats those
+            // too.
+            if x87_zero {
+                stores = stores.min(2 + length / 8 * costs.fst[place]);
+            }
+            return stores > value + costs.setup[place];
         }
         if self.target.dag.pointer.size_in_bits() != 16 {
             return false;
@@ -1573,6 +1609,7 @@ impl Builder<'_> {
                             bytes,
                             opt_size,
                             self.dag.constant(other).map(|byte| byte & 0xff),
+                            self.dag.opcode(dst) == ISD::FrameIndex,
                             match self.dag.opcode(dst) {
                                 ISD::FrameIndex => StorePlace::Frame,
                                 ISD::GlobalAddress | ISD::ExternalSymbol | ISD::ConstantPool => StorePlace::Global,
