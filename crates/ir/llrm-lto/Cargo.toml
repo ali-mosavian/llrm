@@ -1,0 +1,9 @@
+[package]
+name = "llrm-lto"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "Link-time optimization: the IR unit an object carries to the link"
+
+[dependencies]
+llrm-mir = { workspace = true }

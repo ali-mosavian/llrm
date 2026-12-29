@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 LAYERS = [
     ("support", ["llrm-env", "llrm-support", "llrm-alloc", "llrm-adt", "llrm-cgen", "llrm-buildstamp"]),
-    ("ir", ["llrm-mir", "llrm-lir", "llrm-hir"]),
+    ("ir", ["llrm-mir", "llrm-lir", "llrm-hir", "llrm-lto"]),
     ("analysis", ["llrm-analysis"]),
     ("transforms", ["llrm-transforms", "llrm-sroa-poc", "llrm-gpl-gcc"]),
     (
