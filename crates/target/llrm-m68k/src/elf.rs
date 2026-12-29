@@ -353,7 +353,7 @@ fn place(
         }
         let Section { image, align, spans, .. } = &mut data_sections[at];
         image.resize(image.len().next_multiple_of(one.align), 0);
-        // the init-function table has no symbol
+        // a table of the loader's calls has no symbol
         if !one.name.is_empty() {
             let name = crate::data::symbol(&one.name);
             index_of.insert(name.clone(), symbols.len());

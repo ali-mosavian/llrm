@@ -18,28 +18,12 @@ pub fn assembly(
 ) -> Result<String, String> {
     let symbol_of = |name: &str| symbol(name);
     let mut out = String::new();
-    for variable in with_constructors(variables_with_blocks(
-        module,
-        layout,
-        &symbol_of,
-        Some(&llrm_codegen::backend::blockaddress::symbol),
-    )?)? {
+    for variable in
+        variables_with_blocks(module, layout, &symbol_of, Some(&llrm_codegen::backend::blockaddress::symbol))?
+    {
         object(&mut out, &variable, places);
     }
     Ok(out)
-}
-
-/// `llvm.global_ctors` as the nameless table of init-function pointers the
-/// loader calls before `main` (`.init_array`); destructors are refused.
-pub fn with_constructors(variables: Vec<Variable>) -> Result<Vec<Variable>, String> {
-    variables
-        .into_iter()
-        .map(|variable| match variable.name.as_str() {
-            "llvm.global_ctors" => Ok(llrm_mir::image::constructor_table(&variable, 4, true)),
-            "llvm.global_dtors" => Err("llvm.global_dtors: destructors are not supported".to_owned()),
-            _ => Ok(variable),
-        })
-        .collect()
 }
 
 /// `\01` marks a name to be used as written.
@@ -47,15 +31,17 @@ pub(crate) fn symbol(name: &str) -> String {
     name.strip_prefix('\u{1}').unwrap_or(name).to_owned()
 }
 
-/// The role of `variable` and the section it goes to. The nameless table of
-/// init-function pointers has its own.
+/// The role of `variable` and the section it goes to.
 pub(crate) fn home<'a>(
-    variable: &Variable,
+    variable: &'a Variable,
     places: &'a Places,
 ) -> (Role, Place<'a>) {
-    let (role, base) = if variable.name.is_empty() {
-        return (Role::InitFunctions, Place { name: ".init_array", title: Title::Role, retain: false });
-    } else if variable.uninitialized() {
+    if let Some(name) = &variable.loader_section
+        && let Some(role) = llrm_object::named::loader_calls(name)
+    {
+        return (role, Place { name, title: Title::Role, retain: false });
+    }
+    let (role, base) = if variable.uninitialized() {
         (Role::Bss, ".bss")
     } else if variable.constant {
         (Role::ROData, ".rodata")
@@ -80,7 +66,7 @@ pub(crate) fn section(
     let retain = if place.retain { "R" } else { "" };
     let kind = if role == Role::Bss { ",@nobits" } else { "" };
     match &place.title {
-        Title::Role if role == Role::InitFunctions => format!("{},\"aw\"", place.name),
+        Title::Role if matches!(role, Role::InitFunctions | Role::FiniFunctions) => format!("{},\"aw\"", place.name),
         Title::Role => place.name.to_owned(),
         Title::Definition(one) => format!("{}.{one},\"{flags}{retain}\"{kind}", place.name),
         Title::Program => format!("{},\"{flags}{retain}\"{kind}", place.name),

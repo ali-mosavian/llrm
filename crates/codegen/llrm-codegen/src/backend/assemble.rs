@@ -76,6 +76,7 @@ use std::rc::Rc;
 
 use llrm_lir::registers::{RegId, Regs};
 use llrm_mir::facts::Fact;
+use llrm_mir::structors::Structors;
 use llrm_mir::{GlobalId, GlobalKind, Linkage, Module};
 use llrm_object::named::Contents;
 use llrm_support::debug::timed;
@@ -533,27 +534,30 @@ pub fn assembled_by(
         match &global.kind {
             GlobalKind::Variable(_) if globals::is_compiler_only(name) => {}
             GlobalKind::Variable(variable) if variable.initializer.is_some() => {
+                if let Some(list) = Structors::of(name) {
+                    for (priority, table) in globals::structors(module, id, &names)? {
+                        // Only an ELF linker orders the sections of a list.
+                        let priority = if flat_elf { priority } else { Structors::DEFAULT_PRIORITY };
+                        sectioned.entry(list.section(priority)).or_default().extend(table);
+                    }
+                    continue;
+                }
                 // A far or huge object lies outside DGROUP, in a segment of the
                 // module's own.
                 let mut datums = globals::datums(module, id, &names)?;
-                // The constructor table is aligned by `datums`.
-                if name != globals::CONSTRUCTORS
-                    && let Some(to) = globals::alignment(
-                        module,
-                        layout.as_ref(),
-                        variable,
-                        module.sections.contains_key(name),
-                        arch.layout().segment_bytes().is_some(),
-                        // `_DATA` for now; `data::zeros_out` decides again
-                        // for `_BSS`.
-                        llrm_mir::datalayout::Placement::Stored,
-                    )
-                {
+                if let Some(to) = globals::alignment(
+                    module,
+                    layout.as_ref(),
+                    variable,
+                    module.sections.contains_key(name),
+                    arch.layout().segment_bytes().is_some(),
+                    // `_DATA` for now; `data::zeros_out` decides again
+                    // for `_BSS`.
+                    llrm_mir::datalayout::Placement::Stored,
+                ) {
                     datums.insert(0, masm::Datum::Align(masm::Align { to }));
                 }
-                if name == globals::CONSTRUCTORS {
-                    sectioned.entry(globals::INIT_SEGMENT.to_owned()).or_default().extend(datums);
-                } else if let Some(section) = module.sections.get(name) {
+                if let Some(section) = module.sections.get(name) {
                     // `#pragma data_seg`: a segment of the program's own
                     // naming.
                     let one = Contents { constant: variable.constant, zero: zeros(&datums) };
