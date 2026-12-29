@@ -221,6 +221,7 @@ dependencies = [
 name = "llrm-6502"
 version = "0.1.0"
 dependencies = [
+ "hashbrown",
  "llrm-alloc",
  "llrm-analysis",
  "llrm-buildstamp",

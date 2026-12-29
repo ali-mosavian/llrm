@@ -18,8 +18,10 @@
 //! ```
 
 use std::fmt;
+use std::hash::BuildHasher;
 
-use llrm_support::hash::HashMap;
+use hashbrown::HashTable;
+use llrm_support::hash::FxBuild;
 
 macro_rules! opcodes {
     ($($variant:ident $name:literal),* $(,)?) => {
@@ -353,6 +355,14 @@ impl Line {
             _ => None,
         }
     }
+
+    /// The name of the label this line is.
+    pub fn label(&self) -> Option<&str> {
+        match self {
+            Line::Label(name) => Some(name),
+            _ => None,
+        }
+    }
 }
 
 impl fmt::Display for Line {
@@ -387,7 +397,9 @@ pub struct CellReads<'a> {
 #[derive(Clone, Default, Debug)]
 pub struct Lines {
     list: Vec<Line>,
-    labels: std::cell::OnceCell<HashMap<String, Label>>,
+    /// By name. The names stay in the lines: a copy of each would be an
+    /// allocation a label after every edit.
+    labels: std::cell::OnceCell<HashTable<Label>>,
 }
 
 /// A label: its first line, and how many lines name it.
@@ -403,7 +415,7 @@ impl Lines {
         &self,
         name: &str,
     ) -> Option<usize> {
-        self.labels().get(name).map(|label| label.at)
+        self.known(name).map(|label| label.at)
     }
 
     /// How many lines name the label `name`: a branch or jump to it, or a
@@ -412,35 +424,56 @@ impl Lines {
         &self,
         name: &str,
     ) -> Option<usize> {
-        self.labels().get(name).map(|label| label.references)
+        self.known(name).map(|label| label.references)
     }
 
-    fn labels(&self) -> &HashMap<String, Label> {
+    fn known(
+        &self,
+        name: &str,
+    ) -> Option<&Label> {
+        self.labels().find(hash(name), |label| self.name(label) == name)
+    }
+
+    fn name(
+        &self,
+        label: &Label,
+    ) -> &str {
+        self.list[label.at].label().expect("the line is a label")
+    }
+
+    fn labels(&self) -> &HashTable<Label> {
         self.labels.get_or_init(|| {
-            let mut labels: HashMap<String, Label> = HashMap::default();
-            let mut raw = Vec::new();
-            for (at, line) in self.list.iter().enumerate() {
+            let names = || self.list.iter().enumerate().filter_map(|(at, line)| Some((at, line.label()?)));
+            let mut labels = HashTable::with_capacity(names().count());
+            for (at, name) in names() {
+                labels
+                    .entry(hash(name), |label| self.name(label) == name, |label| hash(self.name(label)))
+                    .or_insert(Label { at, references: 0 });
+            }
+            for line in &self.list {
                 match line {
-                    Line::Label(name) if !labels.contains_key(name) => {
-                        labels.insert(name.clone(), Label { at, references: 0 });
+                    Line::Inst(inst) => {
+                        if let Some(name) = inst.operand.name()
+                            && let Some(label) = labels.find_mut(hash(name), |label| self.name(label) == name)
+                        {
+                            label.references += 1;
+                        }
                     }
-                    Line::Raw(text) => raw.push(text),
-                    _ => {}
-                }
-            }
-            for name in self.list.iter().filter_map(Line::inst).filter_map(|inst| inst.operand.name()) {
-                if let Some(label) = labels.get_mut(name) {
-                    label.references += 1;
-                }
-            }
-            if !raw.is_empty() {
-                for (name, label) in &mut labels {
-                    label.references += raw.iter().filter(|text| text.contains(name.as_str())).count();
+                    Line::Raw(text) => {
+                        for label in &mut labels {
+                            label.references += usize::from(text.contains(self.name(label)));
+                        }
+                    }
+                    Line::Label(_) => {}
                 }
             }
             labels
         })
     }
+}
+
+fn hash(name: &str) -> u64 {
+    FxBuild::default().hash_one(name)
 }
 
 impl std::ops::Deref for Lines {
@@ -659,5 +692,7 @@ mod tests {
         assert_eq!(asm.lines.label("lc"), Some(2));
         asm.lines.push(Line::Raw("  .addr lc, la\n".to_owned()));
         assert_eq!((asm.lines.references("lc"), asm.lines.references("la")), (Some(1), Some(2)));
+        asm.lines.push(Line::Label("la".to_owned()));
+        assert_eq!(asm.lines.label("la"), Some(0));
     }
 }
