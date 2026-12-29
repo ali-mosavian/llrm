@@ -737,14 +737,9 @@ pub trait CombineHooks {
     /// `visitSUB`'s hoists of a one-use constant out of an operand
     /// (`(x + C) - y` is `(x - y) + C`, `y - (x + C)` is `(y - x) - C`, and
     /// the two for `x - C` and `C - x`), so the constant meets the final add
-    /// or a displacement. DEVIATE SUBC1 (owner x86-m32-b, 2026-11-21): off
-    /// by default, on at x86 but m16 (16-bit pointers, rows unjudged);
-    /// `pointer` is the DAG's pointer type. Exit: 2026-12-05, every target on.
-    fn sub_constant_hoists(
-        &self,
-        _pointer: EVT,
-    ) -> bool {
-        false
+    /// or a displacement. The pin's form, on every target but z80.
+    fn sub_constant_hoists(&self) -> bool {
+        true
     }
 
     /// `add x, (zext i1 y)` is `sub x, (sext i1 y)` where booleans are 0/-1:
@@ -4689,11 +4684,7 @@ impl<'a, H: CombineHooks> DagCombiner<'a, H> {
             }
         }
         let Some(c) = self.dag.constant(n1).filter(|_| !self.dag.is_opaque(n1)) else {
-            return if self.hooks.sub_constant_hoists(self.dag.config().pointer) {
-                self.hoist_sub_constant(node, vt, n0, n1)
-            } else {
-                None
-            };
+            return if self.hooks.sub_constant_hoists() { self.hoist_sub_constant(node, vt, n0, n1) } else { None };
         };
         let negated = self.dag.get_constant(c.wrapping_neg() & super::fold::mask(vt.size_in_bits()), vt);
         Some(self.dag.get_node(ISD::Add, vt, &[n0, negated]))
