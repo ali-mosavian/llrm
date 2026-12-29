@@ -1,7 +1,9 @@
 //! The caller scan of `folded_caller_stores` runs once per priced site.
 
+use llrm_mir::tti::InlinePolicy;
+
 use crate::inlinecost::{CALL_SIZE_PRICES, CALLEE_FRAME_PRICES, CALLER_SCANS, CallerSize, InlineParams};
-use crate::inlinecost_tests::inline_cost_hot;
+use crate::inlinecost_tests::{PolicyOnly, inline_cost_hot};
 
 /// `exec.c` (QB m64 -O2) priced a site twice over for the stores it folds
 /// (`grows_the_code`, then the outline guard), each time walking the whole
@@ -66,20 +68,13 @@ b0:
   ret void
 }
 ";
-    let x64 = llrm_x86::tti::X86::of_cpu("x86-64")
-        .unwrap()
-        .with_tuning(
-            llrm_mir::target::Tuning {
-                speed_inline_milliclocks_per_byte: 1000,
-                ..llrm_mir::target::Tuning::PIN
-            },
-        );
+    let priced = PolicyOnly(InlinePolicy { by_rate: 1000, ..InlinePolicy::PIN }, None, false);
     let params = InlineParams { compute_full_inline_cost: true, ..InlineParams::from_level(2) };
     CALL_SIZE_PRICES.with(|count| count.set(0));
     CALLEE_FRAME_PRICES.with(|count| count.set(0));
-    inline_cost_hot(text, 0, false, CallerSize::Speed, Some(&x64), params, (2, false), None);
+    inline_cost_hot(text, 0, false, CallerSize::Speed, Some(&priced), params, (2, false), None);
     let calls = CALL_SIZE_PRICES.with(|count| count.get());
     assert_eq!(calls, 1, "a priced site priced its call {calls} times (`exec.c`: 4212 for 1404 sites)");
     let frames = CALLEE_FRAME_PRICES.with(|count| count.get());
-    assert_eq!(frames, 1, "a priced site priced the callee's frame {frames} times for one cost kind");
+    assert_eq!(frames, 2, "a priced site priced the callee's frame {frames} times for bytes and clocks");
 }
