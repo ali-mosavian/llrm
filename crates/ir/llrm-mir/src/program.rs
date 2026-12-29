@@ -6,7 +6,7 @@
 //! `OuterAnalysisManagerProxy` one level up.
 
 use std::any::{Any, TypeId};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::rc::Rc;
 
 use crate::context::GlobalId;
@@ -17,32 +17,20 @@ use crate::opcode::Attribute;
 use crate::target::Machine;
 use crate::types::Types;
 
-/// DGROUP as the program links it: its member segments, the addresses cut
-/// in each, and which are COMMON. The BC route fills it.
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
-pub struct DataGroup {
-    pub members: Vec<String>,
-    pub landmarks: BTreeMap<String, BTreeSet<i64>>,
-    pub common: BTreeSet<String>,
-}
-
 /// Where the program's segments put its data and its stack.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SegmentLayout {
     /// The address space of the data group, which a near pointer reaches
     /// through DS.
     pub data_space: u32,
     /// The allocas' address space, which reaches the stack through SS.
     pub stack_space: u32,
-    /// SS = DS: the stack lies in the data group.
-    pub stack_in_data: bool,
-    pub data_group: DataGroup,
 }
 
 impl SegmentLayout {
-    /// The segments of a program laid out as `layout` states, SS = DS.
+    /// The segments of a program laid out as `layout` states.
     pub fn of(layout: &DataLayout) -> Self {
-        Self { data_space: 0, stack_space: layout.alloca_space, stack_in_data: true, data_group: DataGroup::default() }
+        Self { data_space: 0, stack_space: layout.alloca_space }
     }
 
     /// Whether every pointer in `space` reaches program data: the data
@@ -444,7 +432,7 @@ impl ProgramAnalyses {
             layout: program.layout.clone(),
             target: Rc::clone(&program.target),
             spaces: program.target.spaces(),
-            segments: program.segments.clone(),
+            segments: program.segments,
             exports: program.exports.clone(),
             runtime: Rc::clone(&program.runtime),
             module,

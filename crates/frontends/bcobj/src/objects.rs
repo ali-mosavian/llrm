@@ -10,11 +10,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use llrm_lir::registers::RegId;
-use llrm_mir::program::SegmentLayout;
 use llrm_mir::{
     CastOp, Constant, ConstantExpr, ConstantId, ConstantKind, GlobalId, GlobalVariable, Linkage, Module, Type, TypeId,
 };
 
+use crate::DataGroup;
 use crate::machine::Facts;
 use crate::model::ir::Loc;
 use crate::model::ir::nodes::Node;
@@ -22,8 +22,8 @@ use crate::objectfile::module::{self, Space};
 use crate::objectfile::{cvinfo, omf};
 
 /// What DGROUP is carved by: the program's segment layout -- DGROUP's
-/// segments, the COMMON ones other modules share, the code segment, whether
-/// SS is DS -- and what the code names in it: the cuts (landmarks and
+/// segments, the COMMON ones other modules share, the code segment; BC's
+/// code runs with SS = DS -- and what the code names in it: the cuts (landmarks and
 /// CodeView variables, those with a name) and the spans no cut may cross
 /// (static accesses, a long's two words, a CodeView variable's width, a
 /// DIM request's descriptor). The object's relocations cut too; they are
@@ -35,7 +35,6 @@ pub struct Carving {
     pub code: Option<i64>,
     /// Whether code reads CS or an address in the code segment.
     pub code_named: bool,
-    pub stack_in_data: bool,
     pub cuts: BTreeMap<i64, BTreeMap<i64, Option<String>>>,
     pub spans: BTreeMap<i64, Vec<(i64, i64)>>,
     /// The displacements a register indexes from: an array's origin.
@@ -43,11 +42,11 @@ pub struct Carving {
 }
 
 impl Carving {
-    /// One object's, in the program whose segments `segments` lays out: a
-    /// segment is DGROUP's, or COMMON, as the program links it, by name.
+    /// One object's, in the program whose DGROUP is `group`: a segment is
+    /// DGROUP's, or COMMON, as the program links it, by name.
     pub fn of(
         facts: &Facts,
-        segments: &SegmentLayout,
+        group: &DataGroup,
     ) -> Carving {
         let found = facts.found;
         let code = omf::code_segment(&found.records).map(|(index, _, _)| index);
@@ -61,11 +60,10 @@ impl Carving {
                 .collect()
         };
         let mut carving = Carving {
-            dgroup: indexes(&|name| segments.data_group.members.iter().any(|one| one == name)),
-            shared: indexes(&|name| segments.data_group.common.contains(name)),
+            dgroup: indexes(&|name| group.members.iter().any(|one| one == name)),
+            shared: indexes(&|name| group.common.contains(name)),
             code,
             code_named: code.is_some_and(|code| names_code(facts, code)),
-            stack_in_data: segments.stack_in_data,
             ..Carving::default()
         };
         for ((space, segment), offsets) in module::landmarks(found) {
@@ -123,7 +121,6 @@ pub struct Objects {
     /// The code segment's index.
     code: Option<i64>,
     dgroup: BTreeSet<i64>,
-    stack_in_data: bool,
 }
 
 /// A relocated field in a data segment.
@@ -174,7 +171,7 @@ impl Objects {
         &self,
         register: iced_x86::Register,
     ) -> bool {
-        register == iced_x86::Register::DS || register == iced_x86::Register::SS && self.stack_in_data
+        matches!(register, iced_x86::Register::DS | iced_x86::Register::SS)
     }
 
     pub fn external(
@@ -256,7 +253,6 @@ impl Objects {
         let externals = omf::externals(records);
         let mut objects = Objects {
             dgroup: carving.dgroup.clone(),
-            stack_in_data: carving.stack_in_data,
             spaces,
             ..Objects::default()
         };

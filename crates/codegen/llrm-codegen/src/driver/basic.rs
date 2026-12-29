@@ -11,7 +11,6 @@ use std::sync::Arc;
 use llrm_lir::registers::RegId;
 use llrm_lir::registers::Regs;
 use llrm_mir::facts::Fact;
-use llrm_mir::program::SegmentLayout;
 use llrm_mir::{GlobalId, GlobalKind, Module};
 use llrm_object::Role;
 use llrm_support::debug::timed;
@@ -951,21 +950,17 @@ pub fn compiled(
 
 /// A lifter's `module` compiled into the BASIC module object `object` lays
 /// out, the object file `name`: linked against `runtime`, a module of
-/// declarations alone, in a program whose segments `segments` lays out,
-/// what the layout places kept, optimized, assembled.
-#[allow(clippy::too_many_arguments)]
+/// declarations alone, what the layout places kept, optimized, assembled.
 pub fn lifted(
     module: Module,
     runtime: Module,
     object: &Object,
     family: model::RuntimeProfile,
-    segments: &SegmentLayout,
     options: &Options,
     name: &str,
 ) -> Result<Vec<u8>, String> {
     let target = std::rc::Rc::new(crate::abi::qb::LoweredTarget::of(options.cpu()?, object_abi(object, family)));
     let mut program = super::linked(vec![module], runtime, target)?;
-    program.segments = segments.clone();
     let placed = object
         .segments
         .iter()
