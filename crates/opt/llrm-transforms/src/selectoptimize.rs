@@ -1364,7 +1364,7 @@ fn min_max_to_selects(
 /// `SelectOptimize` as a pipeline pass, where the target asks for it
 /// (`Tti::branches_constant_arm_selects`).
 ///
-/// DEVIATE SELOPT-C (owner x86-m64, exit 2026-12-31 or when the pin's
+/// DEVIATE SELOPT-C (owner x86-m64, exit 2027-03-31 or when the pin's
 /// instructions:u on bintree are within 1%; measured 2026-12-01 at 8839355d1e,
 /// native m64 bench, the pin's instructions:u over ours: O2 1.016, O3 1.152
 /// (bintree)): the pin runs the pass in no
@@ -1374,6 +1374,8 @@ fn min_max_to_selects(
 /// load-address chain; the select becomes `setg; sub` on it (19.5k clk, as
 /// clang) where gcc keeps the branch (10.8k). Here the pass's own loop cost
 /// model decides, constant arms included: 9.95k.
+/// 2026-12-29 at bdfa205843, bintree instructions:u net of an empty `main`:
+/// ours 41,955 (O2) and 35,184 (O3), the pin's 44,222 at both.
 pub struct SelectOptimizePass {
     /// The slot after `cgpselectarms`, for a target whose selects are all
     /// branches (`Tti::select_optimize_penalty`): the arm of a select a

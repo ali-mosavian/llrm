@@ -1236,7 +1236,7 @@ impl TargetLowering {
         // A `BUILD_VECTOR` is selected by no pattern: the legalizer expands a
         // constant one to a pool load (`ExpandBUILD_VECTOR`) and any other
         // through the stack (`ExpandVectorBuildThroughStack`). DEVIATE X86V3
-        // (owner x86-m64, exit 2026-12-31):
+        // (owner x86-m64, exit 2027-03-31):
         // `X86TargetLowering::LowerBUILD_VECTOR`
         // and `lowerVECTOR_SHUFFLE` are ported for the forms the cells needed;
         // the rest (`LowerBuildVectorv16i8`, `LowerBuildVectorAsInsert`, the
@@ -1367,7 +1367,7 @@ impl TargetLowering {
         );
         // The product and the wide minima and maxima stay `expandVecReduce`:
         // the spilled lanes folded as scalars. DEVIATE X86V4 (owner x86-m64,
-        // exit 2026-12-31 or when the port of `ExpandReductions`'s
+        // exit 2027-03-31 or when the port of `ExpandReductions`'s
         // `getShuffleReduction` for them lands; measured 2026-12-01: no
         // kernel in the 31 native programs at O2/O3): the pin shuffles those
         // too (a vector multiply, `pcmpgt` and blend steps).

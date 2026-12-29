@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/simplifylibcalls.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/simplifylibcalls.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/simplifylibcalls.rs sha256:178df5fdef72de7f4f0e0179ff3495bf952ae8736a2c62f7c43a0f52b655efcf -->
+<!-- src: crates/opt/llrm-transforms/src/simplifylibcalls.rs sha256:233562e58e802d99922f1639c0fee69448c6f25491723000eeb96810c932163b -->
 
 # simplifylibcalls
 
@@ -18,9 +18,10 @@ A direct call whose callee is a library function by name and prototype
 constant string: an empty format is dropped, a one-character one becomes
 `putchar`, `"%s"` of a constant, `"%c"`, `"%s\n"` and a format ending in
 `\n` without `%` become `putchar` or `puts` (the new string goes in a
-private `str.N` table). `fprintf` of a format without `%` is `fwrite`,
-of `"%c"` `fputc`, of `"%s"` `fputs`; `fputs` of a constant string is
-`fwrite` (not at `optsize`); `fwrite` of one byte is `fputc`, of none is
+private `str.N` table). `fprintf` of a format without `%` is `fwrite`
+(`fputs` at `optsize`), of `"%c"` `fputc`, of `"%s"` `fputs`; `fputs` of a
+constant string is `fwrite` (not at `optsize`); `fwrite` of one byte is
+`fputc`, of none is
 0. All but the empty format and the empty `fwrite` need the result unused.
 `strcmp`, `strncmp`, `memcmp` and `bcmp` of constant arrays fold to their
 order, `strcmp("", p)` and `strcmp(p, "")` to the first byte,
@@ -44,9 +45,9 @@ the compile states it. `strlen` of a constant string is its length, of a
 - D1: `puts`, `putchar`, `fwrite`, `fputc`, `fputs`, `memcmp`, `bcmp` and
   the math routines (`exp`, `exp2`, `ldexp`, `sqrt` and the `float` forms
   the shrinks call) are formed only where the compile states them in
-  `Options::library`, as `strlen` is (loopidiom D11), and so are
-  `llvm.exp2`, `llvm.exp10` and `llvm.ldexp`, which lower to a call of
-  theirs; the pin reads the triple. Exit: `Target::library` naming them.
+  `Options::library`, as `strlen` is (LIB-STATED), and so are `llvm.exp2`,
+  `llvm.exp10` and `llvm.ldexp`, which lower to a call of theirs; the pin
+  reads the triple. Exit: `Target::library` naming them.
 - D2: the other arms (`sprintf`, `snprintf`, the other `str*`, `memchr`, the
   math but `math.rs`'s) are untranslated, and so are
   `iprintf`/`__small_printf`, `optimizeErrorReporting` and the argument

@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 LAYERS = [
     ("support", ["llrm-env", "llrm-support", "llrm-alloc", "llrm-adt", "llrm-cgen", "llrm-buildstamp"]),
-    ("ir", ["llrm-mir", "llrm-lir", "llrm-hir", "llrm-lto"]),
+    ("ir", ["llrm-mir", "llrm-lir", "llrm-hir"]),
     ("analysis", ["llrm-analysis"]),
     ("transforms", ["llrm-transforms", "llrm-sroa-poc", "llrm-gpl-gcc"]),
     (
@@ -20,7 +20,7 @@ LAYERS = [
         [
             "llrm-object", "llrm-debug", "llrm-dwarf", "llrm-omf", "llrm-elf",
             "llrm-coff", "llrm-codeview", "llrm-macho", "llrm-target", "llrm-iselgen",
-            "llrm-peepgen",
+            "llrm-peepgen", "llrm-lto",
         ],
     ),
     ("codegen", ["llrm-codegen", "llrm-dagisel", "llrm-dagisel-gen", "llrm-sdag", "llrm-spike-mf"]),

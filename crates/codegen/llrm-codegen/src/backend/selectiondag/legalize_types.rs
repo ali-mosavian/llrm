@@ -2414,9 +2414,8 @@ impl<'a> TypeLegalizer<'a> {
                 // `PromoteIntOp_BITCAST`: through a stack slot, the operand
                 // stored as its own type and loaded as the result's (a boolean
                 // vector is stored as the packed integer). DEVIATE BOOLVEC-CAST
-                // (owner x86-m64, exit 2026-12-31, row BOOLVEC-CAST): the pin
-                // gets the broadcast and `pcmpeqb` idiom here; ours reads the
-                // lanes back one by one.
+                // (owner x86-m64, exit 2027-03-31, row BOOLVEC-CAST): a phi
+                // of two casts takes more instructions than the pin's.
                 let src = self.dag.operand(node, 0);
                 let out = self.dag.value_type(node);
                 let (slot, store, cell) = self.store_to_slot(src);

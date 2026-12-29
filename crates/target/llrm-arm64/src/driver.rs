@@ -272,20 +272,12 @@ fn merged_globals(
 }
 
 /// The routines the C link of this target resolves, by their IR names (the
-/// object writer decorates them): what `SimplifyLibCalls` may form. The math
-/// routines are those the target's library has, by the name it calls them.
+/// object writer decorates them): those of a hosted library the target's has,
+/// by the name it calls them.
 fn c_library(program: &Program) -> Vec<llrm_mir::libfunc::Routine> {
-    use llrm_mir::libfunc::{Generic, HOSTED_COMPARE, HOSTED_MATH, Routine, TargetLibraryInfo};
-    let names = ["puts", "putchar", "fwrite", "fputc", "fputs"].into_iter().chain(HOSTED_COMPARE);
+    use llrm_mir::libfunc::{Generic, Routine, TargetLibraryInfo, hosted};
     let library = program.target.library().unwrap_or_else(|| std::rc::Rc::new(Generic::for_pointer(64)));
-    let mut routines = Routine::stated(names, str::to_owned, 0);
-    routines.extend(Routine::named_by(
-        &TargetLibraryInfo::new(&*library),
-        HOSTED_MATH.iter().copied(),
-        str::to_owned,
-        0,
-    ));
-    routines
+    Routine::named_by(&TargetLibraryInfo::new(&*library), hosted(), str::to_owned, 0)
 }
 
 /// `name` through the DAG path: the pin's table and the shared stages.

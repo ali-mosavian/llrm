@@ -454,8 +454,8 @@ impl llrm_target::Target for M64 {
                             // DEVIATE MEMSET-GAP (owner x86-m64,
                             // exit 2027-03-31): see Tuning.
                             memset_gap_merge_at_size: true,
-                            // DEVIATE LFTR-SIZE (owner x86-m64): see Tuning.
-                            lftr_size_budget: 1,
+                            // DEVIATE LFTR-SIZE: see Tuning.
+                            size_expansion_budget: 1,
                             // DEVIATE IPRA-OS-TRIAL (owner x87, exit
                             // 2027-03-24): see Tuning.
                             ipra_trial_at_size: true,
@@ -566,7 +566,7 @@ impl llrm_target::Target for M64 {
                             // 2027-03-31): see Tuning.
                             carry_slot_indexes: false,
                             // DEVIATE LSR-CONST (owner x86-m64, exit
-                            // 2026-12-31): see Tuning.
+                            // 2027-03-31): see Tuning.
                             lsr_constant_setup_is_one: true,
                             // DEVIATE BACKTHREAD-REL (owner x86-m64, exit
                             // 2027-02-15): see Tuning.

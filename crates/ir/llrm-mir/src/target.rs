@@ -568,7 +568,7 @@ pub struct Tuning {
     /// wide (`slots::width_rule_allows`); false: the pin's `ColorSlot`,
     /// which shares any two slots whose ranges do not overlap.
     pub slots_loop_width_rule: bool,
-    /// DEVIATE LSR-CONST (owner x86-m64, exit 2026-12-31): a constant in a
+    /// DEVIATE LSR-CONST (owner x86-m64, exit 2027-03-31): a constant in a
     /// formula's setup costs one, as in LLVM 20.1.8 (`getSetupCost`); the pin
     /// charges it by `getIntImmCost` (a free 0 costs nothing), which makes
     /// `{0,+,1}` beat `{-1,+,1}` where clang 20 keeps the post-incremented
@@ -806,15 +806,10 @@ pub struct Tuning {
     /// and then `bar` into that copy meet the constants together, as the
     /// pin's callee-first order gives. One round.
     pub inline_chain_trial: bool,
-    /// DEVIATE LFTR-SIZE (owner x86-m64, exit 2027-03-10, row LFTR-SIZE, or
-    /// when the pin's is no larger on QB m64 Os whole bytes; measured
-    /// 2026-12-01 at 8839355d1e, the pin's minus ours: QB m64 Os whole +142
-    /// B): the operations `IndVarSimplify`'s test replacement may spend on
-    /// a loop's exit limit in a function built for size
-    /// (`Tti::lftr_expansion_budget`; the pin's `SCEVCheapExpansionBudget`
-    /// is 4). gcc keeps `i < n` where the zero-test form needs `smax(n, 1)`
-    /// (fib `k`: cmp, mov, cmovl = 8 B before the loop).
-    pub lftr_size_budget: u32,
+    /// DEVIATE LFTR-SIZE:
+    /// [`Tti::cheap_expansion_budget`](crate::tti::Tti::cheap_expansion_budget)
+    /// of a function built for size.
+    pub size_expansion_budget: u32,
     /// DEVIATE LSR-SIZE-M32 (owner x86-m32, exit 2027-03-13; measured ablation
     /// 2026-12-01, stamp 4d95b42c51: dropping it: QB m32 Os whole +107 B (29
     /// modules larger, 10 smaller); re-measure by 2027-01-14): see
@@ -1255,7 +1250,7 @@ impl Tuning {
         inline_size_guard_yields_to_inlinehint: false,
         memset_gap_merge_at_size: false,
         inline_chain_trial: false,
-        lftr_size_budget: 4,
+        size_expansion_budget: crate::tti::SCEV_CHEAP_EXPANSION_BUDGET,
         lsr_size_order: false,
         vector_float_costs: false,
         interleave_groups: false,

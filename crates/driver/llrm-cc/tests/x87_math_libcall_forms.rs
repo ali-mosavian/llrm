@@ -209,8 +209,9 @@ const EXP2_OF_AN_INT: [(&str, &[&str], &[&str]); 7] = [
     // -ffreestanding: `exp2` is no library call, `llvm.exp2` still folds.
     ("x86_16-dos", &["exp2", "exp2"], &[]),
     ("arm64-linux", &["exp2", "exp2"], &["ldexp", "ldexp"]),
+    // Called `exp2` until the driver stated the hosted library's `ldexp`.
+    ("m68k-68000", &["ldexp", "ldexp"], &["ldexp", "ldexp"]),
     // The compile states no `ldexp`.
-    ("m68k-68000", &["exp2", "exp2"], &["exp2", "exp2"]),
     ("6502-cc65", &["exp2", "exp2"], &["exp2", "exp2"]),
     ("z80-sdcc", &["exp2", "exp2"], &["exp2", "exp2"]),
 ];

@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-analysis/src/vectorutils.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-analysis/src/vectorutils.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-analysis/src/vectorutils.rs sha256:68c4af85b54dc15059ce4c034160bc53448a97f561060eabed52233bad870ece -->
+<!-- src: crates/opt/llrm-analysis/src/vectorutils.rs sha256:b396bbac57da3af38b0d891480e4d5e39fee50436e0286338e9e3b31a74b7aa1 -->
 
 # vectorutils
 
@@ -27,4 +27,4 @@ analysis must order) and `LoopVectorizationLegality` (the call arm of
   vector function mappings exist.
 
 ## Used by
-Named by `loopaccessinfo`, `loopvectorizelegality`, `slpcompatibility`, `slptree`, `vector`.
+Named by `loopaccessinfo`, `loopvectorizelegality`, `slptree`, `vector`.

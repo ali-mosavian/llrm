@@ -129,7 +129,7 @@ impl LoopIdiomRecognize {
 
     /// Whether the function carries `optsize`, whatever
     /// `use_lir_code_size_heurs`.
-    fn apply_code_size_heuristics_attr(
+    pub(super) fn apply_code_size_heuristics_attr(
         &self,
         run: &Run,
     ) -> bool {

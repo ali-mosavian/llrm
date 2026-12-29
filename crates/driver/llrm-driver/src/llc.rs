@@ -150,9 +150,15 @@ fn bound(
 }
 
 /// `llrm-llc [-O<n>] [-m<bits>] [-march=CPU] [-S] [-o OUT] FILE.ll`: exit
-/// status 0, 1 on a refusal, 2 on bad arguments.
-pub fn main(argv: &[String]) -> i32 {
+/// status 0, 1 on a refusal, 2 on bad arguments. `build` names this compiler
+/// in the IR `-flto` leaves in an object.
+pub fn main(
+    argv: &[String],
+    build: &str,
+) -> i32 {
     let mut flags = Flags::default();
+    // What a unit keeps of the command line.
+    let mut words = Vec::new();
     let mut source = None;
     let mut dump = None;
     let mut at = 0;
@@ -172,8 +178,9 @@ pub fn main(argv: &[String]) -> i32 {
             at += 1;
             continue;
         }
+        let first = at;
         match flags.take(argv, &mut at) {
-            Ok(true) => {}
+            Ok(true) => words.extend_from_slice(&argv[first..=at]),
             Ok(false) if !argv[at].starts_with('-') && source.is_none() => source = Some(argv[at].clone()),
             Ok(false) => {
                 eprintln!("llrm-llc: unrecognized argument {}", argv[at]);
@@ -190,7 +197,8 @@ pub fn main(argv: &[String]) -> i32 {
         eprintln!("usage: llrm-llc [-O2] [-m64] [-S] [-o OUT] FILE.ll");
         return 2;
     };
-    match compile(&flags, Path::new(&source), dump.as_deref()) {
+    let unit = flags.lto.then_some(Carried { words: &words, build });
+    match compile(&flags, Path::new(&source), dump.as_deref(), unit) {
         Ok(()) => 0,
         Err(why) => {
             eprintln!("llrm-llc: {why}");
@@ -447,9 +455,32 @@ pub fn unit(
     name: &str,
 ) -> Result<Unit, String> {
     let lowered = lowered(&taken(words)?, text, name)?;
-    // The functions `-fno-inline=` names say so themselves by now.
-    let options = words.iter().filter(|word| !word.starts_with("-fno-inline=")).cloned().collect();
-    Ok(Unit { triple: lowered.triple, options, module: lowered.module })
+    Ok(Unit { triple: lowered.triple, options: kept(words), module: lowered.module })
+}
+
+/// The options of `words` that a unit keeps: not what names or shapes this
+/// one output, nor the functions `-fno-inline=` names, which say so themselves
+/// by now.
+fn kept(words: &[String]) -> Vec<String> {
+    let mut kept = Vec::new();
+    let mut words = words.iter();
+    while let Some(word) = words.next() {
+        match word.as_str() {
+            "-o" | "--output" => drop(words.next()),
+            "-S" | "-flto" => {}
+            one if one.starts_with("-fno-inline=") || one.starts_with("--output=") => {}
+            _ => kept.push(word.clone()),
+        }
+    }
+    kept
+}
+
+/// What makes the unit an object carries: the backend's options and this
+/// compiler's name.
+#[derive(Clone, Copy)]
+pub(crate) struct Carried<'a> {
+    pub words: &'a [String],
+    pub build: &'a str,
 }
 
 /// The rest of the compile, of a unit read back.
@@ -759,8 +790,8 @@ fn refuse_weak(
 /// The driver's options for IR from the pinned clang: what the Watcom front
 /// end set for C, which `llrm-llc` now serves. The pin's float spills round to
 /// the type; the C runtime's library routines are called (`memcpy` as the
-/// convention spells it) and `strlen` is known where the convention is System
-/// V's (DEVIATE D11 of `pipeline::Options::library`).
+/// convention spells it), and the ones a pass may form are stated where the
+/// program's C library has them (LIB-STATED of `pipeline::Options::library`).
 fn options_for(
     bound: &Bound,
     flags: &Flags,
@@ -789,21 +820,17 @@ fn options_for(
             .filter_map(|one| one.as_str())
             .map(|name| (name.to_owned(), number, pattern.replace('*', name)))
             .collect();
-        // `strlen` where the convention is System V's (DEVIATE D11 of
-        // `pipeline::Options::library`); the compare routines there and
-        // wherever the object is ELF, whose C library is a hosted one (`bcmp`
-        // is not in Watcom's or DOS's), as are the math routines.
+        // An ELF object's C library is a hosted one. Another's under System
+        // V's convention is the runtime of a flat DOS program, with `strlen`
+        // and the compare routines alone; Watcom's has no `bcmp`.
         let sysv = default.cc.as_deref() == Some("sysv") && default.symbol.contains_key(format);
         let hosted = format == "elf";
         let mut stated: Vec<&'static str> = Vec::new();
-        if sysv {
-            stated.push("strlen");
-        }
-        if sysv || hosted {
-            stated.extend(llrm_mir::libfunc::HOSTED_COMPARE);
-        }
         if hosted {
-            stated.extend(llrm_mir::libfunc::HOSTED_MATH);
+            stated.extend(llrm_mir::libfunc::hosted());
+        } else if sysv {
+            stated.push("strlen");
+            stated.extend(llrm_mir::libfunc::HOSTED_COMPARE);
         }
         options.pipeline.library =
             llrm_mir::libfunc::Routine::stated(stated, |name| pattern.replace('*', name), number);
@@ -968,44 +995,53 @@ mod options_tests {
         );
         let symbols: Vec<_> = sysv.pipeline.library.iter().map(|routine| routine.symbol.as_str()).collect();
         assert_eq!(symbols, ["_strlen", "_memcmp", "_bcmp"]);
-        // x86-64 Linux: `memcmp` and `bcmp` (`memcmp(p, q, n) == 0` stayed a
-        // `memcmp` call there) and the math routines; its `strlen` is not
-        // stated. A DOS object states none: Watcom's library has no
-        // `bcmp`.
+        // x86-64 Linux: a hosted library, all of them. Its `strlen` and
+        // `puts` were left out: a loop to a string's end and a `printf` of a
+        // plain line stayed as written, where the pin calls them.
         let long = options(&["-m64", "-mabi=sysv"], "elf");
         let symbols: Vec<_> = long.pipeline.library.iter().map(|routine| routine.symbol.as_str()).collect();
-        let hosted =
-            llrm_mir::libfunc::HOSTED_COMPARE.into_iter().chain(llrm_mir::libfunc::HOSTED_MATH.iter().copied());
-        assert_eq!(symbols, hosted.collect::<Vec<_>>());
+        assert_eq!(symbols, llrm_mir::libfunc::hosted().collect::<Vec<_>>());
     }
 }
 
-/// `built`, compiled from `text`, as the object of the source `file`.
+/// `built`, compiled from `text`, as the object of the source `file`, which
+/// carries `ir` to the link.
 pub(crate) fn written(
     flags: &Flags,
     text: &str,
     file: &str,
     built: &masm::Module,
     format: llrm_target::object::Format,
+    ir: Option<Vec<u8>>,
 ) -> Result<Vec<u8>, String> {
     let objects = bound(flags, without_triple(text).0.as_deref())?.target.objects();
-    objbuild::written_in(built, file, layout_of(flags, format), format, objects).map_err(|error| error.to_string())
+    objbuild::written_with(built, file, layout_of(flags, format), format, objects, ir)
+        .map_err(|error| error.to_string())
 }
 
 pub(crate) fn compile(
     flags: &Flags,
     source: &Path,
     dump: Option<&Path>,
+    carried: Option<Carried>,
 ) -> Result<(), String> {
     let text = std::fs::read_to_string(source).map_err(|error| format!("{}: {error}", source.display()))?;
     let name = source.file_stem().and_then(|one| one.to_str()).unwrap_or("module");
-    let (built, format) = compiled_dumping(flags, &text, name, dump)?;
+    let mut lowered = lowered(flags, &text, name)?;
+    let ir = carried.map(|Carried { words, build }| {
+        let unit =
+            Unit { triple: lowered.triple.take(), options: kept(words), module: std::mem::take(&mut lowered.module) };
+        let ir = unit.write(build);
+        (lowered.triple, lowered.module) = (unit.triple, unit.module);
+        ir
+    });
+    let (built, format) = built(lowered, name, dump)?;
     let output = flags.output.clone().unwrap_or_else(|| source.with_extension(if flags.assembly { "s" } else { "o" }));
     let file = source.file_name().and_then(|one| one.to_str()).unwrap_or_default();
     if flags.assembly {
         write_output(&output, masm::text(&built).map_err(|error| error.to_string())?)
     } else {
-        write_output(&output, written(flags, &text, file, &built, format)?)
+        write_output(&output, written(flags, &text, file, &built, format, ir)?)
     }
     .map_err(|error| error.to_string())
 }

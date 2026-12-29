@@ -139,13 +139,6 @@ pub struct VectorTy {
     pub count: u32,
 }
 
-/// See [`Tti::instruction_bytes`]: only their ratio is read.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct InstructionBytes {
-    pub scalar: i64,
-    pub vector: i64,
-}
-
 /// The element instruction `getVectorInstrCost` prices.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum LaneOp {
@@ -762,6 +755,9 @@ pub enum InvariantSink {
     Never,
 }
 
+/// `SCEVCheapExpansionBudget`: its `cl::opt` default.
+pub const SCEV_CHEAP_EXPANSION_BUDGET: u32 = 4;
+
 /// The target a cost is for.
 pub trait Tti {
     /// The implementation's name, for what reports which target priced a
@@ -1152,13 +1148,6 @@ pub trait Tti {
     /// code.
     fn slp_priced(&self) -> bool {
         false
-    }
-
-    /// The bytes of a common scalar and of a common vector instruction.
-    /// `CostKind::CodeSize` counts instructions, which says nothing of bytes
-    /// where the two differ.
-    fn instruction_bytes(&self) -> InstructionBytes {
-        InstructionBytes { scalar: 1, vector: 1 }
     }
 
     /// Whether `ISD::FMA` is legal, so `getIntrinsicInstrCost` of `fmuladd`
@@ -3187,6 +3176,17 @@ pub trait Tti {
         kind: CostKind,
     ) -> Cost;
 
+    /// `getIntrinsicInstrCost` of `smax(x, 0)` or `smin(x, 0)`, which
+    /// `SCEVExpander` prices as the compare and the select of any minimum
+    /// or maximum. A target with an instruction for it says so.
+    fn zero_clamp_cost(
+        &self,
+        ty: Ty,
+        kind: CostKind,
+    ) -> Cost {
+        Cost::of(self.cmp_sel_cost(CmpSel::ICmp, ty, kind).value + self.cmp_sel_cost(CmpSel::Select, ty, kind).value)
+    }
+
     /// `getCmpSelInstrCost` with the comparison's predicate, which some targets
     /// price by (AArch64: an `fcmp one` or `ueq` takes two conditions). Callers
     /// that know the predicate ask this; by default it is `cmp_sel_cost`.
@@ -3745,6 +3745,14 @@ pub trait Tti {
         true
     }
 
+    /// Beyond the pin: how many values a function built for size keeps across a
+    /// `strlen` that replaces a loop, where no other call has them saved
+    /// already (`LoopIdiomRecognize`). Each is a register saved and restored;
+    /// the loop keeps it where it is. The pin forms the call for any number.
+    fn strlen_idiom_saves_at_optsize(&self) -> usize {
+        1
+    }
+
     /// `Tuning::fills_pattern_at_speed`: isel fills a word or dword pattern
     /// itself (`rep stosw`/`rep stosd`), so the pass forms it and no pre-ISel
     /// store loop is made.
@@ -3936,15 +3944,20 @@ pub trait Tti {
         false
     }
 
-    /// A target's value of the pin's `cl::opt` `SCEVCheapExpansionBudget`
-    /// (default 4), for a function built for size or not: the operations
-    /// `IndVarSimplify`'s test replacement may spend on a loop's exit limit.
+    /// The pin's `cl::opt` `SCEVCheapExpansionBudget`, for a function built for
+    /// size or not: the operations `IndVarSimplify` may spend on a loop's exit
+    /// limit or on a value read after the loop.
     /// [pin](https://github.com/llvm/llvm-project/blob/d1106deb71cc/llvm/lib/Transforms/Utils/ScalarEvolutionExpander.cpp#L41)
-    fn lftr_expansion_budget(
+    ///
+    /// DEVIATE LFTR-SIZE (owner arm64, exit 2027-03-10, row LFTR-SIZE, or when
+    /// the pin's 4 is no larger): x86-m32, x86-m64 and arm64 spend one
+    /// operation at size. A second one (`smax(n, 1)` is a compare and a
+    /// select) is more code than the counter it replaces.
+    fn cheap_expansion_budget(
         &self,
         _optsize: bool,
     ) -> u32 {
-        4
+        SCEV_CHEAP_EXPANSION_BUDGET
     }
 
     /// `isNumRegsMajorCostOfLSR`.
