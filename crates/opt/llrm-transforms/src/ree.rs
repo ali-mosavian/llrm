@@ -21,7 +21,9 @@
 //! RTL after it: the arms are loads and constants, which isel selects as one
 //! extending load and an immediate. Row `REE-D1`; review 2027-01-14.
 //!
-//! DEVIATE WIDE-CMP-REE x86-m16 2027-01-14: a load arm read by a compare is
+//! DEVIATE WIDE-CMP-REE (owner x86-m16, exit 2027-03-31; off minus on,
+//! measured 2026-12-29: 1 of 152 m16 bench cells changes, grep~bounds C -O2
+//! +9.7% clocks and +4 B, -Os +9.3% and +24 B): a load arm read by a compare is
 //! left where `Tti::wide_compare_dear` says the wide compare costs more (x86
 //! real mode, 32-bit: an operand-size prefix). gcc's `ree` runs after isel,
 //! where the compare stays narrow; here the extension beside the load lets

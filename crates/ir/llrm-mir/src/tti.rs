@@ -1903,8 +1903,8 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE PACK-PUSH (beyond the pin, owner x86-m16, review 2027-01-14,
-    /// exit 2027-03-13): at a size build a dword joined from two word
+    /// DEVIATE PACK-PUSH (beyond the pin, owner x86-m16, exit 2027-03-13):
+    /// at a size build a dword joined from two word
     /// registers (a `long` in `dx:ax`) is `push hi; push lo; pop r32`, 4
     /// bytes against `shl`/`shrd`'s 9, two clocks more on the 486. The pin's
     /// size-over-speed push/pop is `MOV32ImmSExti8`
