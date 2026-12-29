@@ -199,6 +199,8 @@ pub struct Tuned {
     pub split_paths: bool,
     /// `Tti::avoids_cold_outer_addrec_expansion`.
     pub cold_outer_chrec: bool,
+    /// `Tti::memset_gap_merge_at_size`.
+    pub joins_memsets_across_gaps: bool,
 }
 
 use llrm_mir::tti;
@@ -232,6 +234,8 @@ pub struct Flagged {
     pub wide_compare_dear: bool,
     pub split_paths: bool,
     pub cold_outer_chrec: bool,
+    /// `Tti::memset_gap_merge_at_size`.
+    pub joins_memsets_across_gaps: bool,
 }
 
 impl llrm_mir::tti::Tti for Flagged {
@@ -273,6 +277,10 @@ impl llrm_mir::tti::Tti for Flagged {
 
     fn fills_pattern_at_speed(&self) -> bool {
         self.fills_pattern_at_speed
+    }
+
+    fn memset_gap_merge_at_size(&self) -> bool {
+        self.joins_memsets_across_gaps
     }
 
     fn string_runs_at_speed(&self) -> bool {
@@ -510,7 +518,8 @@ impl llrm_mir::target::Machine for Tuned {
             || self.ext_loads_free
             || self.wide_compare_dear
             || self.split_paths
-            || self.cold_outer_chrec)
+            || self.cold_outer_chrec
+            || self.joins_memsets_across_gaps)
             .then(|| {
                 std::rc::Rc::new(Flagged {
                     exit_ne: self.exit_ne,
@@ -535,6 +544,7 @@ impl llrm_mir::target::Machine for Tuned {
                     wide_compare_dear: self.wide_compare_dear,
                     split_paths: self.split_paths,
                     cold_outer_chrec: self.cold_outer_chrec,
+                    joins_memsets_across_gaps: self.joins_memsets_across_gaps,
                 }) as _
             })
     }
