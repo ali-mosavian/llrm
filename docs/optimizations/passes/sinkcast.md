@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/sinkcast.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/sinkcast.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/sinkcast.rs sha256:86e7603c57de5d163a18d5b8e94ee2951337e69e7a8d8a7424e5ed35bc152f1b -->
+<!-- src: crates/opt/llrm-transforms/src/sinkcast.rs sha256:2ee54f2e7bac64de2331df4409080e4d35606ec66ea31213665024643c829d0c -->
 
 # sinkcast
 
@@ -29,13 +29,14 @@ MIRROR: `SinkCast`, the two entry conditions, the promotion of a narrow
 integer to the register that holds it. The pin leaves the address-space
 cast alone (a free one is a target's: x86 has none).
 
-DEVIATE SD220 (real mode): a segment made a far pointer (`addrspacecast`
-from the segment space to the far or huge one) is sunk too. Far pointers
-are ours, the pin has no such cast: its offset is the constant 0, and
-left in one block the halves cross every block edge in registers
-(`xor ebx, ebx` and a base register per store, deedlines COPPER +398 B).
-Owner w12. Exit: a `isFreeAddrSpaceCast` hook on the target. Review
-2026-12-10.
+DEVIATE SD220 (owner x86-m16, exit 2027-03-13, re-measure by 2027-01-14,
+cost +112 B Os m16; row SD220): a segment made a far pointer
+(`addrspacecast` from the segment space to the far or huge one) is sunk
+too. Far pointers are ours, the pin has no such cast: its offset is the
+constant 0, and left in one block the halves cross every block edge in
+registers (`xor ebx, ebx` and a base register per store). Measured
+2026-12-28 at 3666dde7a6, off minus on: deedlines +183 B code. Goes when
+the target has a `isFreeAddrSpaceCast` hook.
 
 DEVIATE SD611 m16 2027-01-16 (exit: a pair `EVT`): a cast that makes a
 selector:offset pointer (`DataLayout::is_pair`) is not a noop, where the

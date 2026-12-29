@@ -197,6 +197,34 @@ fn an_unsigned_overflow_op_the_target_expands_is_the_wrapped_op_and_a_compare() 
     assert_eq!(overflow(ISD::UAddO, Some(0xFFFF)), (CondCode::SetNe, ISD::Register, true, false));
 }
 
+/// A `UADDO_CARRY` or `USUBO_CARRY` the target expands was refused ("convert
+/// node to libcall", m68k `smul.fix` at -O0, which `expandMUL_LOHI` builds on
+/// the half type). `ExpandNode`: the wrapped operation, the carry applied to
+/// it, and the overflow of either step.
+#[test]
+fn an_unsigned_carry_op_the_target_expands_is_two_wrapped_ops_and_two_compares() {
+    let i16 = EVT::Simple(MVT::I16);
+    let mut tli = TargetLowering::empty(TargetLoweringInfo::x86_32());
+    for op in [ISD::UAddOCarry, ISD::USubOCarry] {
+        tli.set_operation_action(op, MVT::I16, Action::Expand);
+    }
+    for (op, wrapped) in [(ISD::UAddOCarry, ISD::Add), (ISD::USubOCarry, ISD::Sub)] {
+        let mut dag = dag();
+        let (a, b, carry) = (dag.get_register(i16, 1), dag.get_register(i16, 2), dag.get_register(EVT::I8, 3));
+        let both = dag.get_node_multi(op, &[i16, EVT::I8], &[a, b, carry]);
+        let sum = SDValue { node: both.node, res: 0 };
+        let flag = SDValue { node: both.node, res: 1 };
+        let flag = dag.get_zext_or_trunc(flag, i16);
+        let root = dag.get_node(ISD::BuildPair, EVT::I32, &[sum, flag]);
+        dag.set_root(root);
+        DagLegalizer::new(&mut dag, &tli, &mut NoHooks).run().unwrap();
+        let reached = super::wide_shifts::reachable_opcodes(&dag, dag.get_root());
+        assert!(reached.contains(&wrapped), "{op:?}: no {wrapped:?} left");
+        assert!(reached.contains(&ISD::Or), "{op:?}: the two overflows are not joined");
+        assert!(!reached.contains(&op), "{op:?} survived");
+    }
+}
+
 /// A `UMulO` the target expands was refused next ("convert node to libcall",
 /// Z80 `overflow_builtins`). `expandMULO`: by a power of two a shift and its
 /// shift back compared with the operand; otherwise the high half of the

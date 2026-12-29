@@ -1,7 +1,7 @@
 // RUN: llrm-cc %s -mabi=regparm3 {-O2 | -Os} -march=i486 -fno-inline-functions -S -o /dev/stdout
 // Loops people write that are one string move, and look-alikes that are not.
 // DEVIATE: at -Os a copy whose length is known only at run time stays a loop when the split `rep movs` is more bytes
-// (no libc memcpy to call; loopidiom `variable_copy_pays`, 08ceb5c21): copy, scroll_up, scroll_down, block and the copy of two_stores are loops there.
+// (no libc memcpy to call; loopidiom `copy_pays`, 08ceb5c21): copy, scroll_up, scroll_down, block and the copy of two_stores are loops there.
 // CHECK-LABEL: {{_copy(@3)?}} proc
 // CHECK[-O2]: rep movsd
 // CHECK[-Os]: dec ax
@@ -22,7 +22,7 @@
 // CHECK-LABEL: {{_palette(@3)?}} proc
 // DEVIATE: the pin leaves a variable 16-bit fill a loop (no memset_pattern off Darwin, LoopIdiomRecognize.cpp L1214 at
 // d1106deb71cc); llrm forms `rep stosw` where the target's table prices it under the loop: clocks at speed, bytes at -Os
-// (loopidioms.rs `_pays`). The check takes either: at -O2 the loop counts up to the bound (`jb`), at -Os down (`dec ax`).
+// (loopidiom/price.rs). The check takes either: at -O2 the loop counts up to the bound (`jb`), at -Os down (`dec ax`).
 // CHECK: {{rep stosw|dec ax|jb}}
 // CHECK: {{_palette(@3)?}} endp
 // CHECK-LABEL: {{_block(@3)?}} proc
@@ -37,7 +37,7 @@
 // CHECK: {{_changed(@3)?}} endp
 // The pin (clang d1106deb71cc -O2 -m32 -march=i486) distributes it into llvm.memset (c) and llvm.memcpy (a <- b), as LoopIdiomRecognize does a loop of
 // independent stores: two string moves, not none.
-// At -Os the loop of two_stores stays one loop (loopidioms `fills_pay`, 6af0a022f): the copy keeps the zero store beside it. m16 copy_idioms.c -Os
+// At -Os the loop of two_stores stays one loop (loopidiom `fill_pays`): the copy keeps the zero store beside it. m16 copy_idioms.c -Os
 // 281 -> 268 B; per element the loop is 8 cycles on the i486 table against 9 for `rep stosb` plus the copy loop (estimate, no bench).
 // CHECK-LABEL: {{_two_stores(@3)?}} proc
 // At -O2 LG2 counts the index up to zero (`neg si`, `add si, 2; jne`): one instruction less per element than the index beside `dec ax`.

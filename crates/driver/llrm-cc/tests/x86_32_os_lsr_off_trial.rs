@@ -1,7 +1,8 @@
 //! LSR-OFF-TRIAL: at -Os the module is built again without LoopStrengthReduce
 //! where it rewrote a loop, and the smaller object kept. QB `dev_text_scroll`
 //! (m32): the row address of the fill loop became a pointer carried by the
-//! outer loop, +28 B against the loop as written. Needs `LLRM_LLC`.
+//! outer loop, +28 B against the loop as written, +16 B now that the row is one
+//! `rep stosw`. Needs `LLRM_LLC`.
 
 #[path = "common/scratch.rs"]
 mod scratch;
@@ -41,7 +42,7 @@ fn scroll_bytes(
 #[test]
 fn a_row_pointer_lsr_carries_in_the_outer_loop_is_not_kept_at_os_where_it_grows_the_object() {
     let (kept, trial_off) = (scroll_bytes("-Os", false), scroll_bytes("-Os", true));
-    assert!(kept + 20 <= trial_off, "the loop as written is 28 B smaller: trial {kept} B, without it {trial_off} B");
+    assert!(kept + 16 <= trial_off, "the loop as written is 16 B smaller: trial {kept} B, without it {trial_off} B");
 }
 
 /// The trial is a size one: at -O2 the pass's choice stands.

@@ -157,9 +157,10 @@ pub(crate) fn add_memory_checks(
     ic: u32,
 ) -> Result<Option<MemChecks>, &'static str> {
     let term = rw.function.terminator(preheader).expect("a terminated preheader");
-    // The checks are made before the terminator, after the existing
-    // instructions.
-    let existing = rw.function.iter_block(preheader).count() - 1;
+    // The checks are made before the terminator, but the cast of a pointer goes
+    // behind its definition: they start after the last instruction there now,
+    // not after as many.
+    let last = rw.function.prev_in_block(term);
     let mut exp = Expander::new("scev.check");
     let conflict = match rtc.diff_checks() {
         Some(diff) => rw.add_diff_runtime_checks(&mut exp, term, diff, vf, ic),
@@ -176,7 +177,11 @@ pub(crate) fn add_memory_checks(
     if let Some(value) = constant_int(rw.context, conflict) {
         return if value == 0 { Ok(None) } else { Err("the memory checks always conflict") };
     }
-    let first = rw.function.iter_block(preheader).nth(existing).unwrap_or(term);
+    let first = match last {
+        Some(last) => rw.function.next_in_block(last),
+        None => rw.function.iter_block(preheader).next(),
+    };
+    let first = first.unwrap_or(term);
     Ok(Some(MemChecks { first, conflict }))
 }
 

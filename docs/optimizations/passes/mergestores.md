@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/mergestores.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/mergestores.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/mergestores.rs sha256:ddc95f8a9674ca2902bd8a4972d5914371dc83218ae4314fbafdecef0080d042 -->
+<!-- src: crates/opt/llrm-transforms/src/mergestores.rs sha256:eeb7cf17a34ea373c3d1d9ae30053b7adb21380abf6a6526606594d09caddb05 -->
 
 # mergestores
 
@@ -69,7 +69,7 @@ A struct of two words copied field by field in 16-bit code is a dword load
 and a dword store.
 
 ## Runs
-In `loopidioms::Merge`, after the scalar passes have settled.
+In `Merge`, after the scalar passes have settled.
 
 ## Used by
-`loopidioms::Merge`.
+The `merge@818` slot of `pipeline`.
