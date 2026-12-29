@@ -321,11 +321,6 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // +1533 B and +0.5 M clk.
         inline_size_bytes: true,
         inline_o1_unit_bytes_milli: 1000,
-        speed_inline_milliclocks_per_byte: per_byte,
-        // The rate binds under m32's own bar (-O1) and refuses nothing under
-        // the pin's: `strg_alloc` read 151 B against 22 clk saved at its
-        // static frequency and ran 1.03M times in QB strings -O2.
-        speed_inline_rate_cuts_under_bar: false,
         sdiv_by_magnitude: true,
         call_sequence_fixed_clocks: costs.call + costs.return_,
         call_sequence_argument_clocks: costs.argument,
@@ -400,9 +395,6 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // one: no bar matches it. Owner x86-m32; exit 2026-12-10: the
         // estimate becomes gcc's own size count.
         recursive_edge_growth: Some((22, 22)),
-        // REC-2: what the copies may add. Measured 2026-12-29: at two copies
-        // deep, 150 at -O2 makes the same bytes in every program.
-        recursive_inlining_growth: Some((450, 150)),
         // DEVIATE REC-7 (owner m32, exit 2027-03-13; measured #7462 2026-11-05:
         // m32 -O3 rectwo gate +674,770 -> -88,836 clk, recchop +59 -> -800 B;
         // re-measure by 2027-01-14): depth 2 at -O2 and -O3. rectwo -O2

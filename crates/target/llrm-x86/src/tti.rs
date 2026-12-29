@@ -1372,14 +1372,6 @@ impl Tti for X86 {
         self.tuning.sdiv_by_magnitude
     }
 
-    fn speed_inline_rate_at_o1(&self) -> bool {
-        self.tuning.speed_inline_rate_at_o1
-    }
-
-    fn speed_inline_rate_cuts_under_bar(&self) -> bool {
-        self.tuning.speed_inline_rate_cuts_under_bar
-    }
-
     fn rotation_of_exiting_latch_when_guard_folds(&self) -> bool {
         self.tuning.rotate_exiting_latch_when_guard_folds
     }
@@ -1407,10 +1399,6 @@ impl Tti for X86 {
         self.tuning.callee_saved.map_or(0, |(scratch, preserved, clocks)| {
             (i64::try_from(peak).unwrap_or(i64::MAX) - scratch).clamp(0, preserved) * clocks
         })
-    }
-
-    fn speed_inline_milliclocks_per_byte(&self) -> i64 {
-        self.tuning.speed_inline_milliclocks_per_byte
     }
 
     fn inline_o1_unit_bytes_milli(&self) -> i64 {
@@ -1682,10 +1670,6 @@ impl Tti for X86 {
 
     fn recursive_edge_growth(&self) -> Option<(i64, i64)> {
         self.tuning.recursive_edge_growth
-    }
-
-    fn recursive_inlining_growth(&self) -> Option<(i64, i64)> {
-        self.tuning.recursive_inlining_growth
     }
 
     fn recursion_milliclocks_per_byte(&self) -> i64 {
