@@ -7,246 +7,194 @@ use llrm_mir::{GlobalId, GlobalKind, Linkage, Module};
 use llrm_support::hash::IndexMap;
 
 use crate::backend::{constpool, dataorder, globals, masm};
-use crate::hir::model;
 use crate::objectfile::module::Space;
-use crate::support::hash::HashMap;
 
-/// A module's data objects by segment, in the order they come, each by its
-/// global's name, which the pipeline keeps where it keeps the global; and
-/// the segments holding far objects, which stay out of the data group.
-pub struct Placed {
-    segments: Vec<(String, Vec<String>)>,
-    private: BTreeSet<String>,
-}
-
-impl Placed {
-    /// `hir`'s placement, `data` its objects' globals in `module`.
-    pub fn of(
-        module: &Module,
-        hir: &model::Module,
-        data: &HashMap<i64, GlobalId>,
-    ) -> Self {
-        let mut segments: Vec<(String, Vec<String>)> = Vec::new();
-        for object in &hir.data {
-            let (Some(segment), Some(name)) =
-                (&object.segment, data.get(&object.id).and_then(|&id| module.global(id).name.owned()))
-            else {
-                continue;
-            };
-            match segments.iter_mut().find(|(one, _)| one == segment) {
-                Some((_, names)) => names.push(name),
-                None => segments.push((segment.clone(), vec![name])),
-            }
+/// `built`'s data laid out: the default segment first, with the compiler's
+/// constants, then each a global of `module` states. Each variable aligned as
+/// `AsmPrinter::getGVAlignment` says (`globals::alignment`), public where
+/// external; each declared one an extern, near where it is in `data_space`.
+pub fn lay_out(
+    built: &mut masm::Module,
+    module: &Module,
+    data_space: u32,
+    far_bss: bool,
+    bss_begin: bool,
+    segment_bytes: Option<usize>,
+    size: bool,
+) -> Result<(), String> {
+    // Assembly's far segment, if any, is laid out again below with the
+    // rest.
+    let (default, items) = built.data.drain(..).next().ok_or("an assembled module without its data segment")?;
+    built.private.clear();
+    // What assembly adds to the globals' data, wherever its order put it
+    // (at -Os the pool goes among the variables): its constant pool
+    // and jump tables. The globals are laid out again below.
+    let mut pool: Vec<dataorder::Item> =
+        objects(items).into_iter().filter_map(|object| pool_item(object, size)).collect();
+    // The default segment, then each a global states, in the order they come;
+    // those of far objects stay out of the data group.
+    let mut segments = vec![(default, Vec::new())];
+    let mut far = BTreeSet::new();
+    for (at, global) in module.globals.iter().enumerate() {
+        let GlobalKind::Variable(variable) = &global.kind else { continue };
+        if variable.initializer.is_none() {
+            let size = if global.address_space == data_space { "byte" } else { "far-byte" };
+            built.externs.push((built.names[&(Space::External, at as i64)].clone(), size.to_owned()));
+            continue;
         }
-        let far =
-            hir.data.iter().filter(|one| matches!(
-                one.address,
-                model::AddressKind::Far | model::AddressKind::Huge
-            ));
-        Self { segments, private: far.filter_map(|one| one.segment.clone()).collect() }
+        let global_id = GlobalId(at as u32);
+        let Some(stated) = global.name.as_deref().and_then(|name| module.sections.get(name)) else {
+            segments[0].1.push(global_id);
+            continue;
+        };
+        if global.address_space != data_space {
+            far.insert(stated.clone());
+        }
+        match segments.iter_mut().skip(1).find(|(one, _)| one == stated) {
+            Some((_, members)) => members.push(global_id),
+            None => segments.push((stated.clone(), vec![global_id])),
+        }
     }
-
-    /// `built`'s data laid out: the default segment first, then each placed
-    /// one; the compiler's constants in `constants`, else the default. Each
-    /// variable aligned as `AsmPrinter::getGVAlignment` says
-    /// (`globals::alignment`), public where external; each declared one
-    /// an extern, near where it is in `data_space`.
-    pub fn lay_out(
-        &self,
-        built: &mut masm::Module,
-        module: &Module,
-        data_space: u32,
-        constants: Option<&str>,
-        bracketed: &[String],
-        far_bss: bool,
-        bss_begin: bool,
-        segment_bytes: Option<usize>,
-        size: bool,
-    ) -> Result<(), String> {
-        // Assembly's far segment, if any, is laid out again below with the
-        // rest.
-        let (default, items) = built.data.drain(..).next().ok_or("an assembled module without its data segment")?;
-        built.private.clear();
-        // What assembly adds to the globals' data, wherever its order put it
-        // (at -Os the pool goes among the variables): its constant pool
-        // and jump tables. The globals are laid out again below.
-        let mut pool: Vec<dataorder::Item> =
-            objects(items).into_iter().filter_map(|object| pool_item(object, size)).collect();
-        let placed: BTreeSet<&str> = self.segments.iter().flat_map(|(_, names)| names).map(String::as_str).collect();
-        let mut unplaced = Vec::new();
-        for (at, global) in module.globals.iter().enumerate() {
-            let GlobalKind::Variable(variable) = &global.kind else { continue };
-            if variable.initializer.is_none() {
-                let size = if global.address_space == data_space { "byte" } else { "far-byte" };
-                built.externs.push((built.names[&(Space::External, at as i64)].clone(), size.to_owned()));
-            } else if !global.name.as_deref().is_some_and(|name| placed.contains(name)) {
-                unplaced.push(GlobalId(at as u32));
+    built.externs.sort();
+    let layout = module.datalayout.as_deref().and_then(|text| llrm_mir::datalayout::DataLayout::parse(text).ok());
+    let mut bss: Vec<(String, Vec<GlobalId>)> = Vec::new();
+    let in_code: BTreeSet<String> = built
+        .code_data
+        .values()
+        .flat_map(|datums| crate::backend::codetables::labels(datums))
+        .map(str::to_owned)
+        .collect();
+    for (number, (segment, members)) in segments.into_iter().enumerate() {
+        // Segment 0 is the default; the others a frontend named, which
+        // LLVM would call a section: a stated alignment is kept exactly.
+        let placed_here = number != 0;
+        // What the image need not store (`stored_zero`): an object of zeros
+        // in far data, where the start-up zeroes far
+        // uninitialised data, in a segment of its own beside its segment.
+        let (zero, members): (Vec<GlobalId>, Vec<GlobalId>) = if far_bss && far.contains(&segment) {
+            members.into_iter().partition(|&global| stored_zero(module, global, &built.names))
+        } else {
+            (Vec::new(), members)
+        };
+        if !zero.is_empty() {
+            bss.push((format!("{segment}_BSS"), zero));
+        }
+        // The default segment is laid down widest first at -Os
+        // (`dataorder`), the pool with it.
+        let mut laid = Vec::new();
+        for global in members {
+            let GlobalKind::Variable(variable) = &module.global(global).kind else { continue };
+            // A table assembly put in the code of its reader stays there.
+            if in_code.contains(built.names[&(globals::space(module, global), i64::from(global.0))].as_str()) {
+                continue;
             }
-        }
-        built.externs.sort();
-        let mut segments = vec![(default, unplaced)];
-        for (segment, names) in &self.segments {
-            segments.push((segment.clone(), names.iter().filter_map(|name| module.named(name)).collect()));
-        }
-        let layout = module.datalayout.as_deref().and_then(|text| llrm_mir::datalayout::DataLayout::parse(text).ok());
-        let mut bss: Vec<(String, Vec<GlobalId>)> = Vec::new();
-        let in_code: BTreeSet<String> = built
-            .code_data
-            .values()
-            .flat_map(|datums| crate::backend::codetables::labels(datums))
-            .map(str::to_owned)
-            .collect();
-        for (number, (segment, members)) in segments.into_iter().enumerate() {
-            // Segment 0 is the default; the others a frontend named, which
-            // LLVM would call a section: a stated alignment is kept exactly.
-            let placed_here = number != 0;
-            // What the image need not store (`stored_zero`): an object of zeros
-            // in far data, where the start-up zeroes far
-            // uninitialised data, in a segment of its own beside its segment.
-            let (zero, members): (Vec<GlobalId>, Vec<GlobalId>) = if far_bss && self.private.contains(&segment) {
-                members.into_iter().partition(|&global| stored_zero(module, global, &built.names))
-            } else {
-                (Vec::new(), members)
+            let alignment = |place| {
+                crate::backend::globals::alignment(
+                    module,
+                    layout.as_ref(),
+                    variable,
+                    placed_here,
+                    segment_bytes.is_some(),
+                    place,
+                )
             };
-            if !zero.is_empty() {
-                bss.push((format!("{segment}_BSS"), zero));
+            let mut datums: Vec<masm::Datum> = alignment(llrm_mir::datalayout::Placement::bss(uninitialized(&segment)))
+                .map(|to| masm::Datum::Align(masm::Align { to }))
+                .into_iter()
+                .collect();
+            for datum in globals::datums(module, global, &built.names)? {
+                datums.push(match datum {
+                    masm::Datum::Bytes(bytes) if uninitialized(&segment) => {
+                        masm::Datum::Fill(masm::Fill { size: bytes.len() as i64, byte: None })
+                    }
+                    datum => datum,
+                });
             }
-            // The default segment is laid down widest first at -Os
-            // (`dataorder`), the pool with it unless it has a segment of its
-            // own.
-            let mut laid = Vec::new();
-            for global in members {
-                let GlobalKind::Variable(variable) = &module.global(global).kind else { continue };
-                // A table assembly put in the code of its reader stays there.
-                if in_code.contains(built.names[&(globals::space(module, global), i64::from(global.0))].as_str()) {
-                    continue;
-                }
-                let alignment = |place| {
-                    crate::backend::globals::alignment(
-                        module,
-                        layout.as_ref(),
-                        variable,
-                        placed_here,
-                        segment_bytes.is_some(),
-                        place,
-                    )
-                };
-                let mut datums: Vec<masm::Datum> =
-                    alignment(llrm_mir::datalayout::Placement::bss(uninitialized(&segment)))
-                        .map(|to| masm::Datum::Align(masm::Align { to }))
-                        .into_iter()
-                        .collect();
-                for datum in globals::datums(module, global, &built.names)? {
-                    datums.push(match datum {
-                        masm::Datum::Bytes(bytes) if uninitialized(&segment) => {
-                            masm::Datum::Fill(masm::Fill { size: bytes.len() as i64, byte: None })
-                        }
-                        datum => datum,
-                    });
-                }
-                // `zero_to_bss` moves it after this, as it does from
-                // assembly's.
-                let zeros = number == 0
-                    && !variable.constant
-                    && module.global(global).address_space == data_space
-                    && stored_zero(module, global, &built.names);
-                let if_free = alignment(llrm_mir::datalayout::Placement::Unstored).unwrap_or(1);
-                laid.push(dataorder::Item { datums, comdat: None, zeros, if_free });
-                if module.global(global).linkage == Linkage::External {
-                    built.publics.push(built.names[&(globals::space(module, global), i64::from(global.0))].clone());
-                }
-            }
-            if number == 0 && constants.is_none() {
-                laid.append(&mut pool);
-            }
-            let items = if number == 0 {
-                dataorder::laid_down(laid, size).0
-            } else {
-                laid.into_iter().flat_map(|one| one.datums).collect()
-            };
-            // An object past 64K runs on through further segments, each a full
-            // 64K and paragraph aligned, which the linker lays end
-            // to end: the segment value of a huge pointer's next
-            // 64K is this one's plus 0x1000.
-            let parts = split(items, &segment, segment_bytes)?;
-            for (at, part) in parts.into_iter().enumerate() {
-                if at == 0 {
-                    built.data.push((segment.clone(), part));
-                } else {
-                    let name = format!("{segment}_{at}");
-                    built.private.insert(name.clone());
-                    built.data.push((name, part));
-                }
+            // `zero_to_bss` moves it after this, as it does from
+            // assembly's.
+            let zeros = number == 0
+                && !variable.constant
+                && module.global(global).address_space == data_space
+                && stored_zero(module, global, &built.names);
+            let if_free = alignment(llrm_mir::datalayout::Placement::Unstored).unwrap_or(1);
+            laid.push(dataorder::Item { datums, comdat: None, zeros, if_free });
+            if module.global(global).linkage == Linkage::External {
+                built.publics.push(built.names[&(globals::space(module, global), i64::from(global.0))].clone());
             }
         }
-        for (segment, objects) in bss {
-            let mut items = Vec::new();
-            for global in objects {
-                if let GlobalKind::Variable(variable) = &module.global(global).kind
-                    && let Some(to) = crate::backend::globals::alignment(
-                        module,
-                        layout.as_ref(),
-                        variable,
-                        true,
-                        segment_bytes.is_some(),
-                        llrm_mir::datalayout::Placement::Unstored,
-                    )
-                {
-                    items.push(masm::Datum::Align(masm::Align { to }));
-                }
-                let size = globals::datums(module, global, &built.names)?
-                    .iter()
-                    .map(|one| match one {
-                        masm::Datum::Bytes(bytes) => bytes.len(),
-                        _ => 0,
-                    })
-                    .sum::<usize>();
-                items.push(masm::Datum::Label(masm::Label {
-                    name: built.names[&(Space::Segment, i64::from(global.0))].clone(),
-                }));
-                items.push(masm::Datum::Fill(masm::Fill { size: size as i64, byte: None }));
-                if module.global(global).linkage == Linkage::External {
-                    built.publics.push(built.names[&(globals::space(module, global), i64::from(global.0))].clone());
-                }
-            }
-            for (at, part) in split(items, &segment, segment_bytes)?.into_iter().enumerate() {
-                let name = if at == 0 { segment.clone() } else { format!("{segment}_{at}") };
+        if number == 0 {
+            laid.append(&mut pool);
+        }
+        let items = if number == 0 {
+            dataorder::laid_down(laid, size).0
+        } else {
+            laid.into_iter().flat_map(|one| one.datums).collect()
+        };
+        // An object past 64K runs on through further segments, each a full
+        // 64K and paragraph aligned, which the linker lays end
+        // to end: the segment value of a huge pointer's next
+        // 64K is this one's plus 0x1000.
+        let parts = split(items, &segment, segment_bytes)?;
+        for (at, part) in parts.into_iter().enumerate() {
+            if at == 0 {
+                built.data.push((segment.clone(), part));
+            } else {
+                let name = format!("{segment}_{at}");
                 built.private.insert(name.clone());
-                built.far_bss.insert(name.clone());
                 built.data.push((name, part));
             }
         }
-        // The rule of the llc path, `getKindForGlobal`: a variable of zeros in
-        // the data space is uninitialised data (a frontend's `[0] * N`
-        // is `zeroinitializer` all the same).
-        // https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/TargetLoweringObjectFile.cpp#L246-L285
-        zero_to_bss(built, module, data_space, false, segment_bytes.is_some());
-        if let Some(segment) = constants
-            && !pool.is_empty()
-        {
-            built.data.push((segment.to_owned(), dataorder::laid_down(pool, size).0));
-        }
-        // The first segment of the near uninitialised data, empty, ahead of it
-        // in this object: whichever object the linker meets first, `BSSB` is
-        // before every `_BSS`.
-        if bss_begin && let Some(at) = built.data.iter().position(|(segment, _)| segment == "_BSS") {
-            built.data.insert(at, ("BSSB".to_owned(), Vec::new()));
-        }
-        // A segment a linker lays out between two markers, the markers declared
-        // around it in every object that has it.
-        for bracket in bracketed {
-            let [begin, middle, end] = bracket.split(':').collect::<Vec<_>>()[..] else { continue };
-            if let Some(at) = built.data.iter().position(|(segment, _)| segment == middle) {
-                for (name, place) in [(end, at + 1), (begin, at)] {
-                    if !built.data.iter().any(|(segment, _)| segment == name) {
-                        built.data.insert(place, (name.to_owned(), Vec::new()));
-                    }
-                }
+    }
+    for (segment, objects) in bss {
+        let mut items = Vec::new();
+        for global in objects {
+            if let GlobalKind::Variable(variable) = &module.global(global).kind
+                && let Some(to) = crate::backend::globals::alignment(
+                    module,
+                    layout.as_ref(),
+                    variable,
+                    true,
+                    segment_bytes.is_some(),
+                    llrm_mir::datalayout::Placement::Unstored,
+                )
+            {
+                items.push(masm::Datum::Align(masm::Align { to }));
+            }
+            let size = globals::datums(module, global, &built.names)?
+                .iter()
+                .map(|one| match one {
+                    masm::Datum::Bytes(bytes) => bytes.len(),
+                    _ => 0,
+                })
+                .sum::<usize>();
+            items.push(masm::Datum::Label(masm::Label {
+                name: built.names[&(Space::Segment, i64::from(global.0))].clone(),
+            }));
+            items.push(masm::Datum::Fill(masm::Fill { size: size as i64, byte: None }));
+            if module.global(global).linkage == Linkage::External {
+                built.publics.push(built.names[&(globals::space(module, global), i64::from(global.0))].clone());
             }
         }
-        built.private.extend(self.private.iter().cloned());
-        Ok(())
+        for (at, part) in split(items, &segment, segment_bytes)?.into_iter().enumerate() {
+            let name = if at == 0 { segment.clone() } else { format!("{segment}_{at}") };
+            built.private.insert(name.clone());
+            built.far_bss.insert(name.clone());
+            built.data.push((name, part));
+        }
     }
+    // The rule of the llc path, `getKindForGlobal`: a variable of zeros in
+    // the data space is uninitialised data (a frontend's `[0] * N`
+    // is `zeroinitializer` all the same).
+    // https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/TargetLoweringObjectFile.cpp#L246-L285
+    zero_to_bss(built, module, data_space, false, segment_bytes.is_some());
+    // The first segment of the near uninitialised data, empty, ahead of it
+    // in this object: whichever object the linker meets first, `BSSB` is
+    // before every `_BSS`.
+    if bss_begin && let Some(at) = built.data.iter().position(|(segment, _)| segment == "_BSS") {
+        built.data.insert(at, ("BSSB".to_owned(), Vec::new()));
+    }
+    built.private.extend(far);
+    Ok(())
 }
 
 /// A module read from LLVM IR names no segments, so its data is all `_DATA`:

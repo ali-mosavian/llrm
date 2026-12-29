@@ -196,7 +196,7 @@ fn the_enum_values_of_digits_write_all_their_bytes() {
 }
 
 /// `tmp_path / name` holding `text`.
-fn written(
+pub(crate) fn written(
     directory: &tempfile::TempDir,
     name: &str,
     text: &str,

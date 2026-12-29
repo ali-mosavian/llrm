@@ -343,6 +343,20 @@ mod tests {
         assert_eq!(rounds(&["--wasm32"]), 0);
     }
 
+    /// A segment is a section of the module's by now: an ELF object got a
+    /// `COMMON` section holding the zeros `.bss` had.
+    #[test]
+    fn a_common_variable_of_a_host_is_in_no_section_of_its_own() {
+        let dir = tempfile::tempdir().unwrap();
+        let bas = dir.path().join("p.bas");
+        std::fs::write(&bas, b"COMMON shared.value AS INTEGER\r\nshared.value = 42\r\nCHAIN \"NEXT\"\r\n").unwrap();
+        let parsed = parse_args(&["--arm64=linux".to_owned(), bas.to_string_lossy().into_owned()]).expect("parses");
+        let program = crate::driver::parsed(&bas, &parsed.frontend, None).expect("lowers");
+        let (module, _) = crate::arm64::host_module(&program, &parsed.codegen).expect("compiles");
+        assert!(module.contains("SHARED.VALUE") || module.contains("shared.value"), "premise: it is kept\n{module}");
+        assert!(!module.contains("section "), "{module}");
+    }
+
     /// llrm-qb called the Microsoft VB-DOS runtime unless told otherwise; the
     /// default is llrm's.
     #[test]

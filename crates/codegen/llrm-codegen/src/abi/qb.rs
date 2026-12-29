@@ -10,6 +10,7 @@ use llrm_lir::registers::RegId;
 
 use crate::abi::runtime::{self, Contract, Control};
 use crate::backend::assemble::Registers;
+use crate::hir::mir::family::Family;
 use crate::hir::model;
 use crate::support::hash::IndexMap;
 use crate::support::pyrepr::{self};
@@ -467,15 +468,16 @@ pub struct HirAbi {
 }
 
 impl HirAbi {
-    /// `program`'s calls: its runtime's, and its own by their symbols.
-    pub fn of(program: &model::Program) -> Result<Self, String> {
-        let functions = program.modules.iter().flat_map(|module| &module.functions);
+    /// The calls of `module`, which states its runtime and names each function
+    /// as the object does.
+    pub fn of(module: &llrm_mir::Module) -> Result<Self, String> {
+        let Family { runtime, hosted, preserved, stack_check } = Family::stated(module)?;
         Ok(Self {
-            runtime: program.runtime,
-            objects: functions.filter_map(|one| Some((one.name.clone(), one.symbol.clone()?))).collect(),
-            preserved: program.preserved.iter().map(|one| runtime::Reg::from_value(one)).collect::<Result<_, _>>()?,
-            stack_check: program.stack_check.clone(),
-            hosted: program.promises.hosted,
+            runtime,
+            objects: Default::default(),
+            preserved: preserved.iter().map(|one| runtime::Reg::from_value(one)).collect::<Result<_, _>>()?,
+            stack_check,
+            hosted,
         })
     }
 }

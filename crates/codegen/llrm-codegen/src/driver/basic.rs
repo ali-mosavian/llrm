@@ -970,6 +970,7 @@ pub fn lifted(
         })
         .collect::<Vec<_>>();
     stated::state(&mut module, stated::KEPT, placed);
+    super::no_inlined(std::slice::from_mut(&mut module), &options.no_inline)?;
     let mut program = super::linked(vec![module], runtime, target)?;
     super::optimized(&mut program, options)?;
     self::object(&program.modules[0], object, family, options, name)

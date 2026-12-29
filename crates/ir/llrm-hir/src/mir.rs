@@ -26,6 +26,7 @@ use crate::model::{self, AddressKind, Number, Op, Operand, Storage, TerminatorKi
 use crate::onerror::{self, Handled};
 
 mod debug;
+pub mod family;
 mod handling;
 mod meaning;
 
@@ -53,9 +54,10 @@ pub fn emit(
         .iter()
         .map(|one| {
             let mut emitted = emit_module(one, program, &program.promises, layout);
-            let entries = program.entries.iter().filter_map(|name| emitted.module.named(name));
+            let entries = program.entries.iter().filter_map(|name| emitted.module.named(one.linked(name)));
             let entries = entries.map(|one| vec![one]).collect::<Vec<_>>();
             stated::state(&mut emitted.module, stated::ENTRIES, entries);
+            family::Family::of(program).state(&mut emitted.module);
             if program.stack_check.is_some() {
                 check_stack(&mut emitted.module);
             }
@@ -1234,6 +1236,9 @@ fn declare_data(
     };
     let global = add_unique(module, &object.name, |module, name| module.add_variable(name, variable.clone(), linkage));
     module.globals[global.0 as usize].address_space = data_space(spaces, object.address);
+    if let (Some(segment), Some(name)) = (&object.segment, module.global(global).name.owned()) {
+        module.sections.insert(name, segment.clone());
+    }
     global
 }
 
@@ -1487,7 +1492,7 @@ fn declare(
         Some(abi) => convention(&tables.spaces, abi.cleanup, abi.distance, abi.convention.as_deref())?,
         None => (0, tables.spaces.far),
     };
-    let global = module.add_function(&function.name, ty, linkage)?;
+    let global = module.add_function(function.linked(), ty, linkage)?;
     place_function(module, global, abi);
     let byval = function
         .abi

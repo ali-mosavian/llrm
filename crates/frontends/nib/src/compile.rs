@@ -47,6 +47,17 @@ fn assembled_for(
     options: &llrm_codegen::driver::Options,
     os: &crate::Os,
 ) -> Result<masm::Module, String> {
+    let public = public(program, entry)?;
+    let (emitted, _) = llrm_codegen::driver::emitted(&public, options)?;
+    finished(emitted, &public.modules[0].name, options, os)
+}
+
+/// `program` as its object names it: each function by its symbol, `entry` for
+/// the runtime to call.
+pub(crate) fn public(
+    program: &model::Program,
+    entry: Option<&str>,
+) -> Result<model::Program, String> {
     if program.modules.len() != 1 {
         return Err("native Nib compilation currently accepts one module".to_owned());
     }
@@ -65,7 +76,17 @@ fn assembled_for(
         Some((entry, None)) => return Err(format!("entry function {} does not exist", pyrepr::string(entry))),
         None => {}
     }
-    let mut compiled = llrm_codegen::driver::compiled(&public, options)?.swap_remove(0);
+    Ok(public)
+}
+
+/// The rest of the compile, of the module `name` emitted, or read back.
+pub fn finished(
+    program: llrm_mir::program::Program,
+    name: &str,
+    options: &llrm_codegen::driver::Options,
+    os: &crate::Os,
+) -> Result<masm::Module, String> {
+    let mut compiled = llrm_codegen::driver::compiled(program, &[name], options)?.swap_remove(0);
     compiled.stack = llrm_codegen::backend::stackusage::stack_to_add(
         &compiled,
         os.stack_base,

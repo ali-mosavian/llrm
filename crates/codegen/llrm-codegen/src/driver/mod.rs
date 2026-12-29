@@ -12,7 +12,6 @@ pub mod trialrun;
 
 use std::path::PathBuf;
 
-use data::Placed;
 use llrm_lir::registers::Regs;
 use llrm_mir::program::Program;
 use llrm_mir::{GlobalId, Module};
@@ -289,37 +288,44 @@ fn runtime_stack_check(arch: &dyn llrm_target::Target) -> Result<crate::hir::mod
     crate::hir::model::StackCheck::from_toml(&row)
 }
 
-/// `program` compiled for the machine: emitted, optimized, then each module
-/// selected and assembled, its code in `<MODULE>_TEXT`, each function linked
-/// by its symbol and its data where the frontend put it. Each module's
+/// The program `compiled` takes, of a front end's modules as they were saved.
+pub fn resumed(
+    modules: Vec<Module>,
+    options: &Options,
+) -> Result<Program, String> {
+    let target = called(modules.first().ok_or("a program of no module")?, options)?;
+    Program::new(modules, target)
+}
+
+/// The machine `options` name, calling as `module` states.
+fn called(
+    module: &Module,
+    options: &Options,
+) -> Result<std::rc::Rc<dyn llrm_mir::target::Machine>, String> {
+    Ok(std::rc::Rc::new(crate::abi::qb::LoweredTarget::of(options.cpu()?, HirAbi::of(module)?)))
+}
+
+/// `program` optimized, then each module selected and assembled, its code in
+/// `<NAME>_TEXT` and its data in the segments its globals state. Each module's
 /// listing and executed costs go beside the stages.
 pub fn compiled(
-    program: &model::Program,
+    mut program: Program,
+    names: &[&str],
     options: &Options,
 ) -> Result<Vec<masm::Module>, String> {
-    let (mut mir, data) = emitted(program, options)?;
-    let placed: Vec<Placed> = timed("data placement", || {
-        mir.modules
-            .iter()
-            .zip(&program.modules)
-            .zip(&data)
-            .map(|((module, hir), data)| Placed::of(module, hir, data))
-            .collect()
-    });
-    optimized(&mut mir, options)?;
-    let abi = HirAbi::of(program)?;
+    optimized(&mut program, options)?;
     let segments = Segments::of(
         &options.machine,
         Regs(options.arch.registers()),
         crate::backend::target::offset_bytes(&*options.arch),
     );
     let mut out = Vec::new();
-    for ((module, hir), placed) in mir.modules.iter().zip(&program.modules).zip(&placed) {
+    for (module, name) in program.modules.iter().zip(names) {
         let mut assembled = timed("assemble", || {
             assemble::assembled_by(
                 module,
-                &abi,
-                &options.code_segment.clone().unwrap_or_else(|| format!("{}_TEXT", hir.name.to_uppercase())),
+                &HirAbi::of(module)?,
+                &options.code_segment.clone().unwrap_or_else(|| format!("{}_TEXT", name.to_uppercase())),
                 ProfileOrName::Profile(options.cpu()?),
                 &segments,
                 options.selection,
@@ -329,28 +335,19 @@ pub fn compiled(
                 options.object_format == "elf",
             )
         })?;
-        // What a frontend asks the linker for though nothing names it.
-        for name in &hir.requests {
-            assembled.requests.insert(name.clone());
-            if !assembled.externs.iter().any(|(one, _)| one == name) {
-                assembled.externs.push((name.clone(), "near".to_owned()));
-            }
-        }
         options.describe_debug(&mut assembled);
         timed("data layout", || {
-            placed.lay_out(
+            data::lay_out(
                 &mut assembled,
                 module,
-                mir.segments.data_space,
-                program.constant_segment.as_deref(),
-                &program.bracketed_segments,
+                program.segments.data_space,
                 options.machine.far_bss,
                 options.machine.bss_begin,
                 options.arch.layout().segment_bytes(),
                 options.cpu()?.size,
             )
         })?;
-        let suffix = if program.modules.len() > 1 { format!("-{}", hir.name) } else { String::new() };
+        let suffix = if names.len() > 1 { format!("-{name}") } else { String::new() };
         stage_files(options, &suffix, &assembled)?;
         out.push(assembled);
     }
@@ -542,9 +539,15 @@ pub fn emitted(
     let runtime = timed("mir runtime", || {
         crate::hir::mir::runtime(&emitted.iter().zip(&program.modules).collect::<Vec<_>>(), &program.promises)
     })?;
-    let (modules, data) = emitted.into_iter().map(|one| (one.module, one.data)).unzip();
-    let target =
-        std::rc::Rc::new(crate::abi::qb::LoweredTarget::of(options.cpu()?, crate::abi::qb::HirAbi::of(program)?));
+    let (mut modules, data): (Vec<Module>, _) = emitted.into_iter().map(|one| (one.module, one.data)).unzip();
+    // `-fno-inline=` names a function as its source does.
+    let functions = || program.modules.iter().flat_map(|one| &one.functions);
+    let spelled = |asked: &String| {
+        let named = functions().find(|one| is_named(&one.name, asked));
+        named.map_or(asked.as_str(), |one| one.linked()).to_owned()
+    };
+    no_inlined(&mut modules, &options.no_inline.iter().map(spelled).collect::<Vec<_>>())?;
+    let target = called(modules.first().ok_or("a program of no module")?, options)?;
     let linked = timed("mir link", || linked(modules, runtime, target))?;
     if crate::support::debug::enabled("mir") {
         let bodies = || {
@@ -580,7 +583,6 @@ pub fn optimized(
     program: &mut Program,
     options: &Options,
 ) -> Result<(), String> {
-    no_inlined(&mut program.modules, &options.no_inline)?;
     if options.stack_check {
         stack_checked(program);
     }

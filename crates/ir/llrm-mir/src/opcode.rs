@@ -761,7 +761,7 @@ impl Attribute {
     }
 }
 
-pub const FLAG_ATTRIBUTES: [&str; 61] = [
+pub const FLAG_ATTRIBUTES: [&str; 62] = [
     "alwaysinline",
     "builtin",
     "cold",
@@ -817,6 +817,7 @@ pub const FLAG_ATTRIBUTES: [&str; 61] = [
     "runtimeframe",
     "signext",
     "speculatable",
+    "stackcheck",
     "threeway",
     "tre-deferred",
     "willreturn",

@@ -319,25 +319,18 @@ fn placed(
     Some((homes, (grown + DWORD - 1) / DWORD * DWORD))
 }
 
-/// The symbol of the program's `main` in `module`, as its convention may have
-/// spelled it already (Watcom's `main_`) in `format`.
+/// The symbol of the program's `main` in `module`, as its convention (Watcom's
+/// `main_`) or C's (`_main`) may have spelled it already in `format`.
 pub fn main_symbol<'a>(
     module: &llrm_mir::Module,
     names: &'a IndexMap<(Space, i64), String>,
     target: &dyn llrm_target::Target,
     format: &str,
 ) -> Option<&'a String> {
+    let spelled = |number| target.calling().by_number(number).and_then(|one| one.decorated(format, "main"));
     let is_main = |one: &llrm_mir::module::GlobalValue| {
-        one.name
-            .as_deref()
-            .is_some_and(
-                |name| name == "main"
-                    || one
-                        .function()
-                        .and_then(|function| target.calling().by_number(function.calling_convention))
-                        .and_then(|convention| convention.decorated(format, "main"))
-                        .is_some_and(|spelled| spelled == name),
-            )
+        let Some((function, name)) = one.function().zip(one.name.as_deref()) else { return false };
+        name == "main" || [function.calling_convention, 0].iter().any(|&one| spelled(one).as_deref() == Some(name))
     };
     let at = module.globals.iter().position(is_main)?;
     names.get(&(Space::Segment, at as i64))
