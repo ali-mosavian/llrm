@@ -6,7 +6,7 @@ use llrm_arm64::machine::Platform;
 
 fn compare_for_equality(platform: Platform) -> String {
     let text = format!(
-        "target datalayout = \"e-m:o-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-n32:64-S128-Fn32\"
+        "target datalayout = \"{}\"
 target triple = \"{}\"
 declare i32 @memcmp(ptr, ptr, i64)
 define i1 @same(ptr %p, ptr %q, i64 %n) {{
@@ -15,6 +15,7 @@ define i1 @same(ptr %p, ptr %q, i64 %n) {{
   ret i1 %c
 }}
 ",
+        platform.datalayout(),
         platform.triple()
     );
     driver::assembly(&text, platform, true).expect("lowers")
