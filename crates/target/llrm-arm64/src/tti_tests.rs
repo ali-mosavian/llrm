@@ -1060,3 +1060,14 @@ fn a_divide_by_a_non_uniform_constant_prices_its_shifts_as_such() {
         assert_eq!(price(ArithOp::UDiv, Ty::Int(32), 2, true), Some(3), "{k:?}");
     }
 }
+
+/// The cost model said the platform has a library `memcpy` and the tuning table
+/// that it has none: two places for one fact, and they disagreed.
+#[test]
+fn the_library_memcpy_is_stated_in_the_tuning_table() {
+    let tuning = crate::dag::function::tuning();
+    assert!(tuning.libc_memcpy);
+    for cpu in ["generic", "apple-m1"] {
+        assert_eq!(AArch64::of_cpu(cpu).unwrap().libc_memcpy(), tuning.libc_memcpy, "{cpu}");
+    }
+}
