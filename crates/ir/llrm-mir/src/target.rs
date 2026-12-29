@@ -311,19 +311,6 @@ pub struct Tuning {
     /// x_sf_mul 82587 -> 88263 (88107). Recovery: weigh callee size against
     /// the site's frequency and loop depth.
     pub inline_o1_unit_bytes_milli: i64,
-    /// DEVIATE INL-O2 (rate; owner x86-m32, exit 2026-12-31, measured
-    /// 2026-12-03 by ablation, m32 -O1: the pin's threshold is QB +14,213 B,
-    /// vsgcc +10,086 B and +0.11% instructions; row INL-O2): what a byte of
-    /// growth is worth, in thousandths of a clock, to a speed caller's inline
-    /// (`Tti::speed_inline_milliclocks_per_byte`; the pin has no such rule).
-    /// m32 keeps it for trials only (`speed_inline_rate_cuts_under_bar`).
-    /// 0: the pin's threshold alone.
-    pub speed_inline_milliclocks_per_byte: i64,
-    /// `Tti::speed_inline_rate_at_o1`: whether that rate binds at -O1 too
-    /// (false by default; m32's -O1 has its own rule, INL-O1).
-    pub speed_inline_rate_at_o1: bool,
-    /// `Tti::speed_inline_rate_cuts_under_bar`.
-    pub speed_inline_rate_cuts_under_bar: bool,
     /// `Tti::callee_saved_clocks`: (scratch registers, preserved registers,
     /// clocks to save and restore one). None: not priced.
     pub callee_saved: Option<(i64, i64, i64)>,
@@ -977,21 +964,12 @@ pub struct Tuning {
     /// `recursive_inlining` to run on it, calibrated per target; none: no
     /// such bar.
     pub recursive_edge_growth: Option<(i64, i64)>,
-    /// DEVIATE REC-2: what the copies of a recursive function in itself may add
-    /// at (-O2, -O3), in `gcc_insns` (gcc's `max-inline-insns-recursive`, 450);
-    /// none: `inline::MAX_INLINE_INSNS_RECURSIVE`.
-    pub recursive_inlining_growth: Option<(i64, i64)>,
     /// DEVIATE REC-7: the copies' depth at (-O2, -O3), where the target wants
     /// a depth apart from `recursive_inlining`'s; none: that one's.
     pub recursive_inlining_depth: Option<(u32, u32)>,
     /// What a byte of a recursion's copies is worth in thousandths of a clock
     /// (`Tti::recursion_milliclocks_per_byte`); none: 0, gcc's depth.
     pub recursion_milliclocks_per_byte: Option<i64>,
-    /// DEVIATE REC-2: at (-O2, -O3) a tree recursion's tail calls are
-    /// eliminated before it is copied into itself (gcc:
-    /// `pass_tail_recursion` runs early, `passes.def` before
-    /// `pass_ipa_inline`), not after (D10).
-    pub recursive_tre_first: (bool, bool),
     /// DEVIATE IPACP-O3 (no target states it since 2026-11-26): ipa-cp clones
     /// at -O3, as gcc's `-fipa-cp-clone` is on there; the pin makes none
     /// (`Tti::ipa_cp_clones_at_speed`). At -O2 neither gcc nor the pin clones
@@ -1194,10 +1172,7 @@ impl Tuning {
         unroll_object_bound: None,
         inline_size_bytes: false,
         inline_o1_unit_bytes_milli: 1000,
-        speed_inline_milliclocks_per_byte: 0,
         sdiv_by_magnitude: false,
-        speed_inline_rate_at_o1: false,
-        speed_inline_rate_cuts_under_bar: true,
         callee_saved: None,
         call_sequence_fixed_clocks: 0,
         call_sequence_argument_clocks: 0,
@@ -1307,10 +1282,8 @@ impl Tuning {
         keep_constant_arith_operands: false,
         recursive_inlining: None,
         recursive_edge_growth: None,
-        recursive_inlining_growth: None,
         recursive_inlining_depth: None,
         recursion_milliclocks_per_byte: None,
-        recursive_tre_first: (false, false),
         ipa_cp_clones_at_speed: false,
         ipa_cp_max_clones: 4,
         lsr_spill_pressure_margin: None,

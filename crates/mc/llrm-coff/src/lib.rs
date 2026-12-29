@@ -169,6 +169,7 @@ fn spelling(
         Role::Data => (".data", SCN_CNT_INITIALIZED_DATA | SCN_MEM_READ | SCN_MEM_WRITE),
         Role::Bss => (".bss", SCN_CNT_UNINITIALIZED_DATA | SCN_MEM_READ | SCN_MEM_WRITE),
         Role::Stack => return Err(unsupported(format!("{}: an OMF stack segment has no COFF section", section.name))),
+        Role::Ir => return Err(unsupported("-flto: no COFF section holds the IR yet".to_owned())),
         Role::Unwind => return Err(unsupported(format!("{}: COFF unwind is .pdata and .xdata", section.name))),
         Role::InitFunctions | Role::FiniFunctions => {
             return Err(unsupported(format!("{}: COFF has no section of loader calls here", section.name)));

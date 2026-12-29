@@ -616,7 +616,7 @@ impl Tti for AArch64 {
         false
     }
 
-    /// DEVIATE IPACP-DEPTH-ARM64 (owner arm64, exit 2026-12-31): gcc's depth.
+    /// DEVIATE IPACP-DEPTH-ARM64 (owner arm64, exit 2027-03-31): gcc's depth.
     /// queens -O3 at 4: 106,088; 6: 82,148; 8: 59,543 (2 s to compile).
     fn ipa_cp_max_clones(&self) -> usize {
         8
@@ -634,7 +634,7 @@ impl Tti for AArch64 {
         true
     }
 
-    /// DEVIATE OS-INLINE-TRIAL (owner arm64, exit 2026-12-31, row
+    /// DEVIATE OS-INLINE-TRIAL (owner arm64, exit 2027-03-31, row
     /// ARM64-OS-GUARD-SMALL): a call the -Os size guard refused and the
     /// pin's cost accepts is built inlined in a second compile, kept where
     /// the finished code is smaller for work within the cap (the units

@@ -202,7 +202,7 @@ fn class(section: &Section) -> &'static str {
         (Role::Bss, false) => "FAR_BSS",
         (Role::Stack, _) => "STACK",
         (Role::InitFunctions | Role::FiniFunctions, _) => "DATA",
-        (Role::Unwind, _) => "DATA",
+        (Role::Unwind | Role::Ir, _) => "DATA",
         (Role::Debug(DebugSection::CodeViewSymbols), _) => "DEBSYM",
         (Role::Debug(DebugSection::Dwarf), _) => "DWARF",
         (Role::Debug(DebugSection::CodeViewTypes), _) => "DEBTYP",
@@ -646,6 +646,14 @@ pub fn write(
     debug: Option<&llrm_debug::Info>,
     writer: &dyn OmfTargetWriter,
 ) -> Result<Vec<u8>, Error> {
+    // The IR is no segment: it goes in records of its own.
+    let mut ir = Vec::new();
+    let mut segments = Cow::Borrowed(object);
+    if let Some(last) = object.sections.last().filter(|one| one.role == Role::Ir) {
+        ir = crate::ir::records(&last.image);
+        segments.to_mut().sections.pop();
+    }
+    let object = &*segments;
     // The debug writers name the segment fixups from the machine the target
     // describes.
     let targeted;
@@ -882,6 +890,7 @@ pub fn write(
             None => records.extend(linnum(index + 1, lines)?),
         }
     }
+    records.extend(ir);
     records.push(Rc::new(omf::Record::new(omf::MODEND, vec![0])));
     Ok(records.iter().flat_map(|record| record.emit()).collect())
 }

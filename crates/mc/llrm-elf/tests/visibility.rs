@@ -1,3 +1,4 @@
+use llrm_elf::read::File;
 use llrm_elf::{Machine, Relocation, write};
 use llrm_object::{
     Binding, Definition, Object, Reloc, Role, Section, Symbol, Unsupported, Visibility, assembler::AsmBackend,
@@ -95,5 +96,9 @@ fn a_symbols_visibility_is_its_st_other() {
         comdats: Vec::new(),
         frames: Vec::new(),
     };
-    assert_eq!(others(&write::<Plain>(&object).unwrap(), 3), [0, 2, 3]);
+    let bytes = write::<Plain>(&object).unwrap();
+    assert_eq!(others(&bytes, 3), [0, 2, 3]);
+    let read = File::read(&bytes).unwrap().symbols().unwrap();
+    let read: Vec<_> = read.iter().map(|one| (one.name.as_str(), one.visibility)).collect();
+    assert_eq!(read, [("a", Visibility::Default), ("b", Visibility::Hidden), ("c", Visibility::Protected)]);
 }

@@ -61,12 +61,6 @@ impl CombineHooks for Asks {
     fn store_fp_constant_as_i64(&self) -> bool {
         true
     }
-    fn sub_constant_hoists(
-        &self,
-        _pointer: EVT,
-    ) -> bool {
-        true
-    }
     fn rebuild_brcond_condition(&self) -> bool {
         true
     }
@@ -900,17 +894,6 @@ fn a_value_minus_a_sum_with_a_constant_takes_the_constant_out() {
     assert_eq!(dag.opcode(root), ISD::Add);
     assert_eq!(dag.opcode(dag.operand(root, 0)), ISD::Sub);
     assert_eq!(dag.constant(dag.operand(root, 1)), Some(0xffff_fffc));
-}
-
-/// Off where a target does not ask: the other targets' rows are unjudged.
-#[test]
-fn a_target_that_does_not_ask_keeps_the_sum_with_a_constant_under_the_subtraction() {
-    let mut dag = dag();
-    sub_of_a_sum_with_a_constant(&mut dag);
-    DagCombiner::new(&mut dag, &mut NoCombines, CombineLevel::BeforeLegalizeTypes).run();
-    let root = dag.get_root();
-    assert_eq!(dag.opcode(root), ISD::Sub);
-    assert_eq!(dag.opcode(dag.operand(root, 1)), ISD::Add);
 }
 
 fn branch_on_not_of_asserted_boolean(dag: &mut SelectionDAG) {

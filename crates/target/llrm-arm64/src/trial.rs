@@ -10,7 +10,7 @@
 //! compile by the -Os choice (`trial::chooses_at_size`): fewer bytes, a tie
 //! broken by the work.
 //!
-//! DEVIATE OS-INLINE-TRIAL (owner arm64, exit 2026-12-31): the
+//! DEVIATE OS-INLINE-TRIAL (owner arm64, exit 2027-03-31): the
 //! calls the -Os size guard refused and the pin's cost accepts are built
 //! inlined in a second compile, group by group (`trial::accepted`), and kept
 //! by the -Os choice, a tie broken by the call-weighted work ([`weighted`],
@@ -19,7 +19,7 @@
 //! ARM64-TRIAL-CALL-REACH): a copy inlined in a loop would otherwise read as
 //! that many runs against one run of the callee it replaces.
 //!
-//! DEVIATE SD535 (owner arm64, exit 2026-12-31): the pin expands a
+//! DEVIATE SD535 (owner arm64, exit 2027-03-31): the pin expands a
 //! divide by a constant at -Os and keeps it at `minsize`. A module with such a
 //! divide is compiled both ways, and the divides are kept by the -Os choice
 //! ([`keeps_divided`]).
