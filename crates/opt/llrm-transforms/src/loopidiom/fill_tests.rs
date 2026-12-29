@@ -1635,10 +1635,8 @@ b2:
 #[test]
 fn the_copy_of_a_loop_is_made_ahead_of_its_fill() {
     let body = "  %e = getelementptr inbounds [64 x i16], ptr @c, i16 0, i16 %i\n  store i16 0, ptr %e\n";
-    let text = format!(
-        "{DOS}@c = global [64 x i16] zeroinitializer\n{}",
-        copying(&(cells("@b", "@a", "0") + body), false)
-    );
+    let text =
+        format!("{DOS}@c = global [64 x i16] zeroinitializer\n{}", copying(&(cells("@b", "@a", "0") + body), false));
     for size in [false, true] {
         let after = idioms(&mut parsed(&text), size, std::rc::Rc::new(Tuned::default()));
         let at = |callee: &str| after.find(&format!("call void @llvm.{callee}.")).expect("made");
