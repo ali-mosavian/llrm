@@ -76,6 +76,40 @@ fn the_walk_for_loop_constants_is_linear_in_the_program() {
     assert!(ratio < 7.0, "4x the loops took {ratio:.1}x the work");
 }
 
+/// A pass that asks where a branch goes takes about four times the work for
+/// four times the branches: a search of the function for each label, and
+/// another for its uses, took 16, a sixth of the -Os compile of
+/// div_constants_ulong.
+#[test]
+fn the_passes_that_follow_a_branch_are_linear_in_the_branches() {
+    use llrm_6502::peephole::{
+        branch_over_jump, drop_dead_writes, drop_repeated_test, fold_copy_into_store, hoist_common_successor_code,
+    };
+    let text = |branches: usize| {
+        let one = |at| format!("  lda rc2\n  beq t{at}\n  lda rc3\n  sta rc5\n  rts\nt{at}:\n  sta rc4\n");
+        Asm::parse(&(0..branches).map(one).collect::<String>())
+    };
+    let passes: [(&str, fn(&mut Asm)); 5] = [
+        ("branch_over_jump", branch_over_jump),
+        ("drop_dead_writes", drop_dead_writes),
+        ("drop_repeated_test", drop_repeated_test),
+        ("fold_copy_into_store", fold_copy_into_store),
+        ("hoist_common_successor_code", hoist_common_successor_code),
+    ];
+    for (name, pass) in passes {
+        let work = |branches| {
+            let asm = text(branches);
+            let run = || {
+                let mut asm = asm.clone();
+                llrm_support::debug::work_of(|| pass(&mut asm)).1
+            };
+            (0..3).map(|_| run()).min().expect("three runs") as f64
+        };
+        let ratio = work(1600) / work(400);
+        assert!(ratio < 7.0, "{name}: 4x the branches took {ratio:.1}x the work");
+    }
+}
+
 #[test]
 fn a_reload_after_a_step_of_the_same_cell_is_dropped_when_a_is_dead() {
     use llrm_6502::peephole::drop_flag_reload;
