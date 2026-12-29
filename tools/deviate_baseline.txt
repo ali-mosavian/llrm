@@ -124,7 +124,6 @@ D13
 D14 until 2027-01-31 owner w9
 D5
 DIRECT-EXTERN-PIE
-DV1 until 2027-01-31 owner m16
 E2-1
 E4
 EC-1
