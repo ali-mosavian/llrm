@@ -2,9 +2,9 @@
 //!
 //! # How it works
 //! A definition is a root when it is not deletable: a declaration, a global
-//! with external linkage, one the program exports (an entry point), or one
-//! named in `program.exports.kept`. Only internal and private definitions can
-//! be deleted, since no other module can name them.
+//! with external linkage, one the program exports (an entry point), or one the
+//! object's layout holds (`!llrm.kept`). Only internal and private definitions
+//! can be deleted, since no other module can name them.
 //!
 //! Liveness is a worklist from the roots. A live variable makes live every
 //! global its initializer names; a live function makes live every global named
@@ -36,7 +36,7 @@
 //! program analyses are invalidated by both.
 //!
 //! # Example
-//! Before, with `@entered` an entry point and `@kept` in `exports.kept`:
+//! Before, with `@entered` in `!llrm.entries` and `@kept` in `!llrm.kept`:
 //!
 //! ```mir
 //! @table = internal global [2 x i16] [i16 1, i16 2]
@@ -100,6 +100,7 @@ use llrm_mir::callgraph::Defined;
 use llrm_mir::context::GlobalId;
 use llrm_mir::module::{GlobalKind, GlobalName, GlobalValue, Linkage, Operand};
 use llrm_mir::program::{Program, ProgramAnalyses, ProgramPass};
+use llrm_mir::stated;
 
 /// What is done with a global nothing live names.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -183,14 +184,14 @@ fn empty(global: &mut GlobalValue) {
     }
 }
 
-/// The definitions outside code may reach, those the program keeps, and
+/// The definitions outside code may reach, those the layout holds, and
 /// those a live one names, transitively.
 pub fn live(program: &Program) -> BTreeSet<Defined> {
     let mut pending = Vec::new();
     for (at, module) in program.modules.iter().enumerate() {
+        pending.extend(stated::about(module, stated::KEPT).into_iter().map(|id| (at, id)));
         for (index, global) in module.globals.iter().enumerate() {
-            let kept = global.name.as_ref().is_some_and(|name| program.exports.kept.contains(name));
-            if !local(global) || kept || !emptied(global) && program.exports.exported(global) {
+            if !local(global) || !emptied(global) && program.exports.exported(global) {
                 pending.push((at, GlobalId(index as u32)));
             }
         }

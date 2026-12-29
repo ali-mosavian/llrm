@@ -31,10 +31,7 @@ fn the_carving_follows_the_program_s_data_group() {
 fn the_data_group_is_every_module_s() {
     let (quick, visual) = (loaded("arith-q-o.obj"), loaded("arith-v-g3.obj"));
     let both = llrm_bcobj::data_group([&quick, &visual]);
-    for one in [
-        llrm_bcobj::data_group([&quick]),
-        llrm_bcobj::data_group([&visual]),
-    ] {
+    for one in [llrm_bcobj::data_group([&quick]), llrm_bcobj::data_group([&visual])] {
         assert!(one.members.iter().all(|member| both.members.contains(member)));
     }
 }

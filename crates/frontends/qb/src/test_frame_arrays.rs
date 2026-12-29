@@ -89,7 +89,9 @@ END FUNCTION
 fn a_callee_of_a_frame_array_reaches_its_elements_near() {
     let mir = built(SORT);
     assert!(!mir.contains("B$DDIM"), "{mir}");
-    assert!(!mir.contains("ptr addrspace(1)") && !mir.contains("ptr addrspace(2)"), "{mir}");
+    // What the module states of its far functions reads nothing.
+    let code = mir.lines().filter(|line| !line.starts_with('!')).collect::<Vec<_>>().join("\n");
+    assert!(!code.contains("ptr addrspace(1)") && !code.contains("ptr addrspace(2)"), "{mir}");
 }
 
 /// A REDIM in the program may resize any array handed to it, so the array

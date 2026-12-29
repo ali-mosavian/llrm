@@ -23,8 +23,8 @@ use crate::objectfile::{cvinfo, omf};
 
 /// What DGROUP is carved by: the program's segment layout -- DGROUP's
 /// segments, the COMMON ones other modules share, the code segment; BC's
-/// code runs with SS = DS -- and what the code names in it: the cuts (landmarks and
-/// CodeView variables, those with a name) and the spans no cut may cross
+/// code runs with SS = DS -- and what the code names in it: the cuts (landmarks
+/// and CodeView variables, those with a name) and the spans no cut may cross
 /// (static accesses, a long's two words, a CodeView variable's width, a
 /// DIM request's descriptor). The object's relocations cut too; they are
 /// its own.
@@ -251,11 +251,7 @@ impl Objects {
         let records = &found.records;
         let segments = omf::segments(records);
         let externals = omf::externals(records);
-        let mut objects = Objects {
-            dgroup: carving.dgroup.clone(),
-            spaces,
-            ..Objects::default()
-        };
+        let mut objects = Objects { dgroup: carving.dgroup.clone(), spaces, ..Objects::default() };
         for (index, name) in externals.iter().enumerate().skip(1) {
             // BC calls a procedure of its own through an EXTDEF of its name.
             if let Some(defined) = module.named(name) {

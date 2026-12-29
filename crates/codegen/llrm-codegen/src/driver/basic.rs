@@ -11,7 +11,7 @@ use std::sync::Arc;
 use llrm_lir::registers::RegId;
 use llrm_lir::registers::Regs;
 use llrm_mir::facts::Fact;
-use llrm_mir::{GlobalId, GlobalKind, Module};
+use llrm_mir::{GlobalId, GlobalKind, Module, stated};
 use llrm_object::Role;
 use llrm_support::debug::timed;
 
@@ -952,7 +952,7 @@ pub fn compiled(
 /// out, the object file `name`: linked against `runtime`, a module of
 /// declarations alone, what the layout places kept, optimized, assembled.
 pub fn lifted(
-    module: Module,
+    mut module: Module,
     runtime: Module,
     object: &Object,
     family: model::RuntimeProfile,
@@ -960,18 +960,17 @@ pub fn lifted(
     name: &str,
 ) -> Result<Vec<u8>, String> {
     let target = std::rc::Rc::new(crate::abi::qb::LoweredTarget::of(options.cpu()?, object_abi(object, family)));
-    let mut program = super::linked(vec![module], runtime, target)?;
     let placed = object
         .segments
         .iter()
         .flat_map(|one| &one.items)
-        .filter_map(
-            |item| match item {
-                Item::Global { name, .. } => Some(name.clone()),
-                Item::Datum(_) | Item::Object(_) => None,
-            },
-        );
-    program.exports.kept = placed.collect();
+        .filter_map(|item| match item {
+            Item::Global { name, .. } => module.named(name).map(|id| vec![id]),
+            Item::Datum(_) | Item::Object(_) => None,
+        })
+        .collect::<Vec<_>>();
+    stated::state(&mut module, stated::KEPT, placed);
+    let mut program = super::linked(vec![module], runtime, target)?;
     super::optimized(&mut program, options)?;
     self::object(&program.modules[0], object, family, options, name)
 }

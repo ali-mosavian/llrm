@@ -6,8 +6,8 @@
 //! lets its address escape: each body's pointer solve (`alias::points_to`)
 //! lists the globals that escape. No live initializer holds its address (an
 //! initializer is read only through its own global). And the program does not
-//! export it, or the program's runtime module lists it in `!llrm.named`: the
-//! runtime names it but never hands its address out.
+//! export it, or the module lists it in `!llrm.named`: the runtime
+//! names it but never hands its address out.
 //!
 //! ```text
 //!  module A  @g = internal global ...      tracked: no body leaks &@g
@@ -22,15 +22,14 @@
 //!
 //! - a body of the module (or of another module that defines this declaration):
 //!   all of them;
-//! - otherwise the named ones it writes (those its `!llrm.writes` node in the
-//!   runtime module lists, or all without one) and, unless it is `nocallback`
-//!   (`calls_back`), what the module's entry points do, as it may call back
-//!   into them (`entries`: bodies not internal, or address-taken).
+//! - otherwise the named ones it writes (those its `!llrm.writes` node lists,
+//!   or all without one) and, unless it is `nocallback` (`calls_back`), what
+//!   the module's entry points do, as it may call back into them (`entries`:
+//!   bodies not internal, or address-taken).
 //!
-//! `!llrm.named = !{!0}` with `!0 = !{ptr @g, ...}`; `!llrm.writes = !{!1,
+//! `!llrm.named = !{!0, ...}` with `!0 = !{ptr @g}`; `!llrm.writes = !{!1,
 //! ...}` with `!1 = !{ptr @routine, ptr @g, ...}`: of the named globals,
-//! `@routine` writes by name only those listed. The runtime module's globals
-//! stand for each module's of the same names.
+//! `@routine` writes by name only those listed.
 //!
 //! Across modules, `ProgramGlobals` finds, per module, the globals another
 //! module lets escape or holds in an initializer (`Elsewhere.escaped`), its
@@ -84,10 +83,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 use llrm_mir::context::{ConstantExpr, ConstantId, ConstantKind, Context, GlobalId};
-use llrm_mir::module::{GlobalKind, GlobalValue, InstId, Linkage, Mark, MetadataOperand, Module, Operand};
+use llrm_mir::module::{GlobalKind, GlobalValue, InstId, Linkage, Mark, Module, Operand};
 use llrm_mir::opcode::{Attribute, Opcode};
 use llrm_mir::passes::{Declarations, ModuleAnalyses};
 use llrm_mir::program::{Program, ProgramAnalyses, ProgramAnalysis, ProgramProxy, defines};
+use llrm_mir::stated;
 use llrm_support::hash::IndexMap;
 
 use crate::memory::Unit;
@@ -348,44 +348,11 @@ pub fn calls_back(
     !(flagged(&info.attrs) || callee.is_some_and(|one| flagged(&one.attrs)))
 }
 
-/// The first operand and the rest of each `!name` node, as globals.
-fn listed(
-    module: &Module,
-    name: &str,
-) -> Vec<(Option<GlobalId>, BTreeSet<GlobalId>)> {
-    let global = |operand: &MetadataOperand| match operand {
-        MetadataOperand::Constant(id) => match module.context.get(*id).kind {
-            ConstantKind::Global(global) => Some(global),
-            _ => None,
-        },
-        _ => None,
-    };
-    let nodes = module.named_metadata.iter().filter(|(one, _)| one == name).flat_map(|(_, nodes)| nodes);
-    nodes
-        .map(|node| {
-            let operands = &module.metadata[node.0 as usize].operands;
-            (operands.first().and_then(global), operands.iter().skip(1).filter_map(global).collect())
-        })
-        .collect()
-}
-
-/// `runtime`'s `!llrm.named` cells and `!llrm.writes` lists, as
-/// `module`'s globals of the same names.
-fn promised(
-    module: &Module,
-    runtime: &Module,
-) -> (BTreeSet<GlobalId>, BTreeMap<GlobalId, BTreeSet<GlobalId>>) {
-    let here = |id: GlobalId| runtime.global(id).name.as_deref().and_then(|name| module.named(name));
-    let named = listed(runtime, "llrm.named")
-        .into_iter()
-        .flat_map(|(first, rest)| first.into_iter().chain(rest))
-        .filter_map(here)
-        .collect();
-    let writes = listed(runtime, "llrm.writes")
-        .into_iter()
-        .filter_map(|(routine, cells)| Some((here(routine?)?, cells.into_iter().filter_map(here).collect())))
-        .collect();
-    (named, writes)
+/// `module`'s `!llrm.named` cells and `!llrm.writes` lists.
+fn promised(module: &Module) -> (BTreeSet<GlobalId>, BTreeMap<GlobalId, BTreeSet<GlobalId>>) {
+    let writes = stated::listed(module, stated::WRITES);
+    let writes = writes.into_iter().filter_map(|(routine, cells)| Some((routine?, cells))).collect();
+    (stated::about(module, stated::NAMED), writes)
 }
 
 /// The globals one body's instructions name other than as a call's callee; with
@@ -548,7 +515,7 @@ fn found_with(
     forged: bool,
     mut kept: Option<&mut IndexMap<GlobalId, (Mark, Rc<Contribution>)>>,
 ) -> Result<Globals, String> {
-    let (named, writes) = promised(module, &program.runtime);
+    let (named, writes) = promised(module);
     // Outside code reaches a global by name only where the program exports
     // it, or the runtime names it.
     let unexported = |id: GlobalId, global: &GlobalValue| {

@@ -294,3 +294,29 @@ fn flat_target_varptr_is_a_whole_address() {
     let width = module.types.iter().find(|one| one.id == value.r#type).expect("its type").width;
     assert_eq!(width, 4, "VARPTR is not a whole address");
 }
+
+/// What the runtime promises and who enters the module stood in the program
+/// beside the module, so a module saved as text and compiled again optimized
+/// without them: Y& was loaded again after DEF SEG.
+#[test]
+fn a_saved_module_optimizes_as_the_one_it_was_saved_from() {
+    let source = "DEFINT A-Z
+DIM SHARED x AS INTEGER, y AS LONG
+DEF SEG = VARSEG(x)
+FOR i = 0 TO 5
+  POKE VARPTR(x), (i * 37) AND 255
+  y = y + x
+NEXT i
+DEF SEG
+PRINT x; y
+";
+    let options = llrm_driver::m16_options_old(llrm_x86_m16::machine::BASIC.clone());
+    let (mut built, _) = llrm_codegen::driver::emitted(&program(source, "qb45"), &options).expect("emits");
+    let saved = llrm_mir::parse::module(&llrm_mir::print::module(&built.modules[0])).expect("reads back");
+    let mut again = llrm_mir::program::Program::new(vec![saved], built.target.clone()).expect("a program");
+    assert_eq!(again.exports, built.exports);
+    for one in [&mut built, &mut again] {
+        llrm_codegen::driver::optimized(one, &options).expect("optimizes");
+    }
+    assert_eq!(llrm_mir::print::module(&again.modules[0]), llrm_mir::print::module(&built.modules[0]));
+}

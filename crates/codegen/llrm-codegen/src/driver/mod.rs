@@ -545,8 +545,7 @@ pub fn emitted(
     let (modules, data) = emitted.into_iter().map(|one| (one.module, one.data)).unzip();
     let target =
         std::rc::Rc::new(crate::abi::qb::LoweredTarget::of(options.cpu()?, crate::abi::qb::HirAbi::of(program)?));
-    let mut linked = timed("mir link", || linked(modules, runtime, target))?;
-    linked.exports.entries = program.entries.iter().cloned().collect();
+    let linked = timed("mir link", || linked(modules, runtime, target))?;
     if crate::support::debug::enabled("mir") {
         let bodies = || {
             linked.modules.iter().flat_map(|module| {

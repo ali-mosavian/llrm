@@ -12,6 +12,7 @@ use std::collections::hash_map::Entry;
 use llrm_mir::build::Builder;
 use llrm_mir::datalayout::{DataLayout, float_bits};
 use llrm_mir::facts::{Fact, Inlining, Region};
+use llrm_mir::stated;
 use llrm_mir::{
     Attribute, BinaryOp, BlockId, CastOp, Constant, ConstantExpr, ConstantId, ConstantKind, Flags, FloatKind,
     FloatPredicate, Function, GlobalId, GlobalVariable, IntPredicate, Linkage, MetadataId, MetadataNode,
@@ -52,6 +53,9 @@ pub fn emit(
         .iter()
         .map(|one| {
             let mut emitted = emit_module(one, program, &program.promises, layout);
+            let entries = program.entries.iter().filter_map(|name| emitted.module.named(name));
+            let entries = entries.map(|one| vec![one]).collect::<Vec<_>>();
+            stated::state(&mut emitted.module, stated::ENTRIES, entries);
             if program.stack_check.is_some() {
                 check_stack(&mut emitted.module);
             }
@@ -121,7 +125,7 @@ pub fn runtime(
 
 /// The declarations-only runtime module `modules` link against, with
 /// `promises` of each one's named cells, those only a reference naming
-/// them reaches: `!llrm.named` lists them, and each routine a module
+/// them reaches: `!llrm.named` has a node for each, and each routine a module
 /// declares that runs no program code is `nocallback` with an
 /// `!llrm.writes` node of the named cells it writes; one that raises no
 /// error is `nounwind`. A routine in `reads_arguments` keeps none of
@@ -133,11 +137,6 @@ pub fn promised(
 ) -> Emit<Module> {
     let mut out =
         Module { datalayout: modules.first().and_then(|(module, _)| module.datalayout.clone()), ..Module::default() };
-    let node = |out: &mut Module, globals: Vec<GlobalId>| {
-        let operands = globals.into_iter().map(|one| MetadataOperand::Constant(out.reference(one))).collect();
-        out.metadata.push(MetadataNode { distinct: false, operands });
-        MetadataId(out.metadata.len() as u32 - 1)
-    };
     let mut declared = HashMap::default();
     for (module, named) in modules {
         let mut cells = named.iter().map(|(&name, &cell)| (cell, name)).collect::<Vec<_>>();
@@ -154,12 +153,9 @@ pub fn promised(
             declared.insert(name, one);
         }
     }
-    if !declared.is_empty() {
-        let mut listed = declared.values().copied().collect::<Vec<_>>();
-        listed.sort();
-        let listed = node(&mut out, listed);
-        out.named_metadata.push(("llrm.named".to_owned(), vec![listed]));
-    }
+    let mut listed = declared.values().copied().collect::<Vec<_>>();
+    listed.sort();
+    stated::state(&mut out, stated::NAMED, listed.into_iter().map(|cell| vec![cell]));
     let routines = modules.iter().flat_map(|(module, _)| {
         let declared = module
             .globals
@@ -194,12 +190,10 @@ pub fn promised(
             let written = std::iter::once(one)
                 .chain(cells.iter().filter_map(|cell| declared.get(cell.as_str()).copied()))
                 .collect();
-            writes.push(node(&mut out, written));
+            writes.push(written);
         }
     }
-    if !writes.is_empty() {
-        out.named_metadata.push(("llrm.writes".to_owned(), writes));
-    }
+    stated::state(&mut out, stated::WRITES, writes);
     for (module, global) in modules.iter().flat_map(|(module, _)| {
         module
             .functions()

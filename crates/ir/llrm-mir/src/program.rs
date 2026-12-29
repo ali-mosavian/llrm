@@ -14,6 +14,7 @@ use crate::datalayout::DataLayout;
 use crate::hash::HashMap;
 use crate::module::{Function, GlobalKind, GlobalValue, Linkage, Module};
 use crate::opcode::Attribute;
+use crate::stated;
 use crate::target::Machine;
 use crate::types::Types;
 
@@ -49,19 +50,19 @@ pub struct Exports {
     /// The names it may link to. None: every one a module does not keep to
     /// itself, as when the program is part of a larger link.
     pub linked: Option<BTreeSet<String>>,
-    /// The functions it calls whatever their linkage: the entry points and
-    /// what the runtime calls back.
+    /// The functions it calls whatever their linkage: those the modules'
+    /// `!llrm.entries` list.
     pub entries: BTreeSet<String>,
-    /// The globals kept though nothing names them, outside code no more
-    /// than any other: what the object's layout places, as LLVM's
-    /// `llvm.compiler.used`.
-    pub kept: BTreeSet<String>,
 }
 
 impl Exports {
-    /// `linked` alone: the program is the whole link but its runtime.
-    pub fn closed(linked: BTreeSet<String>) -> Self {
-        Self { linked: Some(linked), ..Self::default() }
+    /// What `modules` state: every name one does not keep to itself, and
+    /// the entries they state.
+    pub fn of<'m>(modules: impl IntoIterator<Item = &'m Module>) -> Self {
+        let entries = modules.into_iter().flat_map(|module| {
+            stated::about(module, stated::ENTRIES).into_iter().filter_map(|id| module.global(id).name.owned())
+        });
+        Self { linked: None, entries: entries.collect() }
     }
 
     /// Whether outside code may reach `global`.
@@ -86,10 +87,6 @@ pub struct Program {
     pub target: Rc<dyn Machine>,
     pub segments: SegmentLayout,
     pub exports: Exports,
-    /// Declarations alone, of the routines and cells of the runtime the
-    /// program links against, with what the frontend knows of them:
-    /// attributes, and `!llrm.named` and `!llrm.writes`.
-    pub runtime: Rc<Module>,
 }
 
 impl Program {
@@ -111,12 +108,14 @@ impl Program {
         if let Some(tti) = target.tti() {
             tti.set_position_independent(modules.iter().all(Module::position_independent));
         }
-        Ok(Self { modules, layout, target, segments, exports: Exports::default(), runtime: Rc::default() })
+        let exports = Exports::of(&modules);
+        Ok(Self { modules, layout, target, segments, exports })
     }
 
-    /// The program linked against `runtime`: each module's declaration of
-    /// what it declares and no module defines takes its attributes, as
-    /// LLVM's InferFunctionAttrs states a library's.
+    /// The program linked against `runtime`, declarations alone: each
+    /// module's declaration of what it declares and no module defines takes
+    /// its attributes, as LLVM's InferFunctionAttrs states a library's, and
+    /// each module takes what it states of the globals the module has.
     pub fn with_runtime(
         mut self,
         runtime: Module,
@@ -141,16 +140,18 @@ impl Program {
                 promised(declaration, &mut module.context.types, promise, &runtime.context.types);
             }
         }
-        self.runtime = Rc::new(runtime);
+        self.modules.iter_mut().for_each(|module| stated::restate(module, &runtime));
         Ok(self)
     }
 
-    /// The program with only `exports` named from outside.
+    /// The program with only `linked`, where stated, and its entries named
+    /// from outside.
     pub fn exporting(
-        self,
-        exports: Exports,
+        mut self,
+        linked: Option<BTreeSet<String>>,
     ) -> Self {
-        Self { exports, ..self }
+        self.exports.linked = linked;
+        self
     }
 
     /// `f` over `module` as a program of its own, handed back after.
@@ -171,11 +172,10 @@ impl Program {
         &self,
         other: &Program,
     ) -> bool {
-        let Program { modules, layout, target: _, segments, exports, runtime } = self;
+        let Program { modules, layout, target: _, segments, exports } = self;
         layout == &other.layout
             && segments == &other.segments
             && exports == &other.exports
-            && runtime.is_the_same_as(&other.runtime)
             && modules.len() == other.modules.len()
             && modules.iter().zip(&other.modules).all(|(one, two)| one.is_the_same_as(two))
     }
@@ -434,7 +434,6 @@ impl ProgramAnalyses {
             spaces: program.target.spaces(),
             segments: program.segments,
             exports: program.exports.clone(),
-            runtime: Rc::clone(&program.runtime),
             module,
             results: self.cache.clone(),
         })
@@ -463,7 +462,6 @@ pub struct ProgramProxy {
     pub spaces: crate::spaces::Spaces,
     pub segments: SegmentLayout,
     pub exports: Exports,
-    pub runtime: Rc<Module>,
     /// The module reading it, by its index in the program.
     pub module: usize,
     results: HashMap<TypeId, Rc<dyn Any>>,
@@ -486,8 +484,7 @@ impl ProgramProxy {
             layout,
             spaces: target.spaces(),
             target,
-            exports: Exports::default(),
-            runtime: Rc::default(),
+            exports: Exports::of([module]),
             module: 0,
             results: HashMap::default(),
         })

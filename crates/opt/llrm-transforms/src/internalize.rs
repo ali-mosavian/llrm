@@ -26,8 +26,10 @@
 
 use std::collections::BTreeSet;
 
+use llrm_mir::context::GlobalId;
 use llrm_mir::module::{GlobalKind, GlobalValue, Linkage, Visibility};
 use llrm_mir::program::{Program, ProgramAnalyses, ProgramPass};
+use llrm_mir::stated;
 
 /// The globals the pin never internalizes besides the declared API
 /// (`InternalizePass::internalizeModule`).
@@ -57,8 +59,9 @@ impl ProgramPass for Internalize {
         let mut changed = false;
         let exports = program.exports.clone();
         for module in &mut program.modules {
-            for global in &mut module.globals {
-                if preserved(global, &self.preserve, &exports) {
+            let kept = stated::about(module, stated::KEPT);
+            for (at, global) in module.globals.iter_mut().enumerate() {
+                if kept.contains(&GlobalId(at as u32)) || preserved(global, &self.preserve, &exports) {
                     continue;
                 }
                 global.visibility = Visibility::Default;
@@ -97,5 +100,4 @@ fn preserved(
         || ALWAYS_PRESERVED.contains(&name.as_str())
         || preserve.contains(name)
         || exports.entries.contains(name)
-        || exports.kept.contains(name)
 }

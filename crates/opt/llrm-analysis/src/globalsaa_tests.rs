@@ -7,7 +7,7 @@ use std::rc::Rc;
 use llrm_mir::GlobalId;
 use llrm_mir::module::Module;
 use llrm_mir::passes::{Analyses, ModuleAnalyses, Outer};
-use llrm_mir::program::{Exports, Program, ProgramAnalyses};
+use llrm_mir::program::{Program, ProgramAnalyses};
 use llrm_mir::target::Neutral;
 
 use crate::consts::{Calls, Known, known_walked};
@@ -303,7 +303,7 @@ fn kept_in(
     first: &str,
     globals: &str,
     call: &str,
-    exports: Exports,
+    linked: Option<BTreeSet<String>>,
 ) -> Option<Known> {
     let second = format!(
         "{DOS}{globals}\ndefine i16 @f() {{\nb0:\n  store i16 7, ptr @g\n  {call}\n  %r = load i16, ptr @g\n  ret i16 %r\n}}\n"
@@ -311,7 +311,7 @@ fn kept_in(
     let (mut first, mut second) = (parsed(&format!("{DOS}{first}")), parsed(&second));
     attributed(&mut first);
     attributed(&mut second);
-    let mut program = Program::new(vec![first, second], Rc::new(Neutral)).unwrap().exporting(exports);
+    let mut program = Program::new(vec![first, second], Rc::new(Neutral)).unwrap().exporting(linked);
     // Each body's attributes on the other module's declaration of it, as the
     // pipeline's `published` does.
     for at in 0..2 {
@@ -342,8 +342,8 @@ fn kept_in(
 fn a_body_another_module_defines_is_summarized() {
     let second = "@g = global i16 0\ndeclare void @quiet()\n";
     let quiet = "define void @quiet() {\nb0:\n  ret void\n}\n";
-    assert_eq!(kept_in(quiet, second, "call void @quiet()", Exports::default()), seven());
-    assert_eq!(kept_in("", second, "call void @quiet()", Exports::default()), None);
+    assert_eq!(kept_in(quiet, second, "call void @quiet()", None), seven());
+    assert_eq!(kept_in("", second, "call void @quiet()", None), None);
 }
 
 /// A global no outside code names is the program's alone, whichever module
@@ -351,10 +351,10 @@ fn a_body_another_module_defines_is_summarized() {
 #[test]
 fn a_global_the_program_does_not_export_is_kept_across_the_runtime() {
     let second = "@g = external global i16\ndeclare void @outside(ptr) nocallback\n";
-    let closed = Exports::closed(BTreeSet::from(["f".to_owned()]));
+    let closed = Some(BTreeSet::from(["f".to_owned()]));
     let call = "call void @outside(ptr null)";
     assert_eq!(kept_in("@g = global i16 0\n", second, call, closed.clone()), seven());
-    assert_eq!(kept_in("@g = global i16 0\n", second, call, Exports::default()), None);
+    assert_eq!(kept_in("@g = global i16 0\n", second, call, None), None);
     assert_eq!(kept_in("@g = global i16 0\n@slot = global ptr @g\n", second, call, closed), None);
 }
 

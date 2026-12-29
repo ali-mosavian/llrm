@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-analysis/src/globalsaa.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-analysis/src/globalsaa.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-analysis/src/globalsaa.rs sha256:e0f47e21f4b4c32383a2d4359fb0a63c6fcbea379d02a39364dfa0f61abbc7c9 -->
+<!-- src: crates/opt/llrm-analysis/src/globalsaa.rs sha256:8fad6240e02b454daa5fb6db87d1e15f19683816ed200647a8c177c081a579bf -->
 
 # globalsaa
 
@@ -11,8 +11,8 @@ A global variable is tracked when three things hold. No body in any module
 lets its address escape: each body's pointer solve (`alias::points_to`)
 lists the globals that escape. No live initializer holds its address (an
 initializer is read only through its own global). And the program does not
-export it, or the program's runtime module lists it in `!llrm.named`: the
-runtime names it but never hands its address out.
+export it, or the module lists it in `!llrm.named`: the runtime
+names it but never hands its address out.
 
 ```text
  module A  @g = internal global ...      tracked: no body leaks &@g
@@ -27,15 +27,14 @@ tracked globals as `Globals::unsummarized` says:
 
 - a body of the module (or of another module that defines this declaration):
   all of them;
-- otherwise the named ones it writes (those its `!llrm.writes` node in the
-  runtime module lists, or all without one) and, unless it is `nocallback`
-  (`calls_back`), what the module's entry points do, as it may call back
-  into them (`entries`: bodies not internal, or address-taken).
+- otherwise the named ones it writes (those its `!llrm.writes` node lists,
+  or all without one) and, unless it is `nocallback` (`calls_back`), what
+  the module's entry points do, as it may call back into them (`entries`:
+  bodies not internal, or address-taken).
 
-`!llrm.named = !{!0}` with `!0 = !{ptr @g, ...}`; `!llrm.writes = !{!1,
+`!llrm.named = !{!0, ...}` with `!0 = !{ptr @g}`; `!llrm.writes = !{!1,
 ...}` with `!1 = !{ptr @routine, ptr @g, ...}`: of the named globals,
-`@routine` writes by name only those listed. The runtime module's globals
-stand for each module's of the same names.
+`@routine` writes by name only those listed.
 
 Across modules, `ProgramGlobals` finds, per module, the globals another
 module lets escape or holds in an initializer (`Elsewhere.escaped`), its
