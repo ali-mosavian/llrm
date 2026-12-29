@@ -1,4 +1,4 @@
-use super::super::legalize_dag::DagLegalizer;
+use super::super::legalize_dag::{DagLegalizer, shrunk_f80};
 use super::super::x86_lowering::{X86Lowering, x86isd};
 use super::*;
 
@@ -152,4 +152,46 @@ fn a_target_that_takes_every_float_constant_keeps_it() {
     };
     assert_eq!(root_after(Action::Expand), ISD::Load, "Expand: the pool");
     assert_eq!(root_after(Action::Legal), ISD::ConstantFP, "Legal: kept");
+}
+
+/// An `f80` with `2^exp` as value: the explicit integer bit, no fraction.
+fn f80_power_of_two(exp: i32) -> u128 {
+    (u128::from((16383 + exp) as u16) << 64) | 1 << 63
+}
+
+/// `shrunk_f80` took only normal values, so a subnormal `f64` or `f32` held
+/// as an `f80` stayed a 10-byte pool entry where the pin's `APFloat::convert`
+/// finds it exact.
+#[test]
+fn an_f80_subnormal_of_a_narrow_type_is_a_narrow_pool_entry() {
+    for (exp, vt) in [(-1074, MVT::F64), (-149, MVT::F32)] {
+        let (dag, root) = legalized(f80_power_of_two(exp), EVT::Simple(MVT::F80));
+        let NodeData::Mem(info) = dag.node(root).data else { panic!("a load: {}", dag.dump()) };
+        assert_eq!(info.mem_vt, EVT::Simple(vt), "2^{exp}");
+        assert_eq!(dag.constant_pool, vec![(1, EVT::Simple(vt))], "2^{exp}");
+    }
+    // 2^-1075 is below the smallest `f64` subnormal.
+    let (dag, _) = legalized(f80_power_of_two(-1075), EVT::Simple(MVT::F80));
+    assert_eq!(dag.constant_pool[0].1, EVT::Simple(MVT::F80));
+}
+
+/// A zero, an infinity and a quiet NaN convert exactly; a signaling NaN and a
+/// value that loses bits do not.
+#[test]
+fn shrunk_f80_follows_the_exact_conversions() {
+    let negative = 1u128 << 79;
+    assert_eq!(shrunk_f80(0), Some((MVT::F32, 0)));
+    assert_eq!(shrunk_f80(negative), Some((MVT::F32, 0x8000_0000)));
+    let infinity = (0x7fffu128 << 64) | 1 << 63;
+    assert_eq!(shrunk_f80(infinity), Some((MVT::F32, 0x7f80_0000)));
+    assert_eq!(shrunk_f80(infinity | negative), Some((MVT::F32, 0xff80_0000)));
+    let quiet_nan = infinity | 1 << 62;
+    assert_eq!(shrunk_f80(quiet_nan), Some((MVT::F32, 0x7fc0_0000)));
+    assert_eq!(shrunk_f80(infinity | 1), None, "a signaling NaN stays");
+    assert_eq!(shrunk_f80(quiet_nan | 1), None, "the payload does not fit");
+    assert_eq!(shrunk_f80(1), None, "an f80 subnormal is below both");
+    assert_eq!(shrunk_f80(f80_power_of_two(-1074) | 1), None, "a bit below the subnormal grid");
+    assert_eq!(shrunk_f80(f80_power_of_two(1024)), None, "above the f64 range");
+    assert_eq!(shrunk_f80(f80_power_of_two(-1022)), Some((MVT::F64, 1 << 52)));
+    assert_eq!(shrunk_f80(f80_power_of_two(-126)), Some((MVT::F32, 1 << 23)));
 }

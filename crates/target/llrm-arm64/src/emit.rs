@@ -241,7 +241,7 @@ pub fn object(
             align: entry.align,
             constant: true,
             zero: false,
-            init_functions: false,
+            loader_section: None,
         });
     }
     let mut symbols = Symbols { retained: BTreeSet::new(), list: Vec::new(), index: HashMap::default() };
@@ -295,12 +295,9 @@ pub fn object(
         (Role::ROData, ".rodata.cst32"),
         (Role::Data, ".data"),
         (Role::Bss, ".bss"),
-        (Role::InitFunctions, ".init_array"),
     ];
     let role_of = |one: &data::Placed| {
-        if one.init_functions {
-            Role::InitFunctions
-        } else if one.zero && !one.constant {
+        if one.zero && !one.constant {
             Role::Bss
         } else if one.constant {
             Role::ROData
@@ -312,25 +309,31 @@ pub fn object(
         Role::ROData if mergeable(one) => format!(".rodata.cst{}", one.bytes.len()),
         Role::ROData => ".rodata".to_owned(),
         Role::Data => ".data".to_owned(),
-        Role::Bss => ".bss".to_owned(),
-        _ => ".init_array".to_owned(),
+        _ => ".bss".to_owned(),
     };
     // Each global's role and section, in the order the sections are written: by
-    // role, the one several share before those of one definition, then those
-    // the program named.
+    // role, the one several share before those of one definition, then the
+    // loader's lists and those the program named.
     let mut homes_of: Vec<((usize, bool), Role, Place, &data::Placed)> = placed
         .iter()
         .map(|one| {
+            if let Some(name) = &one.loader_section
+                && let Some(role) = llrm_object::named::loader_calls(name)
+            {
+                // Only an ELF linker orders the sections of a list.
+                let name = if platform == Platform::Linux { name } else { "" };
+                return ((roles.len(), false), role, Place { name, title: Title::Role, retain: false }, one);
+            }
             let (role, base) = (role_of(one), section_of(one));
             let row = roles.iter().position(|row| *row == (role, base.as_str())).expect("a row for each role");
-            if one.init_functions || pool.contains(one.name.as_str()) {
+            if pool.contains(one.name.as_str()) {
                 let place = Place { name: roles[row].1, title: Title::Role, retain: false };
                 return ((row, false), role, place, one);
             }
             let place = places.data(&one.name, roles[row].1);
             if place.title == Title::Program {
                 let role = llrm_object::named::role(place.name, one.constant, one.zero);
-                return ((roles.len(), false), role, place, one);
+                return ((roles.len() + 1, false), role, place, one);
             }
             ((row, !place.shared()), role, place, one)
         })
@@ -376,7 +379,7 @@ pub fn object(
         }
     }
     for (number, laid) in data_sections.iter().enumerate() {
-        for (offset, one) in laid.members.iter().filter(|(_, one)| !one.init_functions) {
+        for (offset, one) in laid.members.iter().filter(|(_, one)| one.loader_section.is_none()) {
             symbols.defined(&one.name, one.binding, texts.len() + number, *offset, one.bytes.len());
         }
     }

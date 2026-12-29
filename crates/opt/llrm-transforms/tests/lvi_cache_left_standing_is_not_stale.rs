@@ -50,7 +50,7 @@ impl FunctionPass for Edits {
             lvi.forget_value(Operand::Value(y));
         }
         shared.put(lvi);
-        PreservedAnalyses::all()
+        PreservedAnalyses::none().preserve_cfg().preserve::<LviCache>()
     }
 }
 

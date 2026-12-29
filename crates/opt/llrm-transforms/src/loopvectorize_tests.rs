@@ -35,6 +35,7 @@ fn run_with_options(
 ) -> String {
     let mut module = parsed(source);
     let mut manager = llrm_mir::passes::PassManager::default();
+    manager.verify_each = true;
     manager.add(LoopVectorize { always: true, only_when_forced: false, compares, interleaves, very_cheap: false });
     manager
         .run_module(
@@ -772,6 +773,17 @@ fn plain_pointers_are_widened_behind_a_memory_check() {
     let check = text.split("vector.memcheck:").nth(1).expect("the block").split("vector.ph:").next().unwrap();
     assert!(check.contains("br i1 %diff.check, label %scalar.ph, label %vector.ph"), "{text}");
     assert!(text.contains("[ 0, %vector.memcheck ]"), "{text}");
+}
+
+/// The checks' pointer casts go behind each pointer's definition, not at the
+/// preheader's end, and `vector.memcheck` took as many of its last instructions
+/// for checks: `%target`'s load was made there, which a short count jumps past,
+/// and the scalar loop stored through a register nothing had written.
+#[test]
+fn a_memory_check_leaves_the_preheaders_own_instructions_there() {
+    let text = run(include_str!("../tests/lv/memcheck_loaded_pointer.ll"));
+    let preheader = text.split("ph:").nth(1).expect("the block").split("vector.memcheck:").next().unwrap();
+    assert!(preheader.contains("%target = load ptr, ptr %holder"), "{text}");
 }
 
 /// A constant trip count the lanes divide needs no remainder, but a memory

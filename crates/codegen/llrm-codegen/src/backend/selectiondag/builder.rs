@@ -790,7 +790,10 @@ pub fn fresh_dag(
                 if name == llrm_mir::constantfolding::FP_EVAL && value == llrm_mir::constantfolding::FP_EVAL_EXTENDED
         )
     });
-    let mut dag = SelectionDAG::new(DagConfig { fp_extended, ..target.dag.clone() });
+    let opt_size = target.opt_size
+        || llrm_mir::memory::has(&function.attrs, "optsize")
+        || llrm_mir::memory::has(&function.attrs, "minsize");
+    let mut dag = SelectionDAG::new(DagConfig { fp_extended, opt_size, ..target.dag.clone() });
     let module_tables = info.module_tables.clone();
     let tables = info
         .tables
@@ -4940,11 +4943,11 @@ impl Builder<'_> {
     /// (`max_alloca_align`) the object has room for the padding and the
     /// address is rounded up in it.
     ///
-    /// DEVIATE ALIGNED-IN-SLOT (owner z80, exit 2027-03-26): the pin makes an
-    /// `alloca` like that variable-sized (`FunctionLoweringInfo::set`), and
-    /// `DYNAMIC_STACKALLOC` masks the stack pointer. The Z80 selects no such
-    /// node, and moving SP keeps the IX frame. Exit: compare bytes once it
-    /// does (docs/working/z80-alloca.md).
+    /// DEVIATE ALIGNED-IN-SLOT (owner z80, exit 2027-03-31 or when the pin's
+    /// form is no larger; row ALIGNED-IN-SLOT): the pin makes an `alloca` like
+    /// that variable-sized (`FunctionLoweringInfo::set`), and
+    /// `DYNAMIC_STACKALLOC` masks the stack pointer. A copy for a `byval`
+    /// argument it leaves misaligned (`clampStackAlignment`).
     fn aligned_stack_object(
         &mut self,
         size: u64,

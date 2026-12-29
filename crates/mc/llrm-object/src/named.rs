@@ -20,6 +20,17 @@ pub fn role(
     }
 }
 
+/// The role of the section `name` of functions the loader calls:
+/// `.init_array`, `.fini_array`, or either with a priority after it.
+pub fn loader_calls(name: &str) -> Option<Role> {
+    let is = |stem: &str| name.strip_prefix(stem).is_some_and(|rest| rest.is_empty() || rest.starts_with('.'));
+    match name {
+        _ if is(".init_array") => Some(Role::InitFunctions),
+        _ if is(".fini_array") => Some(Role::FiniFunctions),
+        _ => None,
+    }
+}
+
 /// What the globals the program put in one section are.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Contents {

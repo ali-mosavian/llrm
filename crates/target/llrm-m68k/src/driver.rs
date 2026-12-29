@@ -876,7 +876,6 @@ pub fn object_flagged(
         Some(&llrm_codegen::backend::blockaddress::symbol),
     )?;
     let data_bytes = variables.iter().map(|one| one.bytes.len()).sum();
-    let variables = crate::data::with_constructors(variables)?;
     let places = places(&module);
     let build_with = |settled: CodeModel, measure: bool| -> Result<llrm_object::Object, String> {
         let backend = Options { code_model: settled, measure, ..backend };

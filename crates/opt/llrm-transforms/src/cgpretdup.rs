@@ -12,7 +12,8 @@
 //! argument of `memcpy`, `memmove`, `memset`, `strcpy`, `strncpy`, `strcat`,
 //! `strncat`) leaves its result unused. Each such predecessor gets its own
 //! `ret` in place of the branch (`FoldReturnIntoUncondBranch`); the block goes
-//! when nothing reaches it.
+//! when nothing reaches it. A `memset.pattern` is no such call: it becomes a
+//! loop or a string store.
 //!
 //! ```text
 //!  b1: tail call void @llvm.memcpy(..)      b1: tail call void @llvm.memcpy(..)
@@ -109,6 +110,15 @@ fn attributes_permit_tail_call(
         callee.retain(|one| !matches!(name_of(one), "zeroext" | "signext"));
     }
     caller == callee
+}
+
+/// Whether `callee` is still a call here in the pin: its
+/// `PreISelIntrinsicLowering` makes a pattern fill a loop before this pass.
+fn stays_a_call(
+    globals: &[GlobalValue],
+    callee: GlobalId,
+) -> bool {
+    globals.get(callee.0 as usize).and_then(GlobalValue::intrinsic) != Some(Intrinsic::MemSetPattern)
 }
 
 /// `isIntrinsicOrLFToBeTailCalled`: a call whose result is its first argument.
@@ -227,6 +237,7 @@ fn block_duplicated(
     let permitted = |call: InstId| {
         let Opcode::Call(info) = &function.instruction(call).opcode else { return false };
         matches!(info.tail, Tail::Tail | Tail::MustTail)
+            && memory::callee(context, function, call).is_none_or(|one| stays_a_call(globals, one))
             && attributes_permit_tail_call(&caller, &info.return_attrs, used(function, call))
     };
     let mut tail_calls: Vec<BlockId> = Vec::new();

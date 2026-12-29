@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/inferspace.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/inferspace.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/inferspace.rs sha256:a00e72775760ad66ed539b570a79ad8f73febb7c3500778877159d97947a80a8 -->
+<!-- src: crates/opt/llrm-transforms/src/inferspace.rs sha256:8a54786c9fd800cd16dc46199947816a897f3ec025bd870ce1271352a353b48a -->
 
 # inferspace
 
@@ -30,10 +30,11 @@ reach unless SS were DS. No such assumption is made. Phis and selects
 narrow only where every value they join narrows to one space; a join of two
 spaces stays far.
 
-DEVIATE LP-5 (no pin pass on x86: infer-address-spaces is a target pass
-(none for x86); the near pointer under a far cast matters at m16 only; exit:
-deleted if the m16 rows do not lose without it, else folded into LP-4; owner
-x86-m16; review 2026-11-13).
+DEVIATE LP-5 (owner m16, exit 2027-03-31): the pin runs
+`infer-address-spaces` on no x86 target; the near pointer under a far cast
+matters at m16 only. Measured 2026-12-29, without it, 152 m16 bench cells a
+level: clocks +0.37% to +0.53% at every level, bytes Os +247, O1 +300,
+O2 +345, O3 +1,128.
 
 ## Example
 Before:

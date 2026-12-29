@@ -1,3 +1,4 @@
+use super::super::dag_combiner::{CombineLevel, DagCombiner, NoCombines};
 use super::super::legalize_dag::DagLegalizer;
 use super::super::legalize_types::TypeLegalizer;
 use super::super::x86_lowering::X86Lowering;
@@ -100,4 +101,39 @@ fn a_float_read_as_an_i32_goes_through_a_stack_slot() {
     assert_eq!((dag.opcode(load), dag.value_type(load)), (ISD::Load, EVT::I32));
     let store = SDValue { node: dag.operand(load, 0).node, res: 0 };
     assert_eq!((dag.opcode(store), dag.operand(store, 1)), (ISD::Store, x));
+}
+
+/// `bitcast fp (xor (bitcast int x), signmask)` is `fneg x`, for a splat of
+/// the mask (an undefined lane allowed) and for `f128`: `foldBitcastedFPLogic`
+/// took neither, so the vector `xor` of a bitcast pair and the `i128` one were
+/// left as integer logic.
+#[test]
+fn a_sign_mask_logic_of_a_bitcast_is_an_fp_op_for_splats_and_f128() {
+    let combined = |dag: &mut SelectionDAG, root| {
+        dag.set_root(root);
+        DagCombiner::new(dag, &mut NoCombines, CombineLevel::BeforeLegalizeTypes).run();
+        dag.get_root()
+    };
+    let mut dag = dag();
+    let (v4f32, v4i32) = (EVT::Vector(MVT::F32, 4), EVT::Vector(MVT::I32, 4));
+    let x = dag.get_register(v4f32, 5);
+    let bits = dag.get_node(ISD::BitCast, v4i32, &[x]);
+    let sign = dag.get_constant(0x8000_0000, EVT::I32);
+    let undef = dag.get_undef(EVT::I32);
+    let mask = dag.get_build_vector(v4i32, &[sign, undef, sign, sign]);
+    let xor = dag.get_node(ISD::Xor, v4i32, &[bits, mask]);
+    let back = dag.get_node(ISD::BitCast, v4f32, &[xor]);
+    let root = combined(&mut dag, back);
+    assert_eq!((dag.opcode(root), dag.operand(root, 0)), (ISD::FNeg, x), "{}", dag.dump());
+
+    let mut dag = self::dag();
+    let f128 = EVT::Simple(MVT::F128);
+    let x = dag.get_register(f128, 5);
+    let bits = dag.get_node(ISD::BitCast, EVT::Int(128), &[x]);
+    let sign = dag.get_constant(1u128 << 127, EVT::Int(128));
+    let or = dag.get_node(ISD::Or, EVT::Int(128), &[bits, sign]);
+    let back = dag.get_node(ISD::BitCast, f128, &[or]);
+    let root = combined(&mut dag, back);
+    assert_eq!(dag.opcode(root), ISD::FNeg, "{}", dag.dump());
+    assert_eq!(dag.opcode(dag.operand(root, 0)), ISD::FAbs, "{}", dag.dump());
 }

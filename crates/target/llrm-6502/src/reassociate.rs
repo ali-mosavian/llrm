@@ -272,5 +272,5 @@ pub fn reassociate_adds(asm: &mut Asm) {
             }
         }
     }
-    asm.lines = out;
+    asm.lines = out.into();
 }
