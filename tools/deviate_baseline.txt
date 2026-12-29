@@ -73,7 +73,6 @@ CALL-PUSH-ORDER
 CC2
 CE1 until 2027-01-31 owner m64
 CF-4
-CF2 until 2027-01-31 owner m16
 CF3
 CF6
 CFI-DEBUG-1
