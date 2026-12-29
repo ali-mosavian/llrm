@@ -112,16 +112,6 @@ pub trait TailMergeFunction {
     ) -> bool {
         true
     }
-    /// `TryTailMergeBlocks` (BranchFolding.cpp#L1043-L1062): which of the
-    /// blocks with a common tail keeps it for the others, from each block and
-    /// whether it is all tail; `None` to split one.
-    fn common_tail_block(
-        &self,
-        tails: &[(Self::Block, bool)],
-        pred: Option<Self::Block>,
-    ) -> Option<usize> {
-        pin_common_tail_block(self, tails, pred)
-    }
     fn is_terminator(
         &self,
         inst: &Self::Inst,
@@ -238,10 +228,11 @@ pub trait TailMergeFunction {
     }
 }
 
-/// [`TailMergeFunction::common_tail_block`] as the pin chooses: of two, the
-/// one the other falls into; else `pred`, else the last that is all tail, the
-/// entry never.
-pub fn pin_common_tail_block<F: TailMergeFunction + ?Sized>(
+/// `TryTailMergeBlocks` (BranchFolding.cpp#L1043-L1062): which of the blocks
+/// with a common tail keeps it for the others, from each block and whether it
+/// is all tail; `None` to split one. Of two, the one the other falls into;
+/// else `pred`, else the last that is all tail, the entry never.
+fn common_tail_block<F: TailMergeFunction>(
     function: &F,
     tails: &[(F::Block, bool)],
     pred: Option<F::Block>,
@@ -593,7 +584,7 @@ impl<F: TailMergeFunction> Merger<'_, F> {
             }
             let tails = self.same_tails.clone();
             let choices: Vec<(F::Block, bool)> = tails.iter().map(|tail| (tail.block, tail.whole_block())).collect();
-            let mut index = self.function.common_tail_block(&choices, pred).unwrap_or(tails.len());
+            let mut index = common_tail_block(&*self.function, &choices, pred).unwrap_or(tails.len());
             if index == tails.len() || (Some(tails[index].block) == pred && !tails[index].whole_block()) {
                 match self.create_common_tail_only_block(&mut pred) {
                     Some(made) => index = made,

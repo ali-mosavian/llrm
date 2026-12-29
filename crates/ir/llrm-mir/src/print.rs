@@ -197,6 +197,11 @@ pub fn body(
 /// compared) was 1.4% of a d_faces compile.
 pub fn fingerprint(function: &Function) -> u128 {
     crate::counts::bump(crate::counts::Event::Fingerprints);
+    printed_digest(function)
+}
+
+/// [`fingerprint`], for a check: not counted as the pipeline's own.
+pub(crate) fn printed_digest(function: &Function) -> u128 {
     use std::hash::{Hash, Hasher};
 
     /// Two multiply-and-rotate hashes (rustc's Fx) with different salts and

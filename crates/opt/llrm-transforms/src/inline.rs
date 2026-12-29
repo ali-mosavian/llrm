@@ -362,11 +362,10 @@ const MAX_INLINE_INSNS_RECURSIVE_GCC: i64 = 450;
 /// DEVIATE (recursion), gcc 13.3's `--param max-inline-insns-recursive-auto`
 /// is 450 (params.opt:553, `recursive_inlining`, ipa-inline.cc:1645); 150 here,
 /// in `gcc_insns`: the size the function may reach by copies of itself. A
-/// target states its own through `Tti::recursive_inlining_growth`; m32 takes
-/// 450 at -O2 (fib 240256 -> 99687 clk, 469 -> 985 B, 2026-11-05) and keeps 150
-/// at -O3 (rectwo +185k, bintree +2k, recchop +0.8k clk worse with 450). The
-/// 10-20 numbers of fib 132006/360 are gone with the rest of the pipeline.
-/// Owner: x86-m32. Exit: 2026-11-20, the copies chosen by gcc's badness heap.
+/// target states its own through `Tti::recursive_inlining_growth` (arm64). At
+/// two copies deep, 450 at -O2 and 150 made the same bytes in every program at
+/// x86-32 and x86-64 (measured 2026-12-29).
+/// Owner: x86-m32. Exit: 2027-03-31, the copies chosen by gcc's badness heap.
 pub const MAX_INLINE_INSNS_RECURSIVE: i64 = 150;
 
 /// `--param min-inline-recursive-probability` (10 per cent, params.opt:769): a
@@ -556,8 +555,14 @@ fn copy_byval_arguments(
         let copy = Operand::Value(function.instruction(alloca).result.expect("a pointer"));
         let count_type = context.types.int(width);
         let length = Operand::Constant(context.int(count_type, i128::from(bytes)));
-        let (memcpy, memcpy_type) =
-            crate::loopidioms::_copy(context, declared, crate::loopidioms::How::Apart, 0, space, width);
+        let (memcpy, memcpy_type) = crate::loopidiom::build::mem_copy_callee(
+            context,
+            declared,
+            crate::loopidiom::build::Copy::Memcpy,
+            0,
+            space,
+            width,
+        );
         let callee_pointer = Operand::Constant(
             context.constant(llrm_mir::context::Constant { ty: pointer, kind: ConstantKind::Global(memcpy) }),
         );

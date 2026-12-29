@@ -1060,3 +1060,17 @@ fn a_divide_by_a_non_uniform_constant_prices_its_shifts_as_such() {
         assert_eq!(price(ArithOp::UDiv, Ty::Int(32), 2, true), Some(3), "{k:?}");
     }
 }
+
+/// The cost model said the platform has a library `memcpy` and the tuning
+/// tables, the middle end's and the backend's, that it has none.
+#[test]
+fn the_library_memcpy_is_stated_once() {
+    use llrm_mir::target::Machine;
+
+    use crate::machine::{Arm64Machine, Platform};
+    for platform in [Platform::Linux, Platform::Darwin] {
+        let machine = Arm64Machine { platform };
+        let stated = (machine.tuning().libc_memcpy, machine.tti().unwrap().libc_memcpy());
+        assert_eq!((stated, crate::dag::function::tuning().libc_memcpy), ((true, true), true), "{platform:?}");
+    }
+}

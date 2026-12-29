@@ -8,7 +8,7 @@ use std::rc::Rc;
 
 use llrm_mir::lowering::Lowering;
 use llrm_mir::spaces::Spaces;
-use llrm_mir::target::{AddressForm, GlobalMerge, Machine, OperationCosts};
+use llrm_mir::target::{AddressForm, GlobalMerge, Machine, OperationCosts, Tuning};
 use llrm_mir::tti::Tti;
 
 use crate::tti::{AArch64, AArch64Lowering};
@@ -107,7 +107,18 @@ mod flag_tests {
     }
 }
 
+/// The table the middle end reads: the pin's, with the platform's facts.
+pub const TUNING: Tuning = Tuning {
+    // Every arm64 platform links a C library.
+    libc_memcpy: true,
+    ..Tuning::PIN
+};
+
 impl Machine for Arm64Machine {
+    fn tuning(&self) -> Tuning {
+        TUNING
+    }
+
     fn has_vector_mir(&self) -> bool {
         vectors_enabled()
     }

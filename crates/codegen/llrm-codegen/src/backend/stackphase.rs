@@ -382,7 +382,7 @@ pub fn laid_on_dwords(
         // saved BP.
         if let Ok(Some((body, grown))) = relaid(procedure, (entry - slot).rem_euclid(DWORD)) {
             procedure.body = body;
-            procedure.reserve += grown;
+            masm::grow_locals(procedure, grown);
         }
     }
 }
@@ -537,7 +537,7 @@ fn padded_cycles(
         let pad = |procedures: &mut [masm::Procedure], mask: u32, by: i64| {
             for (bit, &at) in candidates.iter().enumerate() {
                 if mask >> bit & 1 == 1 {
-                    procedures[at].reserve += by;
+                    masm::grow_locals(&mut procedures[at], by);
                 }
             }
         };

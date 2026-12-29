@@ -8,13 +8,15 @@
 //! A rotate by a variable amount is `MatchRotatePosNeg`: the two amounts are
 //! `y` and `size - y`, either direct or through an extension or truncation.
 //!
-//! DEVIATE SD321: not translated: `extractShiftForRotate` (a shift hidden in
-//! an `add`, `mul` or `udiv` by InstCombine), the disguised rotate of a
-//! target without funnel shifts and the truncated rotate. `matchRotateSub` sees
-//! through an `and` with the low-bits mask only, where the pin's
+//! A shift InstCombine merged into an `add`, `mul` or `udiv` is pulled out
+//! again (`extractShiftForRotate`), and an `or` of two truncations is the
+//! truncation of the rotate of what they truncate.
+//!
+//! DEVIATE SD321 (owner x86, exit 2027-01-31): not translated: the disguised
+//! rotate of a target without funnel shifts. `matchRotateSub` sees through
+//! an `and` with the low-bits mask only, where the pin's
 //! `SimplifyMultipleUseDemandedBits` sees through any operation that leaves
-//! those bits alone. Exit: the truncated rotate.
-//! Owner sdag-c. Review 2026-11-27.
+//! those bits alone.
 //!
 //! # See also
 //! LLVM's `DAGCombiner::MatchRotate`
@@ -40,7 +42,94 @@ fn rotate_half<H: CombineHooks>(
     matches!(combiner.dag.opcode(inner), ISD::Shl | ISD::Srl).then_some((inner, mask))
 }
 
+/// `stripConstantMask`: the operand under an `and` with a constant, and that
+/// constant.
+fn strip_constant_mask<H: CombineHooks>(
+    combiner: &DagCombiner<'_, H>,
+    op: SDValue,
+) -> (SDValue, Option<SDValue>) {
+    if combiner.dag.opcode(op) == ISD::And && combiner.dag.constant(combiner.dag.operand(op, 1)).is_some() {
+        (combiner.dag.operand(op, 0), Some(combiner.dag.operand(op, 1)))
+    } else {
+        (op, None)
+    }
+}
+
 impl<H: CombineHooks> DagCombiner<'_, H> {
+    /// `extractShiftForRotate`
+    /// ([L9137](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/SelectionDAG/DAGCombiner.cpp#L9137)):
+    /// the shift that completes a rotate with `opp_shift`, when `extract_from`
+    /// (under an optional constant mask, returned) hides it in an `add`, a
+    /// `mul` or `udiv` by a constant, or a shift by an amount that adds up.
+    fn extract_shift_for_rotate(
+        &mut self,
+        opp_shift: SDValue,
+        extract_from: SDValue,
+    ) -> Option<(SDValue, Option<SDValue>)> {
+        let opp_opcode = self.dag.opcode(opp_shift);
+        if !matches!(opp_opcode, ISD::Shl | ISD::Srl) {
+            return None;
+        }
+        let (extract_from, mask) = strip_constant_mask(self, extract_from);
+        let opp_lhs = self.dag.operand(opp_shift, 0);
+        let shifted_vt = self.dag.value_type(opp_lhs);
+        let width = shifted_vt.size_in_bits();
+        let opp_cst = self.dag.constant(self.dag.operand(opp_shift, 1));
+        let extract_opcode = self.dag.opcode(extract_from);
+        // (add v v) -> (shl v 1)
+        if opp_opcode == ISD::Srl
+            && extract_opcode == ISD::Add
+            && self.dag.operand(extract_from, 0) == self.dag.operand(extract_from, 1)
+            && self.dag.operand(extract_from, 0) == opp_lhs
+            && opp_cst == Some(u128::from(width) - 1)
+        {
+            let one = self.dag.get_constant(1, self.dag.value_type(self.dag.operand(opp_shift, 1)));
+            return Some((self.dag.get_node(ISD::Shl, shifted_vt, &[opp_lhs, one]), mask));
+        }
+        // The needed shift, or the `mul`/`udiv` it can be extracted from.
+        let (needed, arithmetic) = match opp_opcode {
+            ISD::Srl => (ISD::Shl, ISD::Mul),
+            _ => (ISD::Srl, ISD::UDiv),
+        };
+        let is_mul_or_div = extract_opcode == arithmetic;
+        if !is_mul_or_div && extract_opcode != needed {
+            return None;
+        }
+        if self.dag.opcode(opp_lhs) != extract_opcode
+            || self.dag.operand(opp_lhs, 0) != self.dag.operand(extract_from, 0)
+            || shifted_vt != self.dag.value_type(extract_from)
+        {
+            return None;
+        }
+        let opp_lhs_cst = self.dag.constant(self.dag.operand(opp_lhs, 1))?;
+        let extract_cst = self.dag.constant(self.dag.operand(extract_from, 1))?;
+        let opp_cst = opp_cst?;
+        if opp_cst == 0 || opp_lhs_cst == 0 || extract_cst == 0 || opp_cst > u128::from(width) {
+            return None;
+        }
+        let needed_amount = u128::from(width) - opp_cst;
+        // `zeroExtendToMatch`: the amounts compare at the wider of their types.
+        let bits = self
+            .dag
+            .value_type(self.dag.operand(extract_from, 1))
+            .size_in_bits()
+            .max(self.dag.value_type(self.dag.operand(opp_lhs, 1)).size_in_bits());
+        if is_mul_or_div {
+            // c2 / (1 << (bitwidth - c1)) == c0, with no remainder.
+            let divisor = 1u128.checked_shl(needed_amount as u32)?;
+            if extract_cst % divisor != 0 || extract_cst / divisor != opp_lhs_cst {
+                return None;
+            }
+        } else if opp_lhs_cst != extract_cst.wrapping_sub(needed_amount) & super::fold::mask(bits) {
+            // c2 - (bitwidth - c1) == c0
+            return None;
+        }
+        let amount_vt = self.dag.value_type(self.dag.operand(opp_shift, 1));
+        let amount = self.dag.get_constant(needed_amount, amount_vt);
+        let result_vt = self.dag.value_type(extract_from);
+        Some((self.dag.get_node(needed, result_vt, &[opp_lhs, amount]), mask))
+    }
+
     /// `hasOperation(op, vt)`: once operations are legalized only a legal one
     /// counts, a custom one is not lowered again.
     fn has_operation(
@@ -64,8 +153,34 @@ impl<H: CombineHooks> DagCombiner<'_, H> {
         if self.legal_operations() && !has_rotl && !has_rotr && !has_fshl && !has_fshr {
             return None;
         }
-        let ((mut left, mut left_mask), (mut right, mut right_mask)) =
-            (rotate_half(self, lhs)?, rotate_half(self, rhs)?);
+        // A truncated rotate: `(or (trunc a), (trunc b))` of one type.
+        if self.dag.opcode(lhs) == ISD::Truncate
+            && self.dag.opcode(rhs) == ISD::Truncate
+            && self.dag.value_type(self.dag.operand(lhs, 0)) == self.dag.value_type(self.dag.operand(rhs, 0))
+        {
+            let (wide_lhs, wide_rhs) = (self.dag.operand(lhs, 0), self.dag.operand(rhs, 0));
+            if let Some(rotated) = self.match_rotate(wide_lhs, wide_rhs) {
+                return Some(self.dag.get_node(ISD::Truncate, vt, &[rotated]));
+            }
+        }
+        let mut left_half = rotate_half(self, lhs);
+        let mut right_half = rotate_half(self, rhs);
+        if left_half.is_none() && right_half.is_none() {
+            return None;
+        }
+        // InstCombine may have merged a constant shift into an `add`, `mul` or
+        // `udiv` on one side: extract the needed shift from it.
+        if let Some((shift, _)) = left_half {
+            if let Some(extracted) = self.extract_shift_for_rotate(shift, rhs) {
+                right_half = Some(extracted);
+            }
+        }
+        if let Some((shift, _)) = right_half {
+            if let Some(extracted) = self.extract_shift_for_rotate(shift, lhs) {
+                left_half = Some(extracted);
+            }
+        }
+        let ((mut left, mut left_mask), (mut right, mut right_mask)) = (left_half?, right_half?);
         if self.dag.opcode(left) == self.dag.opcode(right) {
             return None;
         }

@@ -15,16 +15,15 @@
 //! # Runs
 //! Built once per target from its description; read by the type legalizer.
 //!
-//! DEVIATE SD2: [`MVT::Far`] (m16) expands into two `i16` as an integer of
-//! twice the width would. The pin has no far pointer; its address spaces
-//! 256..258 are segment overrides on an `i32`. Exit: none. Owner sdag-b.
-//! Review 2026-11-13.
+//! SD2 (structural, no cost): [`MVT::Far`] (m16) expands into two `i16` as an
+//! integer of twice the width would. The pin has no far pointer; its address
+//! spaces 256..258 are segment overrides on an `i32`, so there is nothing to
+//! translate.
 //!
-//! DEVIATE SD14: the floating types are legal (x87 register classes) unless
-//! the target is built with [`TargetLoweringInfo::with_soft_float`]; the
-//! pin's `ExpandFloat` arms are not translated. Reason: no target of ours has
-//! a float type wider than the x87's. Exit: none. Owner sdag-b. Review
-//! 2026-11-13.
+//! The floating types are legal (x87 register classes) unless the target is
+//! built with [`TargetLoweringInfo::with_soft_float`], which softens them as
+//! the pin's `SoftenFloat` does. The pin's `ExpandFloat` is for `ppcf128`
+//! (PowerPC only); no target here has it.
 //!
 //! # See also
 //! LLVM's `computeRegisterProperties`

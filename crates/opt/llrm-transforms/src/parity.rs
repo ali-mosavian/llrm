@@ -193,7 +193,6 @@ pub(crate) const REGISTRY: &[Entry] = &[
     entry("loopsimplify@772", Simplify, "loop-simplify", Old, "loopsimplify-port"),
     entry("lcssa@772", Simplify, "lcssa", Translated, ""),
     entry("loopidiom@737", Simplify, "loop-idiom", Translated, ""),
-    entry("loopidioms@737", Simplify, "loop-idiom", Old, "loop-idiom-port (the pricing, noncountable half)"),
     partial(
         "indvars@738",
         Simplify,
@@ -243,7 +242,7 @@ pub(crate) const REGISTRY: &[Entry] = &[
         "merge@818",
         Simplify,
         "memcpyopt (tryMergingIntoMemset), MergeConsecutiveStores (backend)",
-        "criterion: the memsets are MemCpyOpt's (memcpyoptimizer.rs, checked against opt by tools/llvmport/mccompare.py); exit: the wider constant stores of loopidioms::Merge go with the backend MergeConsecutiveStores (lir-cleanup-port)",
+        "criterion: the memsets are MemCpyOpt's (memcpyoptimizer.rs, checked against opt by tools/llvmport/mccompare.py); exit: the wider constant stores of mergestores::Merge go with the backend MergeConsecutiveStores (lir-cleanup-port)",
     ),
     partial(
         "dse@820",

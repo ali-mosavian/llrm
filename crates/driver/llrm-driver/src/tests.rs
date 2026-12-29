@@ -1934,9 +1934,10 @@ fn a_section_names_the_segment_of_a_variable_and_a_function() {
 
 /// `@llvm.global_ctors` panicked the x86 backends (`no entry found for key`: an
 /// intrinsic-named global has no symbol): each target now lays out the function
-/// pointers, lowest priority first, in an init-function segment.
+/// pointers of each priority in an init-function segment.
 #[test]
 fn global_ctors_become_init_function_pointers_at_x86_64_and_m32() {
+    use llrm_codegen::backend::masm::Datum;
     for (layout, triple) in
         [("@m64-datalayout@", "x86_64-unknown-linux-gnu"), ("@m32-datalayout@", "i486-unknown-linux-gnu")]
     {
@@ -1946,25 +1947,18 @@ fn global_ctors_become_init_function_pointers_at_x86_64_and_m32() {
              {{ i32, ptr, ptr }} {{ i32 100, ptr @early, ptr null }}, {{ i32, ptr, ptr }} {{ i32 150, ptr null, ptr null }}]\n\
              define void @early() {{\n  ret void\n}}\ndefine internal void @late() {{\n  ret void\n}}\n"
         );
-        let (built, _) = compiled(&flags(&[]), &text, "ctors").unwrap_or_else(|error| panic!("{triple}: {error}"));
-        let (_, items) = built
-            .data
-            .iter()
-            .find(|(name, _)| name == ".init_array")
-            .unwrap_or_else(|| panic!("{triple}: {:?}", built.data));
-        let names: Vec<&str> = items
-            .iter()
-            .filter_map(|item| match item {
-                llrm_codegen::backend::masm::Datum::Pointer(pointer) => Some(pointer.name.trim_matches('_')),
-                _ => None,
-            })
-            .collect();
-        assert_eq!(names, ["early", "late"], "{triple}");
+        let elf = flags(&["-fobject-format=elf"]);
+        let (built, _) = compiled(&elf, &text, "ctors").unwrap_or_else(|error| panic!("{triple}: {error}"));
         let width = if triple.starts_with("x86_64") { 8 } else { 4 };
-        assert!(
-            matches!(items.first(), Some(llrm_codegen::backend::masm::Datum::Align(align)) if align.to == width),
-            "{triple}: entries are {width}-byte aligned: {items:?}"
-        );
+        for (section, function) in [(".init_array.100", "early"), (".init_array.200", "late")] {
+            let (_, items) = built
+                .data
+                .iter()
+                .find(|(name, _)| name == section)
+                .unwrap_or_else(|| panic!("{triple}: {:?}", built.data));
+            let [Datum::Align(align), Datum::Pointer(pointer)] = &items[..] else { panic!("{triple}: {items:?}") };
+            assert_eq!((align.to, pointer.name.trim_matches('_')), (width, function), "{triple}");
+        }
     }
 }
 

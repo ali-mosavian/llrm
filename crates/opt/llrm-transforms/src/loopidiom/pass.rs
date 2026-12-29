@@ -1,6 +1,6 @@
 //! `LoopIdiomRecognizePass` as a function pass of the pipeline: every loop,
-//! the innermost first, through [`LoopIdiomRecognize::run_on_loop`], with
-//! BasicAA.
+//! the innermost first, through [`LoopIdiomRecognize::run_on_loop`], with the
+//! pin's default alias analyses.
 //!
 //! # How it works
 //! The pass takes the manager's dominators and loops, makes the assumptions
@@ -18,39 +18,41 @@
 //! The `loopidiom@737` slot of `pipeline`.
 //!
 //! # See also
-//! [`super`] (the translation), `loopidioms` (the older pass that runs after
-//! it for what this one does not take).
+//! [`super`] (the translation), `price` (what a fill or a copy costs against
+//! its loop).
 
 use llrm_analysis::aa::AAResults;
-use llrm_analysis::basicaa::BasicAA;
+use llrm_analysis::aggregate::AggregateAA;
 use llrm_analysis::scev::analysis::{ScevCache, Scevs};
 use llrm_analysis::scev::expander::Env;
 use llrm_mir::context::Context;
 use llrm_mir::datalayout::DataLayout;
-use llrm_mir::module::{BlockId, Function, GlobalValue, MetadataNode};
-use llrm_mir::passes::{Analyses, Dominators, FunctionPass, Loops, PreservedAnalyses, Unit};
-use llrm_mir::target::OperationCosts;
+use llrm_mir::libfunc::{LibFunc, TargetLibraryInfo};
+use llrm_mir::module::{BlockId, Function};
+use llrm_mir::passes::{Analyses, Dominators, FunctionPass, Loops, Outer, PreservedAnalyses, Unit};
+use llrm_mir::target::Machine;
 use llrm_mir::valuetracking::AssumptionCache;
 
+use super::price::Prices;
 use super::process::{AaProvider, Run};
 use super::{Library, LoopIdiomRecognize, Options};
 
-/// BasicAA over the function as it stands at each query.
-pub struct BasicAaProvider<'a> {
-    pub layout: &'a DataLayout,
-    pub metadata: &'a [MetadataNode],
-    pub globals: &'a [GlobalValue],
+/// The pin's default alias analyses (`buildDefaultAAPipeline`) over the
+/// function as it stands at each query.
+struct DefaultAaProvider<'a> {
+    layout: &'a DataLayout,
+    outer: &'a Outer,
 }
 
-impl AaProvider for BasicAaProvider<'_> {
+impl AaProvider for DefaultAaProvider<'_> {
     fn with(
         &self,
         context: &Context,
         function: &Function,
         query: &mut dyn FnMut(&mut dyn AAResults) -> bool,
     ) -> bool {
-        let unit = llrm_analysis::memory::Unit::over(context, self.layout, self.metadata, self.globals, function);
-        query(&mut BasicAA::new(&unit))
+        let unit = llrm_analysis::memory::Unit::within(context, self.layout, function, self.outer);
+        query(&mut AggregateAA::default_pipeline(&unit))
     }
 }
 
@@ -90,6 +92,12 @@ impl Default for LoopIdiom {
     fn default() -> Self {
         Self::new()
     }
+}
+
+/// `TLI->has(LibFunc_memset_pattern16)`: a target stating no library has the
+/// pin's defaults for an unknown OS, which lack it.
+fn has_memset_pattern(target: &dyn Machine) -> bool {
+    target.library().is_some_and(|library| TargetLibraryInfo::new(&*library).has(LibFunc::MemsetPattern16))
 }
 
 /// The headers of `loops`' loops, the innermost first (`LoopPassManager`'s
@@ -148,26 +156,7 @@ impl FunctionPass for LoopIdiom {
         let mark = unit.function.mark();
         let held = analyses.get::<Scevs>(unit.context, unit.layout, unit.function);
         let mut se = held.take();
-        // DEVIATE: a target that weighs bytes against clocks at speed (m16:
-        // 1 clock = 2 B) prices a fill by the bytes it adds as `-Os` does, and
-        // its clocks at that rate. Exit: none.
-        let rate = tti.as_deref().filter(|_| self.speed_rate).map_or(0, |tti| tti.speed_milliclocks_per_byte());
-        // A target that prices its fills weighs them at every level: by the
-        // rate where it has one, strictly (neither metric may grow) where not.
-        let tuning = outer.target().tuning();
-        let priced = tuning.price_fills;
-        let inline_stores =
-            if self.for_size { tuning.max_stores_per_memset_opt_size } else { tuning.max_stores_per_memset } as i64;
-        let size_costs = (self.for_size || rate > 0 || priced)
-            .then(|| OperationCosts { memset_stores: inline_stores, ..outer.target().size_costs() });
-        let clock_costs = if self.for_size {
-            Some((outer.target().costs(), outer.target().size_milliclocks_per_byte()))
-        } else {
-            Some((outer.target().costs(), rate))
-        }
-        .map(|(costs, rate)| (OperationCosts { memset_stores: inline_stores, ..costs }, rate))
-        .filter(|(_, rate)| *rate > 0 || priced);
-        let speed_costs = (!self.for_size && rate == 0 && !priced).then(|| outer.target().costs());
+        let library = Library { memset_pattern16: has_memset_pattern(outer.target()), ..self.library };
         let mut changed = false;
         for header in headers {
             let cur_loop = loops.get_loop_for(header).expect("a loop");
@@ -179,7 +168,7 @@ impl FunctionPass for LoopIdiom {
                 tree: &tree,
                 assumptions: &assumptions,
             };
-            let provider = BasicAaProvider { layout: unit.layout, metadata: unit.metadata, globals: &outer.globals };
+            let provider = DefaultAaProvider { layout: unit.layout, outer: &outer };
             let mut run = Run {
                 name: &name,
                 env: &env,
@@ -189,15 +178,13 @@ impl FunctionPass for LoopIdiom {
                 aa: &provider,
                 declared: &mut *unit.declared,
                 cur_loop,
-                bytes: size_costs.as_ref().map(|costs| (costs, outer.callees())),
-                clocks: clock_costs.as_ref().map(|(costs, rate)| (costs, *rate)),
-                speed: speed_costs.as_ref(),
-                memset_stores: inline_stores,
+                prices: Prices::of(outer.target(), outer.callees(), self.for_size, self.speed_rate),
                 tti: tti.as_deref(),
             };
             let mut options = self.options;
-            options.force_memset_pattern_intrinsic |= self.for_size && outer.target().fills_by_pattern();
-            let mut idiom = LoopIdiomRecognize::new(options, self.library);
+            options.force_memset_pattern_intrinsic |=
+                outer.target().fills_by_pattern() || tti.as_deref().is_some_and(|tti| tti.fills_pattern_at_speed());
+            let mut idiom = LoopIdiomRecognize::new(options, library);
             idiom.routines = self.routines.clone();
             idiom.for_size = self.for_size;
             if idiom.run_on_loop(&mut run) == Some(true) {
@@ -283,6 +270,7 @@ impl FunctionPass for AfterDeletion {
             return deleted;
         }
         analyses.invalidate(unit.function, &deleted);
-        self.idiom.run(unit, analyses)
+        let idiom = self.idiom.run(unit, analyses);
+        deleted.intersect(idiom)
     }
 }

@@ -39,6 +39,7 @@ const S_ATTR_NO_TOC: u32 = 0x4000_0000;
 const S_ATTR_STRIP_STATIC_SYMS: u32 = 0x2000_0000;
 const S_ATTR_LIVE_SUPPORT: u32 = 0x0800_0000;
 const S_MOD_INIT_FUNC_POINTERS: u32 = 9;
+const S_MOD_TERM_FUNC_POINTERS: u32 = 10;
 const S_ATTR_PURE_INSTRUCTIONS: u32 = 0x8000_0000;
 const S_ATTR_SOME_INSTRUCTIONS: u32 = 0x0000_0400;
 const S_ATTR_DEBUG: u32 = 0x0200_0000;
@@ -276,6 +277,7 @@ fn spelling(section: &Section) -> Result<(&'static str, &'static str, u32), Unsu
         }
         // `.debug_info` is `__debug_info` of the segment `__DWARF`.
         Role::InitFunctions => ("__DATA", "__mod_init_func", S_MOD_INIT_FUNC_POINTERS),
+        Role::FiniFunctions => ("__DATA", "__mod_term_func", S_MOD_TERM_FUNC_POINTERS),
         Role::Debug(_) => ("__DWARF", debug_name(&section.name)?, S_ATTR_DEBUG),
         // `__eh_frame` is coalesced, the linker drops what nothing keeps live;
         // `__compact_unwind` is the linker's input and not part of the image.

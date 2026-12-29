@@ -163,7 +163,7 @@ fn constant_section(section: &Section) -> Option<(&'static str, u64)> {
 }
 
 /// The ELF name, type and flags of `section`.
-fn spelling<M: Machine>(section: &Section) -> Result<(&'static str, u32, u64), Unsupported> {
+fn spelling<M: Machine>(section: &Section) -> Result<(&str, u32, u64), Unsupported> {
     if !section.near {
         return Err(unsupported(format!(
             "{}: a segment addressed by its own selector has no ELF section",
@@ -181,7 +181,8 @@ fn spelling<M: Machine>(section: &Section) -> Result<(&'static str, u32, u64), U
         Role::Bss => (".bss", SHT_NOBITS, SHF_ALLOC | SHF_WRITE),
         Role::Stack => return Err(unsupported(format!("{}: an OMF stack segment has no ELF section", section.name))),
         // Named as the DWARF writer names it.
-        Role::InitFunctions => (".init_array", SHT_INIT_ARRAY, SHF_ALLOC | SHF_WRITE),
+        Role::InitFunctions => (&section.name, SHT_INIT_ARRAY, SHF_ALLOC | SHF_WRITE),
+        Role::FiniFunctions => (&section.name, SHT_FINI_ARRAY, SHF_ALLOC | SHF_WRITE),
         Role::Debug(_) => (".debug", SHT_PROGBITS, 0),
         Role::Unwind => (".eh_frame", M::UNWIND_TYPE, SHF_ALLOC),
         Role::Ir => (IR_SECTION, SHT_PROGBITS, SHF_EXCLUDE),
@@ -194,17 +195,12 @@ fn named_type(
     name: &str,
     kind: u32,
 ) -> u32 {
-    let is = |stem: &str| name.strip_prefix(stem).is_some_and(|rest| rest.is_empty() || rest.starts_with('.'));
-    if name.starts_with(".note") {
-        SHT_NOTE
-    } else if is(".init_array") {
-        SHT_INIT_ARRAY
-    } else if is(".fini_array") {
-        SHT_FINI_ARRAY
-    } else if is(".preinit_array") {
-        SHT_PREINIT_ARRAY
-    } else {
-        kind
+    match llrm_object::named::loader_calls(name) {
+        Some(Role::InitFunctions) => SHT_INIT_ARRAY,
+        Some(_) => SHT_FINI_ARRAY,
+        None if name.starts_with(".note") => SHT_NOTE,
+        None if name == ".preinit_array" || name.starts_with(".preinit_array.") => SHT_PREINIT_ARRAY,
+        None => kind,
     }
 }
 

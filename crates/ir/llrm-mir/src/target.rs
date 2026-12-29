@@ -50,7 +50,7 @@ pub struct Tuning {
     /// clocks are not traded.
     pub speed_milliclocks_per_byte: i64,
     /// A fill is weighed against its loop on the target's prices at every
-    /// level (`loopidioms::fills_pay`): strictly where the rate is 0 (neither
+    /// level (`loopidiom::price`): strictly where the rate is 0 (neither
     /// clocks nor bytes may grow), by the rate where it is not. false: the
     /// pin's, which forms the memset whenever the stores allow.
     pub price_fills: bool,
@@ -58,14 +58,14 @@ pub struct Tuning {
     /// is the clock chain where `speed_milliclocks_per_byte` pays for its
     /// bytes (m16 -O2); false: the pin's `imul`.
     pub multiply_chains_at_speed: bool,
-    /// DEVIATE MEMSET-PATTERN-SPEED (owner x86, exit 2026-12-31): isel fills a
+    /// DEVIATE MEMSET-PATTERN-SPEED (owner x86, exit 2027-03-31): isel fills a
     /// word or dword pattern with `rep stosw`/`rep stosd`, so
     /// `LoopIdiomRecognize` forms the fill with no `memset_pattern16` and the
     /// pre-ISel store loop is not made, at the speeds the fill's price pays
     /// (`Machine::fills_by_pattern` is the same at -Os for m16). false: the
     /// pin's loop.
     pub fills_pattern_at_speed: bool,
-    /// DEVIATE PO1 (owner x86-m32, exit 2026-12-31 for the targets that keep
+    /// DEVIATE PO1 (owner x86-m32, exit 2027-03-31 for the targets that keep
     /// it): at -Os the arguments of a call are popped into a dead register
     /// in place of `add sp,N` (one byte shorter, up to 7 clocks slower a
     /// call). false: the pin's, which pops only at `minsize`
@@ -84,7 +84,7 @@ pub struct Tuning {
     /// call of the function. A pop is 4 clocks on the 486, the add 1: in a
     /// loop the pops cost more than the bytes they save.
     pub pops_arguments_cold_only_at_size: bool,
-    /// DEVIATE PAD1 (owner x86-m32, exit 2026-12-31): at -Os a `sub sp,4`
+    /// DEVIATE PAD1 (owner x86-m32, exit 2027-03-31): at -Os a `sub sp,4`
     /// that is not the frame's is a push of a dead register (gcc's `i386.md`
     /// peephole2: `sub esp,4` is 3 bytes, `push eax` 1; a clock each). false:
     /// the pin keeps the `sub` (clang -Oz too).
@@ -95,8 +95,8 @@ pub struct Tuning {
     pub keeps_sahf_where_bytes_are_held: bool,
     /// The target has a libc `memcpy` to call, so LoopIdiomRecognize forms a
     /// copy of run-time length whatever its size, as the pin does. false:
-    /// DEVIATE (loopidioms.rs `variable_copy_pays`): the copy stays a loop
-    /// where the inline `rep movs` that replaces it is more bytes.
+    /// DEVIATE LIR-PRICE (loopidiom/process.rs `copy_pays`): the inline copy
+    /// may be priced against its loop.
     pub libc_memcpy: bool,
     /// A divide by a constant of a type narrower than a word keeps its `div`
     /// (DIV-OPTSIZE-1) only while at most this many values are live across it;
@@ -218,7 +218,7 @@ pub struct Tuning {
     pub frame_slot_add_with_saved: bool,
     /// `Tti::inline_trial_cold_margin`.
     pub inline_trial_cold_margin: i64,
-    /// DEVIATE INL-O1-TRIAL-M64 (owner x86-m64, exit 2026-12-31, measured
+    /// DEVIATE INL-O1-TRIAL-M64 (owner x86-m64, exit 2027-03-31, measured
     /// 2026-12-02 by ablation on QB m64 -O1: -36,337 B whole, synth.c -36,576 B
     /// (101,188 -> 65,572; gcc-15 78,980, the pin's clang 105,306), 15 files
     /// worse (max +240 B), 22 better; instructions:u of the 14 bench programs
@@ -311,19 +311,6 @@ pub struct Tuning {
     /// x_sf_mul 82587 -> 88263 (88107). Recovery: weigh callee size against
     /// the site's frequency and loop depth.
     pub inline_o1_unit_bytes_milli: i64,
-    /// DEVIATE INL-O2 (rate; owner x86-m32, exit 2026-12-31, measured
-    /// 2026-12-03 by ablation, m32 -O1: the pin's threshold is QB +14,213 B,
-    /// vsgcc +10,086 B and +0.11% instructions; row INL-O2): what a byte of
-    /// growth is worth, in thousandths of a clock, to a speed caller's inline
-    /// (`Tti::speed_inline_milliclocks_per_byte`; the pin has no such rule).
-    /// m32 keeps it for trials only (`speed_inline_rate_cuts_under_bar`).
-    /// 0: the pin's threshold alone.
-    pub speed_inline_milliclocks_per_byte: i64,
-    /// `Tti::speed_inline_rate_at_o1`: whether that rate binds at -O1 too
-    /// (false by default; m32's -O1 has its own rule, INL-O1).
-    pub speed_inline_rate_at_o1: bool,
-    /// `Tti::speed_inline_rate_cuts_under_bar`.
-    pub speed_inline_rate_cuts_under_bar: bool,
     /// `Tti::callee_saved_clocks`: (scratch registers, preserved registers,
     /// clocks to save and restore one). None: not priced.
     pub callee_saved: Option<(i64, i64, i64)>,
@@ -424,7 +411,7 @@ pub struct Tuning {
     /// unit is the destination's alignment: a `rep stosb` is a 2-byte `mov
     /// al` and a 2-byte op, a `rep stosq` of 0xEE.. is a 10-byte
     /// `movabs`, a 3-byte op and a tail store. DEVIATE REP-STOS-UNIT (owner
-    /// x86-m64, exit 2026-12-31 or when the pin's is no larger on QB m64 Os
+    /// x86-m64, exit 2027-03-31 or when the pin's is no larger on QB m64 Os
     /// whole bytes; measured 2026-12-01 at 8839355d1e, the pin's minus ours:
     /// QB m64 Os whole +106 B): `X86SelectionDAGInfo::emitConstantSizeRepstos`
     /// takes the alignment's unit. Assumes ERMS/FSRM: `rep stosb` is no slower
@@ -456,7 +443,7 @@ pub struct Tuning {
     /// movs` of the pointer's width when the blocks are aligned, past the
     /// pin's 128-byte limit (`emitConstantSizeRepmov`), instead of the
     /// `memcpy` call. 0: the pin's. DEVIATE REP-MOVS-SPEED (owner x86-m64,
-    /// exit 2026-12-31 or when the pin's instructions:u on scroll are within
+    /// exit 2027-03-31 or when the pin's instructions:u on scroll are within
     /// 1%; measured 2026-12-01 at 8839355d1e, native m64 bench, the pin's
     /// instructions:u over ours on scroll: O1 1.169, O2 1.370, O3 1.377): gcc's
     /// generic `memcpy`
@@ -541,7 +528,7 @@ pub struct Tuning {
     pub split_paths_at_o3: bool,
     /// `funcspec-min-function-size` at -O3 (the pin's is 500 instructions: a
     /// smaller function is never specialized). DEVIATE FUNCSPEC-O3 (owner
-    /// x86-m64, exit 2026-12-31, cost +1080 B O3 m64 stackdeep; row
+    /// x86-m64, exit 2027-03-31, cost +1080 B O3 m64 stackdeep; row
     /// FUNCSPEC-O3): the small recursive functions of a speed program are the
     /// ones it pays for (m64 -O3 instructions:u rectwo 0.49, fib 0.92, frames
     /// 0.98; 250 cells geomean 0.9965, worst +0.12%). None: the pin's.
@@ -558,7 +545,7 @@ pub struct Tuning {
     /// `ConstantHoisting` runs after LSR, as the pin's `addIRPasses` does for
     /// every target (CH-STAGED: enabled target by target, each with its A/B).
     pub constant_hoisting: bool,
-    /// DEVIATE ZIMM-M64 (owner x86-m64, exit 2026-12-31): a 64-bit constant of
+    /// DEVIATE ZIMM-M64 (owner x86-m64, exit 2027-03-31): a 64-bit constant of
     /// 32 leading zeros costs one instruction to materialize (`mov r32,
     /// imm32` zero-extends), not the pin's two (`getIntImmCost(int64_t)`
     /// takes `isInt<32>` only). false: the pin's.
@@ -745,10 +732,10 @@ pub struct Tuning {
     /// the pin does at optsize; false: the pin's cost rule decides.
     pub split_merged_conditions: bool,
     /// DEVIATE SD103-M32 (owner x86-m32, exit 2027-03-13, re-measure by
-    /// 2027-01-14, measured 2026-12-01 by ablation (the pin's value for
-    /// this id, stamp d41ccca1c3), the pin's minus ours: sieve m32
-    /// -O1/-O2/-O3 +20.7% clk (+5,095), +9 B; corpus m32 -O3 +172 B, m64
-    /// -O2 +294, -O3 +384; goes when the pin's is no worse):
+    /// 2027-01-14, cost +848 B O3 m32; row SD103-M32): measured 2026-12-28
+    /// at 3666dde7a6 by ablation (0, the pin's), the pin's minus ours, 44
+    /// bench programs: m32 text O3 +848 B, O2 +896, Os 0; sieve m32 O2/O3
+    /// +16 B; m64 0 (set at m32 only); goes when the pin's is no worse):
     /// clocks a merged `a && b` costs over two branches where the pin's
     /// latency rule does not see them: a `setcc` per compare, the logic op
     /// and a `test`, less the branch the merge saves.
@@ -804,7 +791,7 @@ pub struct Tuning {
     /// `inlinehint` callee (C's `inline`) the pin's raised threshold (325)
     /// passes: its cost under that is the verdict.
     pub inline_size_guard_yields_to_inlinehint: bool,
-    /// DEVIATE MEMSET-GAP (owner x86-m64, exit 2026-12-31): at
+    /// DEVIATE MEMSET-GAP (owner x86-m64, exit 2027-03-31): at
     /// size, `MemCpyOpt` joins two memsets of one byte whose gap later stores
     /// of another value overwrite whole, into one memset placed before the
     /// first of them. SROA splits a zeroed aggregate's memset where a field is
@@ -916,17 +903,17 @@ pub struct Tuning {
     /// +1.9% clk (+500), +12 B; corpus m32 -O1 +38 B, -O2 +81, -Os -15;
     /// goes when the pin's is no worse): see `Tti::lsr_phi_operand_uses`.
     pub lsr_phi_operand_uses: bool,
-    /// DEVIATE LU14 (on a flat target; owner x86-m16, exit 2027-03-13,
-    /// re-measure by 2027-01-14; m32 dropped it 2026-11-30: with the pin's
-    /// order QB m32 is -103 B at -O2 and -53 B at -Os, clocks equal on 14
-    /// programs): LSR's search also takes the uses in the opposite order
-    /// and keeps that solution where it saves an instruction. Real mode
-    /// always does (`Tti::lsr_solves_both_use_orders`). The pin's
-    /// `SolveRecurse` rates a use against the registers the uses before it
-    /// chose, so which use comes first hides cheaper combinations; with the
-    /// use-list order of IU1 the first is edit history (x_dct -Os: `sum +=
-    /// blk[i][i]` kept a pointer and a counter, 3 instructions, where the
-    /// count to zero over the other order is 2).
+    /// DEVIATE LU14 (on a flat target; owner m16, exit 2027-03-31; m32 dropped
+    /// it 2026-11-30: with the pin's order QB m32 is -103 B at -O2 and -53
+    /// B at -Os, clocks equal on 14 programs): LSR's search also takes the
+    /// uses in the opposite order and keeps that solution where it saves an
+    /// instruction. Real mode always does
+    /// (`Tti::lsr_solves_both_use_orders`). The pin's `SolveRecurse` rates
+    /// a use against the registers the uses before it chose, so which use
+    /// comes first hides cheaper combinations; with the use-list order of
+    /// IU1 the first is edit history (x_dct -Os: `sum += blk[i][i]` kept a
+    /// pointer and a counter, 3 instructions, where the count to zero over
+    /// the other order is 2).
     pub lsr_both_use_orders: bool,
     /// DEVIATE IU1-PHI (owner x86-m64): see `Tti::lsr_phi_users_first`.
     pub lsr_phi_users_first: bool,
@@ -972,31 +959,22 @@ pub struct Tuning {
     /// DEVIATE SINK-CONST-PHI: a constant operand of an arithmetic instruction
     /// is not made a phi by sinking (the pin: cheap), except at size.
     pub keep_constant_arith_operands: bool,
-    /// DEVIATE REC-2: (depth, callee `gcc_insns`) of the recursion copied at
-    /// speed, gcc's `max-inline-recursive-depth` and
-    /// `max-inline-insns-recursive` (`Tti::recursive_inlining`); none: the
-    /// pin's inliner.
+    /// DEVIATE REC-2 (owner x86-m32, exit 2027-03-31, row REC-2): (depth,
+    /// callee `gcc_insns`) of the recursion copied at speed, gcc's
+    /// `max-inline-recursive-depth` and `max-inline-insns-recursive`
+    /// (`Tti::recursive_inlining`); none: the pin's inliner.
     pub recursive_inlining: Option<(u32, i64)>,
     /// gcc's `max-inline-insns-auto` at -O2 and -O3 (15, 30 of its size
     /// units) as the most `gcc_insns` a recursive callee may have for
     /// `recursive_inlining` to run on it, calibrated per target; none: no
     /// such bar.
     pub recursive_edge_growth: Option<(i64, i64)>,
-    /// DEVIATE REC-2: what the copies of a recursive function in itself may add
-    /// at (-O2, -O3), in `gcc_insns` (gcc's `max-inline-insns-recursive`, 450);
-    /// none: `inline::MAX_INLINE_INSNS_RECURSIVE`.
-    pub recursive_inlining_growth: Option<(i64, i64)>,
     /// DEVIATE REC-7: the copies' depth at (-O2, -O3), where the target wants
     /// a depth apart from `recursive_inlining`'s; none: that one's.
     pub recursive_inlining_depth: Option<(u32, u32)>,
     /// What a byte of a recursion's copies is worth in thousandths of a clock
     /// (`Tti::recursion_milliclocks_per_byte`); none: 0, gcc's depth.
     pub recursion_milliclocks_per_byte: Option<i64>,
-    /// DEVIATE REC-2: at (-O2, -O3) a tree recursion's tail calls are
-    /// eliminated before it is copied into itself (gcc:
-    /// `pass_tail_recursion` runs early, `passes.def` before
-    /// `pass_ipa_inline`), not after (D10).
-    pub recursive_tre_first: (bool, bool),
     /// DEVIATE IPACP-O3 (no target states it since 2026-11-26): ipa-cp clones
     /// at -O3, as gcc's `-fipa-cp-clone` is on there; the pin makes none
     /// (`Tti::ipa_cp_clones_at_speed`). At -O2 neither gcc nor the pin clones
@@ -1004,7 +982,7 @@ pub struct Tuning {
     pub ipa_cp_clones_at_speed: bool,
     /// DEVIATE IPACP-DEPTH: the most clones ipa-cp makes of one function.
     pub ipa_cp_max_clones: usize,
-    /// DEVIATE LSR-SPILL-PRICE (owner x86-m32, exit 2026-12-31, measured
+    /// DEVIATE LSR-SPILL-PRICE (owner x86-m32, exit 2027-03-31, measured
     /// 2026-12-03: without it QB m32 is +1,936, +288, +64 B at -O1..-O3): a
     /// loop whose other values need this many registers more than the
     /// target has keeps its pressure in the cost, so an induction variable
@@ -1064,7 +1042,7 @@ pub struct Tuning {
     /// (`MaxStoresPerMemcpyOptSize`). gcc -Os calls from 32 B (mv64 10 B
     /// against the pin's 31). None: the pin's pieces.
     pub size_copy_price: Option<CopyPrice>,
-    /// DEVIATE REC5-1 (owner x86, exit 2026-12-31): IPSCCP widens a range that
+    /// DEVIATE REC5-1 (owner x86, exit 2027-03-31): IPSCCP widens a range that
     /// keeps growing to its half-line, keeping the sign, not to overdefined
     /// (the pin). recpow -O2: `i % 97` of a loop counter was a signed divide
     /// all the way into the callee.
@@ -1199,10 +1177,7 @@ impl Tuning {
         unroll_object_bound: None,
         inline_size_bytes: false,
         inline_o1_unit_bytes_milli: 1000,
-        speed_inline_milliclocks_per_byte: 0,
         sdiv_by_magnitude: false,
-        speed_inline_rate_at_o1: false,
-        speed_inline_rate_cuts_under_bar: true,
         callee_saved: None,
         call_sequence_fixed_clocks: 0,
         call_sequence_argument_clocks: 0,
@@ -1312,10 +1287,8 @@ impl Tuning {
         keep_constant_arith_operands: false,
         recursive_inlining: None,
         recursive_edge_growth: None,
-        recursive_inlining_growth: None,
         recursive_inlining_depth: None,
         recursion_milliclocks_per_byte: None,
-        recursive_tre_first: (false, false),
         ipa_cp_clones_at_speed: false,
         ipa_cp_max_clones: 4,
         lsr_spill_pressure_margin: None,

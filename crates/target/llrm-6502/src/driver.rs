@@ -1724,6 +1724,9 @@ fn data_text(
         let GlobalKind::Variable(variable) = &global.kind else { continue };
         let Some(initializer) = variable.initializer else { continue };
         let name = global.name.owned().ok_or("an unnamed variable")?;
+        if llrm_mir::structors::Structors::of(&name).is_some() {
+            return Err(format!("{name}: the start-up runs no such list"));
+        }
         let mut bytes = vec![0u8; layout.alloc_size(&module.context.types, variable.ty) as usize];
         let mut words = Vec::new();
         write_constant(module, layout, initializer, variable.ty, &mut bytes, 0, &mut words)?;

@@ -87,7 +87,7 @@ pub struct X86 {
     /// lowered to the word before selection (gcc's `ix86_preferred_simd_mode`
     /// with no SSE, `tree-vect-generic.cc`). Off: the pin has no such vector.
     ///
-    /// DEVIATE M32-WORD-VEC (owner x86-m32, exit 2026-12-31, cost +115 B O2
+    /// DEVIATE M32-WORD-VEC (owner x86-m32, exit 2027-03-31, cost +115 B O2
     /// m32): gcc's pass, not a pin analogue: a beyond-pin win, review
     /// 2027-03-10. Fewer Ir than without it: memory_expansion -4.7%,
     /// memfuncs_runtime -2.0%, loop_copy_directions -1.9%, m32_word_vectors
@@ -1372,14 +1372,6 @@ impl Tti for X86 {
         self.tuning.sdiv_by_magnitude
     }
 
-    fn speed_inline_rate_at_o1(&self) -> bool {
-        self.tuning.speed_inline_rate_at_o1
-    }
-
-    fn speed_inline_rate_cuts_under_bar(&self) -> bool {
-        self.tuning.speed_inline_rate_cuts_under_bar
-    }
-
     fn rotation_of_exiting_latch_when_guard_folds(&self) -> bool {
         self.tuning.rotate_exiting_latch_when_guard_folds
     }
@@ -1407,10 +1399,6 @@ impl Tti for X86 {
         self.tuning.callee_saved.map_or(0, |(scratch, preserved, clocks)| {
             (i64::try_from(peak).unwrap_or(i64::MAX) - scratch).clamp(0, preserved) * clocks
         })
-    }
-
-    fn speed_inline_milliclocks_per_byte(&self) -> i64 {
-        self.tuning.speed_inline_milliclocks_per_byte
     }
 
     fn inline_o1_unit_bytes_milli(&self) -> i64 {
@@ -1684,10 +1672,6 @@ impl Tti for X86 {
         self.tuning.recursive_edge_growth
     }
 
-    fn recursive_inlining_growth(&self) -> Option<(i64, i64)> {
-        self.tuning.recursive_inlining_growth
-    }
-
     fn recursion_milliclocks_per_byte(&self) -> i64 {
         self.tuning.recursion_milliclocks_per_byte.unwrap_or(0)
     }
@@ -1713,10 +1697,6 @@ impl Tti for X86 {
 
     fn lsr_spill_pressure_margin(&self) -> Option<u32> {
         self.tuning.lsr_spill_pressure_margin
-    }
-
-    fn recursive_tre_first(&self) -> (bool, bool) {
-        self.tuning.recursive_tre_first
     }
 
     fn peels_folded_entry(&self) -> bool {
@@ -2635,12 +2615,13 @@ impl Tti for X86 {
     // divides to `Expand` (L340) and leaves the two-result ones at the base
     // class's `Legal`, so every register type has one.
     //
-    // DEVIATE DR1 (owner x86-m32, exit 2026-12-31): where the object has no
-    // libgcc (DOS), the 32-bit mode's inline `i64` divide routine returns
-    // both, so `i64` has one too (the pin's x86 has none and `DivRemPairs`
-    // writes `x % y` as `x - x / y * y`: a 64-bit multiply and a subtract per
-    // remainder, x_ll_div). A hosted object calls `__divdi3` and `__moddi3`,
-    // two calls for the pair: it takes the pin's answer.
+    // DEVIATE DR1 (owner x86-m32, exit 2027-03-31, row DR1): where the object
+    // has no libgcc (DOS), the 32-bit mode's inline `i64` divide routine
+    // returns both, so `i64` has one too (the pin's x86 has none and
+    // `DivRemPairs` writes `x % y` as `x - x / y * y`: a 64-bit multiply
+    // and a subtract per remainder, x_ll_div). A hosted object calls
+    // `__divdi3` and `__moddi3`, two calls for the pair: it takes the pin's
+    // answer.
     fn has_div_rem_op(
         &self,
         bits: u32,
@@ -3210,9 +3191,10 @@ impl Tti for X86 {
     }
 
     /// DEVIATE LU14: real mode searches both use orders (rcflip's RAMP loop:
-    /// 4 instructions in the pin's order, 2 in the other). owner:
-    /// x86-m16, exit: 2026-12-21, or when the pin's search is
-    /// order-free.
+    /// 4 instructions in the pin's order, 2 in the other). Owner m16, exit
+    /// 2027-03-31. Measured 2026-12-29, the pin's one order, m16: O1 to O3
+    /// +99 to +110 B and clocks +0.27% (shellsort C +43%); Os -25 B (one jpeg
+    /// function built twice -38, the others +13) and clocks +0.09%.
     fn lsr_solves_both_use_orders(&self) -> bool {
         self.real_mode.is_some() || self.tuning.lsr_both_use_orders
     }

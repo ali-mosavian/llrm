@@ -1,12 +1,10 @@
 # Ids that had a DEVIATE problem when tools/deviate.py landed (no owner, no exit, an exit in the past, an owner not on the bus). Only shrinks:
 # an id that is clean must leave it, and a new id with a problem fails the scan. Fix the comment, then delete the line.
 # `ID @YYYY-MM-DD`: clean today, its exit comes that day. It sits here once so the day it passes does not refuse a batch; the owner converts or renews it, and once the date has gone and the id is clean it must leave.
-# `ID until YYYY-MM-DD owner NAME`: covered through that day, and NAME is warned. The eight below had a clean marker in one file and a passed exit in the text of another.
-6502-SEXT-BOOL-ADD until 2027-01-31 owner 6502
+# `ID until YYYY-MM-DD owner NAME`: covered through that day, and NAME is warned. The seven below had a clean marker in one file and a passed exit in the text of another.
 C1 until 2027-01-31 owner w9
 F2 until 2027-01-31 owner w9
 HC1 until 2027-01-31 owner w9
-LU14 until 2027-01-31 owner m16
 R2 until 2027-01-31 owner w9
 SD2xx until 2027-01-31 owner w9
 SZ1 until 2027-01-31 owner w9
@@ -40,7 +38,6 @@ SZ1 until 2027-01-31 owner w9
 44 until 2027-01-31 owner w9
 45 until 2027-01-31 owner w9
 46
-47 until 2027-01-31 owner w9
 6
 7
 8
@@ -76,13 +73,11 @@ CALL-PUSH-ORDER
 CC2
 CE1 until 2027-01-31 owner m64
 CF-4
-CF2 until 2027-01-31 owner m16
 CF3
 CF6
 CFI-DEBUG-1
 CFP1 until 2027-01-31 owner w9
 CFP2
-CFP3 until 2027-01-31 owner w9
 CG7
 CGP1
 CGP3
@@ -129,8 +124,6 @@ D13
 D14 until 2027-01-31 owner w9
 D5
 DIRECT-EXTERN-PIE
-DIV-OPTSIZE-1 until 2027-01-31 owner m16
-DV1 until 2027-01-31 owner m16
 E2-1
 E4
 EC-1
@@ -144,7 +137,6 @@ F3
 F4
 F6
 FB1
-FD-1 until 2027-01-31 owner m16
 FL-1
 FL-2
 FL1
@@ -168,7 +160,6 @@ IPACP-O2
 IPRA-DSO-LOCAL
 IU1 until 2027-01-31 owner w12
 IU7 until 2027-01-31 owner w9
-IV-NARROW until 2027-01-31 owner z80
 IV-NARROW-MF
 J15
 JT-1
@@ -184,11 +175,7 @@ LM1
 LO-1 until 2027-01-14
 LO-2 until 2027-01-14
 LO-3
-LP-1 until 2027-01-31 owner w9
 LP-2
-LP-3 until 2027-01-31 owner w9
-LP-4 until 2027-01-31 owner w9
-LP-5 until 2027-01-31 owner m16
 LP-6 until 2027-01-31 owner w9
 LP-7
 LRS1
@@ -233,7 +220,6 @@ LVP6
 LX1
 LX2
 M16-KEEPDISP-1
-M16-NBODY-O2 until 2027-01-31 owner m16
 M4
 M5
 M6
@@ -275,7 +261,6 @@ M68K-WIDEMUL until 2027-01-31 owner w12
 M68K-WORD-TABLE until 2027-01-31 owner w12
 M68K-ZEXT-MASK
 M7
-MA1 until 2027-01-31 owner m16
 MC-A
 MC-F
 MC-N
@@ -312,12 +297,10 @@ PJ1
 PS1
 Q1 until 2027-01-31 owner w9
 QB-PORT-GMR-1
-R7 until 2027-01-31 owner w9
 RA1
 RA2
 RD1
 REASSOC-VEC
-REC-2 until 2027-01-31 owner m16
 REM1
 RP1
 RP2
@@ -339,28 +322,19 @@ SD100
 SD101
 SD102
 SD103 until 2027-01-31 owner w9
-SD104 until 2027-01-31 owner w9
 SD105
 SD106
 SD11 until 2027-01-31 owner w9
 SD12 until 2027-01-31 owner w9
 SD13 until 2027-01-31 owner arm64
-SD14 until 2027-01-31 owner w9
 SD15 until 2027-01-31 owner w9
 SD16 until 2027-01-31 owner w9
 SD17
 SD18 until 2027-01-31 owner w9
-SD2 until 2027-01-31 owner w9
 SD200 until 2027-01-31 owner m64
-SD201 until 2027-01-31 owner w9
-SD202 until 2027-01-31 owner w9
-SD203 until 2027-01-31 owner w9
-SD205 until 2027-01-31 owner w9
 SD206 until 2027-01-31 owner w9
-SD207 until 2027-01-31 owner w9
 SD208 until 2027-01-31 owner w9
 SD209 until 2027-01-31 owner w9
-SD210 until 2027-01-31 owner w9
 SD211 until 2027-01-31 owner w9
 SD212 until 2027-01-31 owner w12
 SD212b until 2027-01-31 owner w12
@@ -368,7 +342,6 @@ SD216 until 2027-01-31 owner w9
 SD217 until 2027-01-31 owner w9
 SD218
 SD219 until 2027-01-31 owner w9
-SD220 until 2027-01-31 owner w9
 SD221
 SD222 until 2027-01-31 owner w9
 SD223
@@ -377,13 +350,11 @@ SD225
 SD226
 SD227
 SD228
-SD231 until 2027-01-31 owner m16
 SD234
 SD236
 SD237
 SD238
 SD239 until 2027-01-31 owner w9
-SD240 until 2027-01-31 owner w9
 SD241 until 2027-01-31 owner w9
 SD242
 SD243
@@ -399,15 +370,10 @@ SD256
 SD259 until 2027-01-31 owner w9
 SD30 until 2027-01-31 owner w9
 SD304 until 2027-01-31 owner w9
-SD306 until 2027-01-31 owner w9
-SD307 until 2027-01-31 owner w9
 SD308 until 2027-01-31 owner w9
 SD310 until 2027-01-31 owner w9
 SD311 until 2027-01-31 owner w9
 SD313 until 2027-01-31 owner w9
-SD32 until 2027-01-31 owner w9
-SD321 until 2027-01-31 owner w9
-SD33 until 2027-01-31 owner w9
 SD332
 SD39 until 2027-01-31 owner w9
 SD400 until 2027-01-31 owner w9
@@ -415,7 +381,6 @@ SD403 until 2027-01-31 owner w9
 SD405
 SD406
 SD407
-SD41 until 2027-01-31 owner w9
 SD43
 SD440
 SD441
@@ -435,14 +400,10 @@ SD532
 SD533
 SD534
 SD541 until 2027-01-31 owner m64
-SD542 until 2027-01-31 owner m16
-SD543 until 2027-01-31 owner m16
 SD544 until 2027-01-31 owner w9
-SD548 until 2027-01-31 owner w9
 SD549
 SD600 until 2027-01-31 owner 6502
 SD601 until 2027-01-31 owner 6502
-SD602 until 2027-01-31 owner z80
 SF1
 SF2
 SHL2
@@ -456,7 +417,6 @@ SPLIT1
 SPLIT2
 SR-G1 until 2027-01-31 owner w9
 SU12
-SUBC1 until 2027-01-31 owner m16
 SW3
 SZ1-O1
 TA-1
@@ -471,7 +431,7 @@ TP1
 TP2
 TP3
 U1
-U3 until 2027-01-31 owner m16
+U3 until 2027-01-31 owner m68k
 UADDO1
 UITOFP-F64
 UNROLL-ANALYSIS-BUDGET
@@ -512,13 +472,6 @@ W9
 X86V4 @2026-12-31
 X87-DS
 X87ROT-GPR-COPY until 2027-01-31 owner x87-parity
-Z80-BFI-TRIPS until 2027-01-31 owner z80
-Z80-BLOCK-FLOW until 2027-01-31 owner z80
-Z80-BLOCK-WEIGHT until 2027-01-31 owner z80
-Z80-COMMUTE until 2027-01-31 owner z80
-Z80-COMMUTE-MADE until 2027-01-31 owner z80
-Z80-SEXT-BOOL until 2027-01-31 owner z80
-Z80-SHL-COMMUTE until 2027-01-31 owner z80
 Z80-UPDATE-1
 Z80-UPDATE-2
 Z80-ZTEST-1
@@ -529,21 +482,9 @@ ZEROINIT-PREFERRED-ALIGN
 ZL1
 5  # was read as part of another id before the reader fix
 6502-9  # was read as part of another id before the reader fix
-6502-CGP until 2027-01-31 owner 6502
-6502-COMMUTE until 2027-01-31 owner 6502
-6502-KNOWN-CELLS until 2027-01-31 owner 6502
-6502-MUL-FACTOR until 2027-01-31 owner 6502
-6502-MUL-SYNTH until 2027-01-31 owner 6502
 6502-SELECT-1  # was read as part of another id before the reader fix
-6502-SELECT-2 until 2027-01-31 owner 6502
 6502-SELECT-3  # was read as part of another id before the reader fix
 6502-SHARED-SHIFT  # was read as part of another id before the reader fix
-6502-SHIFT-CALL until 2027-01-31 owner 6502
-6502-SHL-COMMUTE until 2027-01-31 owner 6502
-6502-SRL1C until 2027-01-31 owner 6502
-6502-STATIC-ZP until 2027-01-31 owner 6502
-6502-ZBYTE until 2027-01-31 owner 6502
-REC-8 until 2027-01-31 owner m16
 
 LSR-SIZE
 SINK-COMMON-SIZE

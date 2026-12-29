@@ -342,7 +342,7 @@ pub fn copy_propagation(asm: &mut Asm) {
         }
         out.push(Line::Inst(inst));
     }
-    asm.lines = out;
+    asm.lines = out.into();
 }
 
 /// What an instruction that is not a copy does to the tracked values.

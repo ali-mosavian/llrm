@@ -64,10 +64,10 @@
 //! and a dword store.
 //!
 //! # Runs
-//! In `loopidioms::Merge`, after the scalar passes have settled.
+//! In [`Merge`], after the scalar passes have settled.
 //!
 //! # Used by
-//! `loopidioms::Merge`.
+//! The `merge@818` slot of `pipeline`.
 
 use llrm_analysis::memory::{MemRef, Unit};
 use llrm_mir::context::Context;
@@ -77,10 +77,59 @@ use llrm_mir::edit::Position;
 use llrm_mir::memory::{self, Callees};
 use llrm_mir::module::{Function, InstId, Operand, ValueId};
 use llrm_mir::opcode::{CallInfo, Flags, Opcode};
-use llrm_mir::passes::{Declared, Outer};
+use llrm_mir::passes::{Analyses, Declared, FunctionPass, Outer, PreservedAnalyses};
 use llrm_support::hash::IndexMap;
 
 use crate::profit::OperationCosts;
+
+/// The straight-line fills, once the scalar passes have settled: no pass
+/// asks a memset what a cell holds, so merged sooner a store's value is
+/// lost to the forwarding after it. LLVM merges stores in codegen, too.
+/// `size`: not priced in bytes where a register already holds the value, so
+/// that a pair of constants is not made one dword store under `-Os`.
+pub struct Merge {
+    pub size: bool,
+    /// Also the wider stores (`mergestores`), not only the memsets.
+    pub widen: bool,
+}
+
+impl FunctionPass for Merge {
+    fn name(&self) -> &'static str {
+        "merge"
+    }
+
+    fn run(
+        &mut self,
+        unit: &mut llrm_mir::passes::Unit,
+        analyses: &mut Analyses,
+    ) -> PreservedAnalyses {
+        let memset =
+            crate::memcpyoptimizer::run_impl(unit.context, unit.layout, unit.function, analyses.outer(), unit.declared);
+        let bytes = analyses.outer().target().size_costs();
+        let runs = self.size || analyses.outer().target().tti().is_some_and(|tti| tti.string_runs_at_speed());
+        let widen = self.widen && !analyses.outer().target().tti().is_some_and(|tti| tti.stores_merge_in_backend());
+        let copies = widen
+            && !llrm_support::env_flag!("LLRM_NO_MERGE_COPIES")
+            && merged_copies(
+                unit.context,
+                unit.layout,
+                analyses.outer().callees(),
+                unit.function,
+                analyses.outer(),
+                runs.then(|| (&mut *unit.declared, &bytes)),
+            );
+        let constants = widen
+            && merged_constants(
+                unit.context,
+                unit.layout,
+                analyses.outer().callees(),
+                unit.function,
+                analyses.outer(),
+                self.size,
+            );
+        if constants | memset | copies { PreservedAnalyses::none() } else { PreservedAnalyses::all() }
+    }
+}
 
 /// One copy of a cell: a load whose only use is a store, and where each reads
 /// and writes.
@@ -254,7 +303,8 @@ fn string_runs(
             // The library routine the call links in is paid once per program:
             // by the first run made a call, not the next.
             let member = if costs.copy_member == 0 || *member_paid || member_linked() { 0 } else { costs.copy_member };
-            if crate::loopidioms::copy_price(costs, length, false) + member >= words * (costs.load + costs.store) {
+            if crate::loopidiom::price::copy_price(costs, length, false) + member >= words * (costs.load + costs.store)
+            {
                 continue;
             }
             *member_paid = true;
@@ -398,8 +448,14 @@ pub fn merged_copies(
     }
     for call in &calls {
         let declared = declared.as_mut().expect("calls come with a declaration set");
-        let (callee, function_type) =
-            crate::loopidioms::_copy(context, declared, crate::loopidioms::How::Apart, call.to, call.from, call.width);
+        let (callee, function_type) = crate::loopidiom::build::mem_copy_callee(
+            context,
+            declared,
+            crate::loopidiom::build::Copy::Memcpy,
+            call.to,
+            call.from,
+            call.width,
+        );
         let length = crate::counting::constant(context, &llrm_analysis::num::Num::from(call.length), call.width);
         let pointer = context.types.ptr(0);
         let callee = Operand::Constant(context.constant(llrm_mir::context::Constant {
@@ -806,7 +862,7 @@ mod tests {
             ..Default::default()
         };
         let machine = crate::testing::Tuned { sizes, string_runs_at_speed: at_speed, ..Default::default() };
-        crate::testing::managed_on(&mut module, crate::loopidioms::Merge { size: false, widen: true }, machine)
+        crate::testing::managed_on(&mut module, super::Merge { size: false, widen: true }, machine)
     }
 
     /// 96 bytes of word copies were 24 dword loads and stores (copy_runs -Os
@@ -993,3 +1049,7 @@ mod constant_tests {
         assert!(!changed, "{after}");
     }
 }
+
+#[cfg(test)]
+#[path = "mergestores_tests.rs"]
+mod merge_tests;
