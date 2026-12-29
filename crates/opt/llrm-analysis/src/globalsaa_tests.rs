@@ -289,6 +289,20 @@ fn a_named_global_is_kept_across_a_routine_that_does_not_write_it() {
     assert_eq!(kept("call void @unlisted()"), None);
 }
 
+/// Each module of a link lists a routine with the cells it has, and one that
+/// has none of them lists it as writing none. The last list stood for all: a
+/// DEF SEG kept b$seg.
+#[test]
+fn a_routine_listed_twice_writes_what_either_list_says() {
+    let twice = |lists: &str| {
+        let promises = NAMED.replace("!llrm.writes = !{!1, !2}", &format!("!llrm.writes = !{{{lists}}}"));
+        kept_under(USED, &format!("{promises}!3 = !{{ptr @defseg}}\n"), "call void @defseg()", true)
+    };
+    assert_eq!(twice("!3"), seven(), "premise: a list without the cell keeps it");
+    assert_eq!(twice("!2, !3"), None);
+    assert_eq!(twice("!3, !2"), None);
+}
+
 /// A routine that may run the program's code writes what it does.
 #[test]
 fn a_named_global_is_forgotten_across_a_routine_that_may_call_back() {

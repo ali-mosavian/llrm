@@ -76,7 +76,7 @@ done:
         ));
         let library = vec![Routine { standard: "memcmp", symbol: "memcmp".into(), calling_convention: 0 }];
         llrm_mir::program::Program::lend(&mut module, std::rc::Rc::new(llrm_x86_m16::Dos::default()), |program| {
-            program.exports.entries.insert("main".to_owned());
+            crate::testing::entered(program, "main");
             let options = crate::pipeline::Options { merge_icmps, library, ..crate::pipeline::Options::default() };
             crate::pipeline::applied(program, &crate::pipeline::Applied { options, ..Default::default() })
         })

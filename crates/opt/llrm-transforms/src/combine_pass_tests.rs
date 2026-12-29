@@ -52,7 +52,7 @@ b0:
 ",
     );
     llrm_mir::program::Program::lend(&mut module, std::rc::Rc::new(llrm_x86_m16::Dos::default()), |program| {
-        program.exports.entries.insert("main".to_owned());
+        crate::testing::entered(program, "main");
         let options = pipeline::Options { combine, ..pipeline::Options::default() };
         pipeline::applied(program, &Applied { options, ..Applied::default() })
     })

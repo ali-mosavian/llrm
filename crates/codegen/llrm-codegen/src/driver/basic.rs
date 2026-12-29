@@ -988,19 +988,12 @@ pub fn object(
     written_basic(&assembled(module, object, runtime, options)?, object.header.clone(), name, options.arch.objects())
 }
 
-/// The calls of the BASIC module object `object` lays out: its runtime's,
-/// and its own by their symbols.
+/// The calls of the BASIC module object `object` lays out.
 fn object_abi(
     object: &Object,
     runtime: model::RuntimeProfile,
 ) -> HirAbi {
-    HirAbi {
-        runtime,
-        objects: object.symbols.clone(),
-        preserved: BTreeSet::new(),
-        stack_check: object.stack_check.clone(),
-        hosted: object.hosted,
-    }
+    HirAbi { runtime, preserved: BTreeSet::new(), stack_check: object.stack_check.clone(), hosted: object.hosted }
 }
 
 /// `module` selected and assembled as a BASIC module: the main body first,
@@ -1013,7 +1006,8 @@ pub fn assembled(
     options: &Options,
 ) -> Result<masm::Module, String> {
     let abi = object_abi(object, runtime);
-    let mut names = globals::names(module, &options.arch.layout().spaces.roles, &|name| abi.linked(name))?;
+    let linked = |name: &str| object.symbols.get(name).cloned().unwrap_or_else(|| abi.linked(name));
+    let mut names = globals::names(module, &options.arch.layout().spaces.roles, &linked)?;
     // A symbol the frontend states stands as it is, BASIC's type suffix and
     // all.
     for (at, global) in module.globals.iter().enumerate() {

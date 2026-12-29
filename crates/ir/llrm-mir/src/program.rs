@@ -86,7 +86,8 @@ pub struct Program {
     pub layout: DataLayout,
     pub target: Rc<dyn Machine>,
     pub segments: SegmentLayout,
-    pub exports: Exports,
+    /// `Exports::linked`: the link's answer, which no module states.
+    pub linked: Option<BTreeSet<String>>,
 }
 
 impl Program {
@@ -108,8 +109,12 @@ impl Program {
         if let Some(tti) = target.tti() {
             tti.set_position_independent(modules.iter().all(Module::position_independent));
         }
-        let exports = Exports::of(&modules);
-        Ok(Self { modules, layout, target, segments, exports })
+        Ok(Self { modules, layout, target, segments, linked: None })
+    }
+
+    /// Which of its globals code outside it may reach.
+    pub fn exports(&self) -> Exports {
+        Exports { linked: self.linked.clone(), ..Exports::of(&self.modules) }
     }
 
     /// The program linked against `runtime`, declarations alone: each
@@ -150,7 +155,7 @@ impl Program {
         mut self,
         linked: Option<BTreeSet<String>>,
     ) -> Self {
-        self.exports.linked = linked;
+        self.linked = linked;
         self
     }
 
@@ -172,10 +177,10 @@ impl Program {
         &self,
         other: &Program,
     ) -> bool {
-        let Program { modules, layout, target: _, segments, exports } = self;
+        let Program { modules, layout, target: _, segments, linked } = self;
         layout == &other.layout
             && segments == &other.segments
-            && exports == &other.exports
+            && linked == &other.linked
             && modules.len() == other.modules.len()
             && modules.iter().zip(&other.modules).all(|(one, two)| one.is_the_same_as(two))
     }
@@ -433,7 +438,7 @@ impl ProgramAnalyses {
             target: Rc::clone(&program.target),
             spaces: program.target.spaces(),
             segments: program.segments,
-            exports: program.exports.clone(),
+            exports: program.exports(),
             module,
             results: self.cache.clone(),
         })

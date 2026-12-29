@@ -188,10 +188,11 @@ fn empty(global: &mut GlobalValue) {
 /// those a live one names, transitively.
 pub fn live(program: &Program) -> BTreeSet<Defined> {
     let mut pending = Vec::new();
+    let exports = program.exports();
     for (at, module) in program.modules.iter().enumerate() {
         pending.extend(stated::about(module, stated::KEPT).into_iter().map(|id| (at, id)));
         for (index, global) in module.globals.iter().enumerate() {
-            if !local(global) || !emptied(global) && program.exports.exported(global) {
+            if !local(global) || !emptied(global) && exports.exported(global) {
                 pending.push((at, GlobalId(index as u32)));
             }
         }

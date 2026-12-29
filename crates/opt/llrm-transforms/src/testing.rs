@@ -4,6 +4,8 @@
 use llrm_mir::GlobalId;
 use llrm_mir::interpret::{self, Val};
 use llrm_mir::module::{Function, Module};
+use llrm_mir::program::Program;
+use llrm_mir::stated;
 
 pub fn parsed(text: &str) -> Module {
     llrm_mir::parse::module(text).unwrap_or_else(|error| panic!("{error}\n{text}"))
@@ -14,6 +16,17 @@ pub fn printed(module: &Module) -> String {
     let text = llrm_mir::print::module(module);
     assert_eq!(llrm_mir::verify::verify(module), Vec::<String>::new(), "{text}");
     text
+}
+
+/// `program`, whose @`name` outside code calls whatever its linkage.
+pub fn entered(
+    program: &mut Program,
+    name: &str,
+) {
+    for module in &mut program.modules {
+        let entry = module.named(name).map(|id| vec![id]);
+        stated::state(module, stated::ENTRIES, entry);
+    }
 }
 
 /// @f of `module`.

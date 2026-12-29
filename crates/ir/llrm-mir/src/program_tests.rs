@@ -253,3 +253,15 @@ fn a_call_to_a_declaration_reaches_its_definition() {
     let order = crate::callgraph::CallGraph::of(&program).bottom_up();
     assert!(order.iter().position(|&one| one == (1, g)) < order.iter().position(|&one| one == f), "{order:?}");
 }
+
+/// The entries were read once, before the program took what the runtime states:
+/// a function only the runtime names as one was internal and deleted.
+#[test]
+fn an_entry_the_runtime_states_is_exported() {
+    let own = module("define internal void @land() {\nentry:\n  ret void\n}\n");
+    let runtime = module("declare void @land()\n\n!llrm.entries = !{!0}\n!0 = !{ptr @land}\n");
+    let program = Program::new(vec![own], Rc::new(Neutral)).unwrap();
+    let land = |program: &Program| program.exports().exported(program.modules[0].global(GlobalId(0)));
+    assert!(!land(&program), "premise: nothing in the module says so");
+    assert!(land(&program.with_runtime(runtime).unwrap()));
+}

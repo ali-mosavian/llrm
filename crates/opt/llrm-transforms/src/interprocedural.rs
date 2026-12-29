@@ -370,7 +370,8 @@ pub fn managers(
 
 /// The bodies code outside the program may call.
 pub fn roots(program: &Program) -> BTreeSet<Defined> {
-    defined(program).filter(|&(at, id)| program.exports.exported(program.modules[at].global(id))).collect()
+    let exports = program.exports();
+    defined(program).filter(|&(at, id)| exports.exported(program.modules[at].global(id))).collect()
 }
 
 /// Every defined procedure, in program order.
@@ -599,6 +600,7 @@ pub(crate) fn calls_of(
 /// Defined procedures no outside code calls: every caller is in the program,
 /// and a call through a pointer is not one, so none has its address taken.
 pub(crate) fn unexported(program: &Program) -> BTreeSet<Defined> {
+    let exports = program.exports();
     let addressed: BTreeSet<Defined> = program
         .modules
         .iter()
@@ -611,7 +613,7 @@ pub(crate) fn unexported(program: &Program) -> BTreeSet<Defined> {
         .filter(|&one @ (at, id)| {
             // A `noipa` routine is entered as outside code may enter it: no
             // constant is pushed into it and it is not cloned.
-            !program.exports.exported(program.modules[at].global(id))
+            !exports.exported(program.modules[at].global(id))
                 && !addressed.contains(&one)
                 && !program.modules[at].global(id).function().is_some_and(llrm_mir::facts::opaque)
         })

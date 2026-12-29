@@ -350,7 +350,11 @@ pub fn calls_back(
 
 /// `module`'s `!llrm.named` cells and `!llrm.writes` lists.
 fn promised(module: &Module) -> (BTreeSet<GlobalId>, BTreeMap<GlobalId, BTreeSet<GlobalId>>) {
-    let writes = stated::listed(module, stated::WRITES);
+    // Modules linked together may each list a routine, with the cells it has.
+    let mut writes = BTreeMap::<_, BTreeSet<_>>::new();
+    for (routine, cells) in stated::listed(module, stated::WRITES) {
+        writes.entry(routine).or_default().extend(cells);
+    }
     let writes = writes.into_iter().filter_map(|(routine, cells)| Some((routine?, cells))).collect();
     (stated::about(module, stated::NAMED), writes)
 }

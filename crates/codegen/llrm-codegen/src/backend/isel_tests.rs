@@ -12,7 +12,6 @@ const LAYOUT: &str =
 fn qb() -> HirAbi {
     HirAbi {
         runtime: crate::hir::model::RuntimeProfile::Qb45,
-        objects: Default::default(),
         preserved: Default::default(),
         stack_check: None,
         hosted: false,
@@ -54,7 +53,6 @@ fn borland() -> HirAbi {
     let clobbered = [Reg::Ax, Reg::Bx, Reg::Cx, Reg::Dx, Reg::Es, Reg::Flags];
     HirAbi {
         runtime: crate::hir::model::RuntimeProfile::Freestanding,
-        objects: Default::default(),
         preserved: EVERY.iter().copied().filter(|one| !clobbered.contains(one)).collect(),
         stack_check: None,
         hosted: false,

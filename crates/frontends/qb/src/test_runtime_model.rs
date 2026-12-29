@@ -314,7 +314,7 @@ PRINT x; y
     let (mut built, _) = llrm_codegen::driver::emitted(&program(source, "qb45"), &options).expect("emits");
     let saved = llrm_mir::parse::module(&llrm_mir::print::module(&built.modules[0])).expect("reads back");
     let mut again = llrm_mir::program::Program::new(vec![saved], built.target.clone()).expect("a program");
-    assert_eq!(again.exports, built.exports);
+    assert_eq!(again.exports(), built.exports());
     for one in [&mut built, &mut again] {
         llrm_codegen::driver::optimized(one, &options).expect("optimizes");
     }

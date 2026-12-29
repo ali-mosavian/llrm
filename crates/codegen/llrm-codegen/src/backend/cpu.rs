@@ -1231,7 +1231,6 @@ mod tests {
         use llrm_mir::target::Machine;
         let abi = crate::abi::qb::HirAbi {
             runtime: crate::hir::model::RuntimeProfile::Freestanding,
-            objects: Default::default(),
             preserved: Default::default(),
             stack_check: None,
             hosted: false,
@@ -1249,7 +1248,6 @@ mod tests {
         use llrm_mir::target::Machine;
         let abi = || crate::abi::qb::HirAbi {
             runtime: crate::hir::model::RuntimeProfile::Freestanding,
-            objects: Default::default(),
             preserved: Default::default(),
             stack_check: None,
             hosted: false,
@@ -1267,7 +1265,6 @@ mod tests {
         use llrm_mir::target::Machine;
         let abi = crate::abi::qb::HirAbi {
             runtime: crate::hir::model::RuntimeProfile::Freestanding,
-            objects: Default::default(),
             preserved: Default::default(),
             stack_check: None,
             hosted: false,
@@ -1283,7 +1280,6 @@ mod tests {
         use llrm_mir::target::Machine;
         let abi = crate::abi::qb::HirAbi {
             runtime: crate::hir::model::RuntimeProfile::Freestanding,
-            objects: Default::default(),
             preserved: Default::default(),
             stack_check: None,
             hosted: false,
@@ -1301,7 +1297,6 @@ mod tests {
         use llrm_mir::target::Machine;
         let abi = || crate::abi::qb::HirAbi {
             runtime: crate::hir::model::RuntimeProfile::Freestanding,
-            objects: Default::default(),
             preserved: Default::default(),
             stack_check: None,
             hosted: false,

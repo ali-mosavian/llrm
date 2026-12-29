@@ -57,7 +57,7 @@ impl ProgramPass for Internalize {
         analyses: &mut ProgramAnalyses,
     ) -> Result<(), String> {
         let mut changed = false;
-        let exports = program.exports.clone();
+        let exports = program.exports();
         for module in &mut program.modules {
             let kept = stated::about(module, stated::KEPT);
             for (at, global) in module.globals.iter_mut().enumerate() {

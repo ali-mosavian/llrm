@@ -17,7 +17,6 @@ fn module(text: &str) -> llrm_mir::Module {
 pub(super) fn text(module: &llrm_mir::Module) -> String {
     let abi = HirAbi {
         runtime: crate::hir::model::RuntimeProfile::Freestanding,
-        objects: Default::default(),
         preserved: [Reg::Si, Reg::Di].into(),
         stack_check: None,
         hosted: false,
