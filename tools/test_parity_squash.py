@@ -2048,6 +2048,13 @@ def test_a_diff_that_touches_a_tool_runs_that_tools_python_tests_and_a_red_one_r
     assert ps.tool_test_failures(["docs/a.md"], tmp_path, run=lambda *a, **k: ran.append("never")) == [] and "never" not in ran
 
 
+def test_a_changed_manifest_runs_the_layer_test():
+    """tools/test_layers.py was red on the tip from 2026-11-01 to 12-28: a new crate or dependency is a Cargo.toml, and only a touched tool ran a Python test. No other test of tools/ joins it."""
+    for manifest in ("Cargo.toml", "crates/target/llrm-x86/Cargo.toml", "runtime/qb/Cargo.toml"):
+        assert ps.tool_tests_for([manifest]) == ["tools/test_layers.py"], manifest
+    assert ps.tool_tests_for(["Cargo.lock", "crates/target/llrm-x86/src/lib.rs"]) == []
+
+
 def test_the_tool_tests_wait_for_fresh_binaries_instead_of_dying_on_stale_ones(tmp_path):
     """The 02:32 batch was refused ("stale binaries ... run cargo build --release --bins") by its own tool-tests stage: pytest ran before the build stage had refreshed the release binaries."""
     (tmp_path / "tools").mkdir()

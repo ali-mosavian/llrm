@@ -152,3 +152,40 @@ fn a_constant_folds_through_an_add_like_or_and_a_sign_bit_xor() {
     });
     assert_eq!(dag.opcode(dag.operand(root, 0)), ISD::Or);
 }
+
+/// `(x + 3) - y` kept its constant inside the subtraction where the target did
+/// not ask (m16, arm64, 6502, wasm), away from the add or displacement that
+/// would take it.
+#[test]
+fn a_constant_leaves_a_subtraction_by_default() {
+    let shapes: [(ISD, bool, bool, u128); 3] = [
+        // (x + 3) - y, y - (x + 3), (x - 3) - y
+        (ISD::Add, true, false, 3),
+        (ISD::Add, true, true, 0xFFFF_FFFD),
+        (ISD::Sub, true, false, 0xFFFF_FFFD),
+    ];
+    for (op, constant_right, swapped, expected) in shapes {
+        let (dag, root) = subtraction(op, constant_right, swapped);
+        assert_eq!(
+            (dag.opcode(root), dag.constant(dag.operand(root, 1))),
+            (ISD::Add, Some(expected)),
+            "{op:?} {swapped}"
+        );
+    }
+    // (3 - x) - y is 3 - (x + y).
+    let (dag, root) = subtraction(ISD::Sub, false, false);
+    assert_eq!((dag.opcode(root), dag.constant(dag.operand(root, 0))), (ISD::Sub, Some(3)));
+}
+
+/// `op(x, 3)`, or `op(3, x)`, less `y`; or `y` less it.
+fn subtraction(
+    op: ISD,
+    constant_right: bool,
+    swapped: bool,
+) -> (SelectionDAG, SDValue) {
+    combined(|dag, x, y| {
+        let three = k(dag, 3);
+        let inner = dag.get_node(op, EVT::I32, &if constant_right { [x, three] } else { [three, x] });
+        dag.get_node(ISD::Sub, EVT::I32, &if swapped { [y, inner] } else { [inner, y] })
+    })
+}

@@ -73,7 +73,6 @@ CALL-PUSH-ORDER
 CC2
 CE1 until 2027-01-31 owner m64
 CF-4
-CF2 until 2027-01-31 owner m16
 CF3
 CF6
 CFI-DEBUG-1
@@ -125,7 +124,6 @@ D13
 D14 until 2027-01-31 owner w9
 D5
 DIRECT-EXTERN-PIE
-DV1 until 2027-01-31 owner m16
 E2-1
 E4
 EC-1
@@ -417,7 +415,6 @@ SPLIT1
 SPLIT2
 SR-G1 until 2027-01-31 owner w9
 SU12
-SUBC1 until 2027-01-31 owner m16
 SW3
 SZ1-O1
 TA-1
@@ -486,7 +483,6 @@ ZL1
 6502-SELECT-1  # was read as part of another id before the reader fix
 6502-SELECT-3  # was read as part of another id before the reader fix
 6502-SHARED-SHIFT  # was read as part of another id before the reader fix
-REC-8 until 2027-01-31 owner m16
 
 LSR-SIZE
 SINK-COMMON-SIZE

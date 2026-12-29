@@ -1,5 +1,5 @@
 //! `llrm.x86.udiv64by32`, declared with an asm label, is the `div` instruction
-//! (DEVIATE DV1): `hi:lo / d` with the remainder in the high half of the
+//! `hi:lo / d` with the remainder in the high half of the
 //! `unsigned long long` result. Needs the Open Watcom tree (tools/ow-fetch.sh)
 //! and the m16 clang (`LLRM_CLANG_M16`).
 

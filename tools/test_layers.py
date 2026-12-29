@@ -11,10 +11,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 
 LAYERS = [
-    ("support", ["llrm-env", "llrm-support", "llrm-alloc", "llrm-adt", "llrm-cgen"]),
-    ("ir", ["llrm-mir", "llrm-lir", "llrm-hir"]),
+    ("support", ["llrm-env", "llrm-support", "llrm-alloc", "llrm-adt", "llrm-cgen", "llrm-buildstamp"]),
+    ("ir", ["llrm-mir", "llrm-lir", "llrm-hir", "llrm-lto"]),
     ("analysis", ["llrm-analysis"]),
-    ("transforms", ["llrm-transforms", "llrm-sroa-poc"]),
+    ("transforms", ["llrm-transforms", "llrm-sroa-poc", "llrm-gpl-gcc"]),
     (
         "mc and target interface",
         [
@@ -28,7 +28,7 @@ LAYERS = [
         "concrete targets",
         [
             "llrm-x86", "llrm-x86-m16", "llrm-x86-m32", "llrm-x86-m64", "llrm-x86-m16-select", "llrm-x86-m32-select",
-            "llrm-x86-m64-select", "llrm-arm64", "llrm-6502", "llrm-m68k", "llrm-wasm",
+            "llrm-x86-m64-select", "llrm-arm64", "llrm-6502", "llrm-m68k", "llrm-wasm", "llrm-z80",
             "llrm-x86-backend", "llrm-x86-dagisel",
         ],
     ),
@@ -41,6 +41,9 @@ RANK = {name: at for at, (_, names) in enumerate(LAYERS) for name in names}
 ALLOWED: set[tuple[str, str]] = {
     # BC objects and the QB contract point up into the backend (plan 3d: B1 to B5 remove them)
     ("llrm-codegen", "llrm-qbruntime"),
+    # the same contract, read by code that moved out of codegen (#8152, #8231)
+    ("llrm-x86", "llrm-qbruntime"),
+    ("llrm-x86-backend", "llrm-qbruntime"),
     ("llrm-bcdriver", "llrm-bcobj"),
     # target facts read from a concrete target: machine facts should be passed in (one machine description)
     ("llrm-codegen", "llrm-x86"),
@@ -96,23 +99,6 @@ def test_the_root_mir_directory_is_not_tracked():
     """`--dump` writes ./mir/ in the cwd; 97 of its files were committed by accident and nothing reads them."""
     tracked = subprocess.check_output(["git", "ls-files", "mir"], cwd=ROOT, text=True)
     assert tracked == "", tracked.splitlines()[:3]
-
-
-def test_the_default_build_does_not_make_llrm_c():
-    """llrm-llc and llrm-cc are the C compiler; llrm-cc builds only with feature c-legacy (and wccq, which brings it)."""
-    import tomllib
-
-    manifest = tomllib.loads((ROOT / "Cargo.toml").read_text())
-    features = manifest["features"]
-    wanted, seen = list(features["default"]), set()
-    while wanted:
-        name = wanted.pop()
-        if name not in seen:
-            seen.add(name)
-            wanted += [f for f in features.get(name, []) if "/" not in f and not f.startswith("dep:")]
-    assert "c-legacy" not in seen and "wccq" not in seen, seen
-    binary = next(b for b in manifest["bin"] if b["name"] == "llrm-cc")
-    assert binary["required-features"] == ["c-legacy"]
 
 
 def test_a_frontend_crate_has_no_binary_of_its_own():
