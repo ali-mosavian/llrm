@@ -785,6 +785,10 @@ impl Tti for AArch64 {
         250_000
     }
 
+    fn libc_memcpy(&self) -> bool {
+        crate::machine::TUNING.libc_memcpy
+    }
+
     /// DEVIATE REC-1 arm64 2027-01-14 (closes when class row LOOP lands;
     /// re-measure by 2027-01-07, owner arm64): gcc's recursive inlining as
     /// x86-m32 takes it, with the bars of m68k's REC-2: bodies of 450

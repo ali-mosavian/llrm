@@ -1,5 +1,5 @@
 // RUN: llrm-cc %s -mabi=regparm3 -O2 -march=i486 -S -o /dev/stdout
-// A loop storing one word that no one byte repeats is `rep stosw` where the fill pays (loopidioms). The
+// A loop storing one word that no one byte repeats is `rep stosw` where the fill pays (loopidiom). The
 // pin has no memset_pattern off Darwin (LoopIdiomRecognize.cpp L1214 at d1106deb71cc) and keeps the loop:
 // DEVIATE, measured on the nib twin, 100 words, 12 executed instructions and 2 memory operands as the fill
 // against 609 and 201 as the loop.

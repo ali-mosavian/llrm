@@ -3,7 +3,7 @@
 //! intrinsic, placed before an instruction. The callee is declared through
 //! [`Declared`] where the module has none (`getOrInsertDeclaration`).
 
-use llrm_mir::context::{Constant, ConstantKind, Context};
+use llrm_mir::context::{Constant, ConstantKind, Context, GlobalId};
 use llrm_mir::edit::Position;
 use llrm_mir::module::{Function, InstId, Operand};
 use llrm_mir::opcode::{Attribute, CallInfo, Flags, Opcode};
@@ -51,18 +51,15 @@ fn align(value: Option<u64>) -> Vec<Attribute> {
     value.map(|bytes| Attribute::Int("align".into(), bytes)).into_iter().collect()
 }
 
-/// A call of `name` (type `ty`) with `arguments`, placed before `before`.
+/// A call of `callee`, of type `ty`, with `arguments`, placed before `before`.
 fn call(
     context: &Context,
-    declared: &mut Declared,
     function: &mut Function,
     before: InstId,
-    name: &str,
-    ty: TypeId,
+    (callee, ty): (GlobalId, TypeId),
     arguments: Vec<Operand>,
     argument_attrs: Vec<Vec<Attribute>>,
 ) -> InstId {
-    let callee = declared.declare(name, ty);
     let pointer = context.types.ptr(0);
     let callee = Operand::Constant(context.constant(Constant { ty: pointer, kind: ConstantKind::Global(callee) }));
     let void = context.types.void();
@@ -105,6 +102,44 @@ fn mangled(
     }
 }
 
+/// `llvm.memset` for pointers of `space` and lengths `width` bits wide,
+/// declared where the module has none.
+pub(crate) fn mem_set_callee(
+    context: &mut Context,
+    declared: &mut Declared,
+    space: u32,
+    width: u32,
+) -> (GlobalId, TypeId) {
+    let types = &mut context.types;
+    let (void, pointer, byte, count, flag) =
+        (types.void(), types.ptr(space), types.int(8), types.int(width), types.int(1));
+    let ty =
+        types.intern(Type::Function { returns: void, parameters: vec![pointer, byte, count, flag], variadic: false });
+    (declared.declare(&format!("llvm.memset.p{space}.i{width}"), ty), ty)
+}
+
+/// `llvm.memcpy` or `llvm.memmove`, from pointers of space `from` to ones of
+/// `to`, in lengths `width` bits wide, declared where the module has none.
+pub(crate) fn mem_copy_callee(
+    context: &mut Context,
+    declared: &mut Declared,
+    how: Copy,
+    to: u32,
+    from: u32,
+    width: u32,
+) -> (GlobalId, TypeId) {
+    let types = &mut context.types;
+    let (void, destination, source, count, flag) =
+        (types.void(), types.ptr(to), types.ptr(from), types.int(width), types.int(1));
+    let ty = types.intern(Type::Function {
+        returns: void,
+        parameters: vec![destination, source, count, flag],
+        variadic: false,
+    });
+    let name = if how == Copy::Memcpy { "memcpy" } else { "memmove" };
+    (declared.declare(&format!("llvm.{name}.p{to}.p{from}.i{width}"), ty), ty)
+}
+
 /// `CreateMemSet(Ptr, Val, Size, Align, isVolatile=false)`.
 pub fn create_mem_set(
     context: &mut Context,
@@ -118,19 +153,13 @@ pub fn create_mem_set(
 ) -> InstId {
     let space = space_of(context, function, dest);
     let width = width_of(context, function, length);
-    let types = &mut context.types;
-    let (void, pointer, byte, count, flag) =
-        (types.void(), types.ptr(space), types.int(8), types.int(width), types.int(1));
-    let ty =
-        types.intern(Type::Function { returns: void, parameters: vec![pointer, byte, count, flag], variadic: false });
+    let callee = mem_set_callee(context, declared, space, width);
     let volatile = int(context, 1, 0);
     call(
         context,
-        declared,
         function,
         before,
-        &format!("llvm.memset.p{space}.i{width}"),
-        ty,
+        callee,
         vec![dest, value, length, volatile],
         vec![align(dest_align), Vec::new(), Vec::new(), Vec::new()],
     )
@@ -156,14 +185,13 @@ pub fn create_mem_set_pattern(
     let (void, pointer, counts, flag) = (types.void(), types.ptr(space), types.int(width), types.int(1));
     let ty =
         types.intern(Type::Function { returns: void, parameters: vec![pointer, cell, counts, flag], variadic: false });
+    let callee = declared.declare(&format!("llvm.experimental.memset.pattern.p{space}.{bits}.i{width}"), ty);
     let volatile = int(context, 1, 0);
     call(
         context,
-        declared,
         function,
         before,
-        &format!("llvm.experimental.memset.pattern.p{space}.{bits}.i{width}"),
-        ty,
+        (callee, ty),
         vec![dest, pattern, count, volatile],
         vec![align(dest_align), Vec::new(), Vec::new(), Vec::new()],
     )
@@ -185,23 +213,13 @@ pub fn create_mem_copy(
 ) -> InstId {
     let (to, from) = (space_of(context, function, dest), space_of(context, function, source));
     let width = width_of(context, function, length);
-    let types = &mut context.types;
-    let (void, destination, src, count, flag) =
-        (types.void(), types.ptr(to), types.ptr(from), types.int(width), types.int(1));
-    let ty = types.intern(Type::Function {
-        returns: void,
-        parameters: vec![destination, src, count, flag],
-        variadic: false,
-    });
-    let name = if how == Copy::Memcpy { "memcpy" } else { "memmove" };
+    let callee = mem_copy_callee(context, declared, how, to, from, width);
     let volatile = int(context, 1, 0);
     call(
         context,
-        declared,
         function,
         before,
-        &format!("llvm.{name}.p{to}.p{from}.i{width}"),
-        ty,
+        callee,
         vec![dest, source, length, volatile],
         vec![align(dest_align), align(source_align), Vec::new(), Vec::new()],
     )
