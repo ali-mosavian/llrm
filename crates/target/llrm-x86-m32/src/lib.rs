@@ -103,12 +103,12 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // change, +0.087% bytes in all; caps of 5000 and 10000 change
         // nothing.
         trial_insts_max: Some(TRIAL_INSTS_MAX),
-        // DEVIATE MEMSET-PATTERN-SPEED (owner x86, exit 2026-12-31): fill_nest
+        // DEVIATE MEMSET-PATTERN-SPEED (owner x86, exit 2027-03-31): fill_nest
         // -O2 filled 4096 words by a loop, 5 clk a word, where `rep stosw`
         // is 4.
         fills_pattern_at_speed: true,
         libc_memcpy: true,
-        // DEVIATE PO1 (owner x86-m32, exit 2026-12-31): -Os pops
+        // DEVIATE PO1 (owner x86-m32, exit 2027-03-31): -Os pops
         // a call's one or two argument words, as gcc does: `add esp,4` is
         // 3 bytes, `pop ecx` 1 (QB m32 Os control.c, 108 sites). Not in a loop:
         // a pop is 4 clocks, the add 1 (select_of_constants +10% clocks).
@@ -212,7 +212,7 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // at -Os when the code does not grow (x_life: the 3x3 window, 360 ->
         // 347 B).
         unroll_trial_at_size: Some(30),
-        // DEVIATE SD443 (owner x86, exit 2026-12-31: a constant-argument pass
+        // DEVIATE SD443 (owner x86, exit 2027-03-31: a constant-argument pass
         // after inlining, as gcc's IPA-CP): a function called directly only
         // after inlining keeps its address-taken parameters through the pin's
         // one IPSCCP; a second one after promotion folds them. m32
@@ -287,7 +287,7 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // queens -O3 87,134 -> 79,866 clk and 12,765 -> 9,059 B, x_matmul_f
         // -O3 -1.3% and -535 B, x_ld_dot/fma_chain/sum/max -O2 -91..-154 B.
         backward_threading: false,
-        // DEVIATE SINK-COMMON-SIZE-M32 (owner x86-m32, exit 2026-12-31): the
+        // DEVIATE SINK-COMMON-SIZE-M32 (owner x86-m32, exit 2027-03-31): the
         // pin sinks common code in the late `SimplifyCFG` only; gcc's
         // crossjumping merges the tails of copies at size. A QB module m32 Os
         // 35,527 -> 11,814 B, identical output (row M32-SINK-COMMON-SIZE).
@@ -333,7 +333,7 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         inline_o1_weighs_entry: true,
         x87_zero_fill_at_size: true,
         speed_milliclocks_per_byte: per_byte,
-        // DEVIATE REPFILL (owner x86-m32, exit 2026-12-31): at -Os a constant
+        // DEVIATE REPFILL (owner x86-m32, exit 2027-03-31): at -Os a constant
         // fill is `rep stos` where its stores take more bytes and are more
         // than MaxStoresPerMemsetOptSize (the pin keeps up to that many
         // stores; lru -Os: 7 stores were `rep stosd`, 201 clk against
@@ -374,10 +374,10 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // see Tuning. The pin inlines these copies too.
         inline_outline_trial_at_size: true,
         inline_outline_trial_max_callees: Some(8),
-        // DEVIATE OS-OUTLINE-HOT (owner x86-m32, exit 2026-12-31): see
+        // DEVIATE OS-OUTLINE-HOT (owner x86-m32, exit 2027-03-31): see
         // `Tti::opt_size_inline_outline_hot_sites`.
         inline_outline_trial_hot_sites: true,
-        // DEVIATE SZ2-M32 (owner x86-m32, exit 2026-12-31; row SZ2-M32): -Os
+        // DEVIATE SZ2-M32 (owner x86-m32, exit 2027-03-31; row SZ2-M32): -Os
         // keeps a once-called callee whose copy grows the code (gcc does; the
         // pin copies it).
         inline_size_guard_single_site: true,
@@ -385,7 +385,7 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // `inlinehint` callee to 325 at an `optsize` caller (QuickrBasic
         // operands.c: `hot_int` into its wrappers).
         inline_size_guard_yields_to_inlinehint: true,
-        // DEVIATE MEMSET-GAP (owner x86-m64, exit 2026-12-31):
+        // DEVIATE MEMSET-GAP (owner x86-m64, exit 2027-03-31):
         // see `Tuning`.
         memset_gap_merge_at_size: true,
         // DEVIATE REC-2: gcc 15.2's `max-inline-recursive-depth` 8 and
@@ -419,7 +419,7 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // +2434 B and x2.25 (fib x12.4). Exit 2026-12-21: re-measured; it goes
         // when the pin's is no worse.
         recursive_inlining_depth: Some((2, 2)),
-        // DEVIATE REC-11 (owner x86-m32, exit 2026-12-31): the byte rate
+        // DEVIATE REC-11 (owner x86-m32, exit 2027-03-31): the byte rate
         // prices the copies of a recursion that exposes only its calls.
         recursion_milliclocks_per_byte: Some(per_byte),
         // A callee that keeps more than eax/ecx/edx live pushes and pops ebx,
@@ -439,7 +439,7 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // DEVIATE IPACP-DEPTH (owner x86-m32, exit 2026-12-31, row
         // IPACP-DEPTH): gcc's depth, only under `-fipa-cp-clone`.
         ipa_cp_max_clones: 8,
-        // DEVIATE LSR-SPILL-PRICE (owner x86-m32, exit 2026-12-31, row
+        // DEVIATE LSR-SPILL-PRICE (owner x86-m32, exit 2027-03-31, row
         // LSR-SPILL-PRICE): two
         // registers past the file. x_sf_sub/add/mul/i2d hold 9 other values
         // (-6..-9%); sfm16_float_cmp holds 7 and its pointer step is not
@@ -472,7 +472,7 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // 66,154 -> 60,153 clk (-9.1%, instructions equal), tile -26 clk; QB
         // m32 0 of 126 modules differ at -O1..-Os.
         prefixed_16_bit_counters: true,
-        // DEVIATE REC5-1 (owner x86, exit 2026-12-31), not at -Os:
+        // DEVIATE REC5-1 (owner x86, exit 2027-03-31), not at -Os:
         // see `Tuning::ipsccp_widen_keeps_sign`.
         ipsccp_widen_keeps_sign: true,
         ..llrm_mir::target::Tuning::PIN
@@ -523,21 +523,13 @@ impl llrm_target::Target for M32 {
         "x86-m32"
     }
 
-    // DEVIATE LEAF-FOLD-OS (owner x86-m32, exit 2026-12-31): the pin keeps each
+    // DEVIATE LEAF-FOLD-OS (owner x86-m32, exit 2027-03-31): the pin keeps each
     // `mov imm; jmp` leaf of a sparse switch (PHIElimination.cpp L841, L858,
     // L879 split an edge only for a value live out past the phis, so the
     // leaf stays and costs a `jmp`); at -Os the constant is made in the
     // branching block and the branch goes to the join.
     fn leaf_fold_at_size(&self) -> bool {
         true
-    }
-
-    // DEVIATE LICM-SWITCH-OS-M32 (owner x86-m32, exit 2026-12-31): at -Os the
-    // walk goes below a large switch. With the pin's stop QB m32 -Os grew
-    // +47 B (exec.c, the 222-way dispatch of exec_loop; 126/126 modules); at
-    // O1-O3 the stop cut instructions:u (QB bench geomean 0.9995).
-    fn licm_large_switch(&self) -> fn(bool) -> Option<usize> {
-        |size| (!size).then_some(llrm_target::LICM_LARGE_SWITCH)
     }
 
     // DEVIATE SPLIT-PARAMS (owner x86-m32, exit 2026-12-31): the pin has no
@@ -966,12 +958,12 @@ impl llrm_target::Target for M32 {
 
 #[cfg(test)]
 mod tests {
-    /// LICM-SWITCH-OS-M32: the pin's stop below a large switch grew QB m32 -Os
-    /// +47 B (exec.c); m32 keeps it at O1-O3 only.
+    /// The pin's stop below a large switch at every level: walking below it
+    /// at -Os left one BASIC module 208 B larger at m32.
     #[test]
-    fn test_m32_licm_stops_below_a_large_switch_except_at_size() {
+    fn test_m32_licm_stops_below_a_large_switch_at_every_level() {
         let stop = llrm_target::Target::licm_large_switch(&super::M32);
-        assert_eq!([stop(false), stop(true)], [Some(25), None]);
+        assert_eq!([stop(false), stop(true)], [Some(25), Some(25)]);
     }
 
     /// A loop header's alignment pad had a 10 byte limit (gcc's `.p2align
