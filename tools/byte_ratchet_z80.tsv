@@ -45,6 +45,7 @@ bench/stft_single/stft_single	2560	2559	2559	2560
 bench/switch/switch	873	873	873	687
 bench/tile/tile	197	197	197	197
 tests/run/c/arg_registers_abi	1862	1862	1862	1876
+tests/run/c/averages	2850	2850	2850	2850
 tests/run/c/bit_setclear	109	109	109	109
 tests/run/c/bit_test	145	145	145	145
 tests/run/c/bitcount_u64	3216	3216	3216	3216
