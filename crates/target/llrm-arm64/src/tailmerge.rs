@@ -302,22 +302,6 @@ impl TailMergeFunction for Tails<'_> {
         !matches!(inst, Inst::Cfi(_) | Inst::Mark(_))
     }
 
-    /// DEVIATE ARM64-TAILMERGE-SURVIVOR (owner arm64, exit 2026-12-31): before
-    /// placement at O1-O3 the block laid out last that is all tail keeps it;
-    /// the pin's rule ran QB arm64 -O1 +0.16% instructions (geomean, worst
-    /// int_index +1.50%).
-    fn common_tail_block(
-        &self,
-        tails: &[(usize, bool)],
-        pred: Option<usize>,
-    ) -> Option<usize> {
-        if self.optsize || self.stage == Stage::Placed {
-            return llrm_spike_mf::tailmerge::pin_common_tail_block(self, tails, pred);
-        }
-        let entry = self.entry();
-        (0..tails.len()).filter(|&i| tails[i].1 && tails[i].0 != entry).max_by_key(|&i| self.position[tails[i].0])
-    }
-
     fn is_terminator(
         &self,
         inst: &Inst,

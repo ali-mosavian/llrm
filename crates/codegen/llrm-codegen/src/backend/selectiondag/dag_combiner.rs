@@ -143,7 +143,7 @@ pub trait CombineHooks {
     /// multiply-accumulate (`smlal`). The pin's `visitMUL` clear-mask fold
     /// turns a multiply by lanes of 0 and 1 into `and x, mask`, which the pin
     /// then constant-folds to a lane-zeroing move; ours left the `and`.
-    /// DEVIATE A64-MATMUL-O2-CLEARMASK arm64 2026-12-31 (closes when ours
+    /// DEVIATE A64-MATMUL-O2-CLEARMASK arm64 2027-03-31 (closes when ours
     /// reaches the pin's lane-zeroing form): false by default, the pin's rule.
     fn keeps_widening_multiply(
         &self,
