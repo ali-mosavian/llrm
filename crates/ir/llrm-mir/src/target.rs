@@ -992,11 +992,6 @@ pub struct Tuning {
     /// What a byte of a recursion's copies is worth in thousandths of a clock
     /// (`Tti::recursion_milliclocks_per_byte`); none: 0, gcc's depth.
     pub recursion_milliclocks_per_byte: Option<i64>,
-    /// DEVIATE REC-2: at (-O2, -O3) a tree recursion's tail calls are
-    /// eliminated before it is copied into itself (gcc:
-    /// `pass_tail_recursion` runs early, `passes.def` before
-    /// `pass_ipa_inline`), not after (D10).
-    pub recursive_tre_first: (bool, bool),
     /// DEVIATE IPACP-O3 (no target states it since 2026-11-26): ipa-cp clones
     /// at -O3, as gcc's `-fipa-cp-clone` is on there; the pin makes none
     /// (`Tti::ipa_cp_clones_at_speed`). At -O2 neither gcc nor the pin clones
@@ -1315,7 +1310,6 @@ impl Tuning {
         recursive_inlining_growth: None,
         recursive_inlining_depth: None,
         recursion_milliclocks_per_byte: None,
-        recursive_tre_first: (false, false),
         ipa_cp_clones_at_speed: false,
         ipa_cp_max_clones: 4,
         lsr_spill_pressure_margin: None,

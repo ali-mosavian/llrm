@@ -485,7 +485,6 @@ ZL1
 6502-SELECT-1  # was read as part of another id before the reader fix
 6502-SELECT-3  # was read as part of another id before the reader fix
 6502-SHARED-SHIFT  # was read as part of another id before the reader fix
-REC-8 until 2027-01-31 owner m16
 
 LSR-SIZE
 SINK-COMMON-SIZE

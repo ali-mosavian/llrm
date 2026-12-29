@@ -422,14 +422,6 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // A callee that keeps more than eax/ecx/edx live pushes and pops ebx,
         // esi, edi, ebp once per call: the trial's clocks saved count it.
         callee_saved: Some((3, 4, costs.argument + costs.pop)),
-        // DEVIATE REC-8: gcc eliminates tail calls before it copies a
-        // recursion (passes.def:97, then pass_ipa_inline :164). Here the tree's
-        // copies come first at
-        // -O2 and -O3: GVN merges the pure same-argument calls across them (fib
-        // 99618 clk against 228901 with the loop first), and -O3 with the loop
-        // first and depth 8 lost to -O2 on fib, frames and rectwo. Owner
-        // x86-m32, exit 2026-11-20.
-        recursive_tre_first: (false, false),
         // No ipa-cp clones at -O3, as the pin: they cost +2.5% bytes and +1.6%
         // compile for 0.59% fewer instructions (IPACP-O3 ended 2026-11-26).
         // `-fipa-cp-clone` asks for them.
@@ -1038,8 +1030,6 @@ mod tests {
         let tuning = super::tuning(&llrm_mir::target::OperationCosts::default());
         let depth = tuning.recursive_inlining_depth.expect("m32 copies recursions");
         assert_eq!(depth.1, depth.0, "recursive_inlining_depth (-O2, -O3)");
-        let first = tuning.recursive_tre_first;
-        assert_eq!(first.1, first.0, "recursive_tre_first (-O2, -O3)");
     }
 
     /// The GPRs were ordered eax ecx edx ebx esi edi, so the callee-saved ebx
