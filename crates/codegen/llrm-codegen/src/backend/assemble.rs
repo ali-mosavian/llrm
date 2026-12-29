@@ -513,10 +513,11 @@ pub fn assembled_by(
         combiner::note_left();
     }
     let layout = module.datalayout.as_deref().and_then(|text| llrm_mir::datalayout::DataLayout::parse(text).ok());
-    // DEVIATE SD231 (owner x86-m32, review 2026-11-27): a routine one site
-    // calls is pasted there, as the old selector does: its procedure, call
-    // and return cost more than it saves. The pin has no such routine (a
-    // libcall in the library).
+    // DEVIATE SD231 (owner x86-m32, exit 2027-03-31): a routine one site calls
+    // is pasted there: its procedure, call and return cost more than it saves.
+    // The pin has no such routine (a libcall in the library). Measured
+    // 2026-12-29, never pasted: m32 DOS +42 B over two of 117 kernels, x_ll_div
+    // +5.3% clocks (-Os +1.4%); m16 -Os +28 B over three of 244 programs.
     let mut sites: IndexMap<String, usize> = IndexMap::default();
     for made in done.values() {
         for (at, callee) in &made.calls {
