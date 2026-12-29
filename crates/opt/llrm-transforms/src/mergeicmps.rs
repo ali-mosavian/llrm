@@ -613,6 +613,7 @@ fn merged_name(
 struct Emit<'a> {
     routines: &'a [Routine],
     info: &'a TargetLibraryInfo,
+    globals: &'a [llrm_mir::module::GlobalValue],
     int: TypeId,
     size: TypeId,
 }
@@ -671,6 +672,7 @@ fn merge_comparisons(
             unit,
             emitter.routines,
             emitter.info,
+            emitter.globals,
             NewCall {
                 standard: "memcmp",
                 args: vec![lhs, rhs, size],
@@ -822,14 +824,20 @@ impl FunctionPass for MergeICmps {
         let expands = outer.target().tti().is_some_and(|tti| {
             tti.enable_mem_cmp_expansion(opt_size, true).is_some_and(|options| !options.load_sizes.is_empty())
         });
-        if !expands || !self.routines.iter().any(|routine| routine.standard == "memcmp") {
+        let Some(memcmp) = self.routines.iter().find(|routine| routine.standard == "memcmp").filter(|_| expands) else {
             return PreservedAnalyses::all();
-        }
+        };
         let size_bits = unit.layout.pointer(0).index_bits;
         let info = target_library_info(&outer, size_bits);
         let int = unit.context.types.int(info.int_bits());
         let size = unit.context.types.int(size_bits);
-        let emitter = Emit { routines: &self.routines, info: &info, int, size };
+        let pointer = unit.context.types.ptr(0);
+        let parameters = vec![pointer, pointer, size];
+        let ty = unit.context.types.intern(Type::Function { returns: int, parameters, variadic: false });
+        if !unit.declared.is_emittable(&outer.globals, &memcmp.symbol, ty) {
+            return PreservedAnalyses::all();
+        }
+        let emitter = Emit { routines: &self.routines, info: &info, globals: &outer.globals, int, size };
         let mut changed = false;
         // The entry block has no phi worth looking at (`drop_begin(F)`).
         let blocks: Vec<BlockId> = unit.function.layout().iter().skip(1).copied().collect();

@@ -119,7 +119,6 @@ D-SK2
 D-SP1
 D-SSC1
 D10
-D11 until 2027-01-31 owner 6502
 D13
 D14 until 2027-01-31 owner w9
 D5

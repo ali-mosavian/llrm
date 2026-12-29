@@ -649,6 +649,19 @@ fn test_pow_of_two_to_an_int_stays_without_a_stated_ldexp() {
     assert_eq!(after.len(), 3, "{after:?}");
 }
 
+/// A program's own `_ldexp` that returns nothing is not the library's, where
+/// the target writes a symbol with `_`: the fold looked for `ldexp`, found
+/// none, and stopped the compile at the call it could not form.
+#[test]
+fn test_pow_of_two_to_an_int_stays_where_the_module_has_another_ldexp() {
+    let after = run_on(
+        std::rc::Rc::new(llrm_mir::target::Neutral),
+        Routine::stated(["ldexp"], |name| format!("_{name}"), 0),
+        &format!("declare void @_ldexp(double, i32)\n{POW_OF_TWO_TO_INT}"),
+    );
+    assert!(after.iter().any(|line| line.contains("@pow(")), "{after:?}");
+}
+
 /// `uitofp` of an `int`-wide integer does not fit `int`, signed: no `ldexp`.
 #[test]
 fn test_pow_of_two_to_an_unsigned_int_wide_integer_stays() {
