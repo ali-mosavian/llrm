@@ -23,11 +23,12 @@
 //! `main.o` (a unit) defines `main` and `twice`; `crt1.o` uses `main`. Both
 //! definitions are taken, and `main` alone is preserved.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet};
 
 use llrm_analysis::globalsaa::held_by;
 use llrm_mir::module::Module;
 use llrm_object::symbols::{State, Symbol};
+use llrm_support::hash::HashMap;
 
 /// What a file holds, as far as the link can see into it.
 enum Holds<'a> {
@@ -108,7 +109,7 @@ pub fn resolve(
     files: &[File<'_>],
     wanted: Wanted<'_>,
 ) -> Result<Resolution, Duplicate> {
-    let mut link = Link { files, joined: vec![false; files.len()], names: HashMap::new(), duplicate: None };
+    let mut link = Link { files, joined: vec![false; files.len()], names: HashMap::default(), duplicate: None };
     for (at, file) in files.iter().enumerate() {
         if file.member { link.offer(at) } else { link.join(at) }
     }

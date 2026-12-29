@@ -511,6 +511,7 @@ dependencies = [
  "llrm-analysis",
  "llrm-mir",
  "llrm-object",
+ "llrm-support",
 ]
 
 [[package]]
