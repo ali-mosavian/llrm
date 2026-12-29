@@ -45,9 +45,9 @@
 //! or undef factor; no InstCombine or DAGCombiner `smul.fix` fold takes a whole
 //! multiple. `smul.fix.sat` is another intrinsic and keeps its call.
 //!
-//! DEVIATE LP-3 (no pin pass: SelectionDAG expands `smul.fix`
-//! (`TargetLowering::expandFixedPointMul`); exit: isel does it and this is
-//! deleted; owner w10-instcombine; review 2026-11-20).
+//! Not an LLVM pass: the pin always expands a wide `smul.fix` at isel
+//! (`TargetLowering::expandFixedPointMul`). This pass narrows it earlier where
+//! the product is proved to fit 32 bits. No cost.
 //!
 //! # Example
 //! Before:

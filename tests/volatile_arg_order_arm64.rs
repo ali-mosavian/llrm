@@ -4,19 +4,14 @@
 //! order. The reversed source is the control: it must print the reverse, or
 //! the instrument sees nothing.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
+
+#[path = "../crates/driver/llrm-cc/tests/common/arm64.rs"]
+mod arm64;
 
 fn root() -> &'static Path {
     Path::new(env!("CARGO_MANIFEST_DIR"))
-}
-
-fn sysroot() -> PathBuf {
-    let made = Command::new(root().join("tools/targets/build-arm64-sysroot.sh"))
-        .output()
-        .expect("tools/targets/build-arm64-sysroot.sh runs");
-    assert!(made.status.success(), "no arm64 sysroot: {}", String::from_utf8_lossy(&made.stderr));
-    PathBuf::from(String::from_utf8_lossy(&made.stdout).trim())
 }
 
 fn observed(
@@ -29,7 +24,7 @@ fn observed(
     if reversed {
         build.arg("-DREVERSED");
     }
-    build.env("LLRM_ARM64_SYSROOT", sysroot());
+    build.env("LLRM_ARM64_SYSROOT", arm64::sysroot(root()));
     build.arg(root().join("tests/volatile_args/order.c")).arg("-o").arg(&out);
     let built = build.output().expect("llrm-cc runs");
     assert!(built.status.success(), "-O{level}: {}", String::from_utf8_lossy(&built.stderr));

@@ -71,6 +71,7 @@ use std::collections::BTreeSet;
 
 use llrm_mir::datalayout::DataLayout;
 use llrm_mir::module::BlockId;
+use llrm_mir::structors::Structors;
 use llrm_mir::{CastOp, ConstantExpr, ConstantId, ConstantKind, FloatKind, GlobalId, GlobalKind, Module, Type, TypeId};
 
 use crate::backend::masm::{Datum, Label, Pointer};
@@ -135,7 +136,7 @@ pub fn names(
         let id = GlobalId(at as u32);
         // An intrinsic is lowered where it is called, never linked.
         if global.name.as_deref().is_some_and(|name| {
-            (llrm_mir::intrinsics::is_reserved(name) && !is_list(name))
+            (llrm_mir::intrinsics::is_reserved(name) && Structors::of(name).is_none())
                 || llrm_mir::intrinsics::is_wide_divide(name)
                 || llrm_mir::atomic::decode(name).is_some()
         }) {
@@ -213,20 +214,10 @@ pub fn segment_name(
     owns_segment(module, spaces, id).then(|| ((Space::Group, segment_of(id)), format!("seg {symbol}")))
 }
 
-/// The constructor list: laid out as the loader's init-function pointers.
-pub const CONSTRUCTORS: &str = "llvm.global_ctors";
-
-/// The segment the constructor list is laid out in.
-pub const INIT_SEGMENT: &str = ".init_array";
-
 /// `llvm.used` and `llvm.compiler.used` are for the compiler and the linker
 /// only; LLVM lays neither out.
 pub fn is_compiler_only(name: &str) -> bool {
     matches!(name, "llvm.used" | "llvm.compiler.used")
-}
-
-fn is_list(name: &str) -> bool {
-    name == CONSTRUCTORS
 }
 
 /// `G$n` for a name no assembler takes, followed by the name with every
@@ -322,23 +313,23 @@ pub fn datums(
     let layout = DataLayout::parse(module.datalayout.as_deref().ok_or("a module with no datalayout")?)?;
     let name = names[&(Space::Segment, i64::from(global.0))].clone();
     let mut out = vec![Datum::Label(Label { name })];
-    if module.global(global).name.as_deref() == Some(CONSTRUCTORS) {
-        constructors(module, &layout, initializer, names, &mut out)?;
+    if module.global(global).name.as_deref().and_then(Structors::of).is_some() {
+        out.extend(structors(module, global, names)?.into_iter().flat_map(|(_, table)| table));
         return Ok(out);
     }
     Initializer { module, layout: &layout, names, out: &mut out }.constant(initializer)?;
     Ok(out)
 }
 
-/// The functions of `llvm.global_ctors`' `{ i32 priority, ptr function, ptr
-/// data }` entries with their priority and offset, lowest priority first and in
-/// order within one, as `AsmPrinter::emitXXStructorList` sorts them; an entry
+/// The functions of `list`'s `{ i32 priority, ptr function, ptr data }` entries
+/// with their priority and offset, lowest priority first and in order within
+/// one, as `AsmPrinter::emitXXStructorList` sorts them; an entry
 /// without a function is dropped.
-pub fn constructor_entries(
+pub fn structor_entries(
     module: &Module,
     layout: &DataLayout,
     list: ConstantId,
-) -> Result<Vec<(i128, GlobalId, i64)>, String> {
+) -> Result<Vec<(u32, GlobalId, i64)>, String> {
     let context = &module.context;
     let entries = match &context.get(list).kind {
         ConstantKind::Aggregate(entries) => entries.clone(),
@@ -347,15 +338,17 @@ pub fn constructor_entries(
     let mut found = Vec::new();
     for entry in entries {
         let ConstantKind::Aggregate(fields) = &context.get(entry).kind else { continue };
-        let [priority, function, ..] = fields[..] else { return Err("a malformed llvm.global_ctors entry".to_owned()) };
+        let [priority, function, ..] = fields[..] else {
+            return Err("a malformed entry of a loader's list".to_owned());
+        };
         let ConstantKind::Int(priority) = context.get(priority).kind else {
-            return Err("a malformed llvm.global_ctors priority".to_owned());
+            return Err("a malformed priority in a loader's list".to_owned());
         };
         if absolute(module, layout, function) == Some(0) {
             continue;
         }
         let (global, offset) = target(module, layout, function)?;
-        found.push((priority as i128, global, offset));
+        found.push((priority as u32, global, offset));
     }
     found.sort_by_key(|(priority, ..)| *priority);
     Ok(found)
@@ -379,25 +372,33 @@ pub fn places(
     llrm_object::own::Places { own, retained: retained.collect(), named: named.collect() }
 }
 
-/// The function pointers of `llvm.global_ctors`, in `constructor_entries`
-/// order.
-fn constructors(
+/// The function pointers of `global`, one of the loader's lists, for each
+/// priority, in `structor_entries` order.
+pub fn structors(
     module: &Module,
-    layout: &DataLayout,
-    list: ConstantId,
+    global: GlobalId,
     names: &IndexMap<(Space, i64), String>,
-    out: &mut Vec<Datum>,
-) -> Result<(), String> {
+) -> Result<Vec<(u32, Vec<Datum>)>, String> {
+    let list = module.global(global);
+    let GlobalKind::Variable(llrm_mir::module::GlobalVariable { initializer: Some(initializer), .. }) = &list.kind
+    else {
+        return Err("a declaration has no data".to_owned());
+    };
+    let layout = DataLayout::parse(module.datalayout.as_deref().ok_or("a module with no datalayout")?)?;
     let bytes = layout.pointer(0).bits / 8;
     if bytes < 4 {
-        return Err("llvm.global_ctors: the 16-bit DOS start-up runs no constructor table".to_owned());
+        return Err(format!("{}: a 16-bit start-up runs no such list", list.name.as_deref().unwrap_or_default()));
     }
-    out.insert(0, Datum::Align(crate::backend::masm::Align { to: i64::from(bytes) }));
-    for (_, global, offset) in constructor_entries(module, layout, list)? {
-        let name = names[&(space(module, global), i64::from(global.0))].clone();
-        out.push(Datum::Pointer(Pointer { name, offset, far: false, bytes }));
+    let mut tables: Vec<(u32, Vec<Datum>)> = Vec::new();
+    for (priority, function, offset) in structor_entries(module, &layout, *initializer)? {
+        if tables.last().is_none_or(|(last, _)| *last != priority) {
+            tables.push((priority, vec![Datum::Align(crate::backend::masm::Align { to: i64::from(bytes) })]));
+        }
+        let name = names[&(space(module, function), i64::from(function.0))].clone();
+        let (_, table) = tables.last_mut().expect("one for this priority");
+        table.push(Datum::Pointer(Pointer { name, offset, far: false, bytes }));
     }
-    Ok(())
+    Ok(tables)
 }
 
 struct Initializer<'a> {

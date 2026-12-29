@@ -35,6 +35,42 @@ use crate::dagisel::generated::instrinfo::{self, flag};
 use crate::dagisel::generated::z80_z80::MACHINE_OPCODES;
 pub use crate::regalloc::{Class, MFunction};
 
+/// A move of the stack pointer: no memory access, call or other move of it
+/// passes it.
+fn stack_pointer_move(
+    name: &'static str,
+    operands: Vec<Operand>,
+) -> Inst {
+    Inst { may_load: true, may_store: true, side_effects: true, ..Inst::new(Kind::Op(name), operands) }
+}
+
+/// `into` gets the stack pointer, which only `add hl, sp` reads
+/// (`AVRInstrInfo::copyPhysReg`'s `SPREAD`).
+fn read_stack_pointer(into: Reg) -> [Inst; 2] {
+    let hl = Reg::Phys(crate::reg::HL);
+    let flags = Operand::Def(Reg::Phys(crate::reg::FLAGS));
+    [stack_pointer_move("SPREAD", vec![Operand::Def(hl), flags]), Inst::copy(into, hl)]
+}
+
+/// The stack pointer gets `from`, which `ld sp, hl` takes in `hl`
+/// (`AVRInstrInfo::copyPhysReg`'s `SPWRITE`).
+fn write_stack_pointer(from: Reg) -> [Inst; 2] {
+    let hl = Reg::Phys(crate::reg::HL);
+    [Inst::copy(hl, from), stack_pointer_move("SPWRITE", vec![Operand::Use(hl)])]
+}
+
+/// The instructions of `block` that read or write the stack pointer.
+pub(crate) fn stack_pointer_uses(block: &Block) -> Vec<usize> {
+    let uses = |inst: &Inst| matches!(inst.kind, Kind::Op("SPREAD" | "SPWRITE"));
+    (0..block.insts.len()).filter(|&at| uses(&block.insts[at])).collect()
+}
+
+/// Whether the body of `function` moves the stack pointer (a variable-sized
+/// object, a `stackrestore`): how far it lies below IX is then not known.
+pub(crate) fn moves_stack_pointer(function: &MFunction) -> bool {
+    function.blocks.iter().flat_map(|block| &block.insts).any(|inst| inst.kind == Kind::Op("SPWRITE"))
+}
+
 impl Class {
     /// The pin's class id (`Z80::GR16RegClassID`) as a class; the flags have
     /// none.
@@ -272,7 +308,10 @@ impl Emitter<'_> {
             ISD::CopyToReg => {
                 let dst = self.register(n.ops[1]).ok_or("CopyToReg of no register")?;
                 let src = self.used(n.ops[2], "CopyToReg")?;
-                into.push(Inst::copy(dst, src));
+                match dst {
+                    Reg::Phys(crate::reg::SP) => into.extend(write_stack_pointer(src)),
+                    _ => into.push(Inst::copy(dst, src)),
+                }
             }
             ISD::CopyFromReg => {
                 let src = self.register(n.ops[1]).ok_or("CopyFromReg of no register")?;
@@ -281,7 +320,10 @@ impl Emitter<'_> {
                 if let Some(&register) = self.arrives_in.get(&src) {
                     self.arrives_in.insert(dst, register);
                 }
-                into.push(Inst::copy(dst, src));
+                match src {
+                    Reg::Phys(crate::reg::SP) => into.extend(read_stack_pointer(dst)),
+                    _ => into.push(Inst::copy(dst, src)),
+                }
             }
             // `TargetOpcode::COPY`: what a `freeze` is selected to
             // (`Select_FREEZE`)
@@ -291,6 +333,12 @@ impl Emitter<'_> {
                 self.values.insert((node, 0), dst);
                 into.push(Inst::copy(dst, src));
             }
+            // the glue of a call sequence that holds no call
+            // (`ExpandDYNAMIC_STACKALLOC`); a value has no undefined form here
+            // (`Undef` is expanded)
+            ISD::Machine(code)
+                if code == u32::from(llrm_dagisel::generated::ids::target_opcode::IMPLICIT_DEF)
+                    && !is_value(n.values[0]) => {}
             // An empty inline-asm block: no bytes, but no pass moves a memory
             // access across it (`MEMBARRIER`, `hasSideEffects`).
             ISD::Machine(code) if code == u32::from(llrm_dagisel::generated::ids::target_opcode::MEMBARRIER) => {

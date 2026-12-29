@@ -157,7 +157,7 @@ tests/run/c/shl_long_by_one	98	98	98	98
 tests/run/c/shrink_wrapped_frame	454	434	374	454
 tests/run/c/shuttle_value	467	467	467	467
 tests/run/c/sibling_call_callees	54	54	54	54
-tests/run/c/signbit_idioms	2564	2564	2564	2564
+tests/run/c/signbit_idioms	2238	2238	2238	2238
 tests/run/c/soft_double_add_sub	465	465	465	465
 tests/run/c/soft_double_add_sub_f32	115	115	115	115
 tests/run/c/split_global_halves	106	106	106	106
@@ -187,6 +187,10 @@ tests/run/c/u64_shift_variable_kinds	3486	3486	3486	3486
 tests/run/c/uint64_to_float	124	124	124	124
 tests/run/c/value_of_valueless	23	23	23	23
 tests/run/c/variadic	306	306	306	316
+tests/run/c/vla_beside_frame	984	937	937	937
+tests/run/c/vla_callee_constant	489	174	174	457
+tests/run/c/vla_loop_stack_restored	394	398	398	398
+tests/run/c/vla_stack_restored	370	370	370	370
 tests/run/c/volatile_bitfield	344	344	344	348
 tests/run/c/volatile_bitfield_aligned	185	185	185	185
 tests/run/c/wide_products_edges	4107	4107	4107	4126

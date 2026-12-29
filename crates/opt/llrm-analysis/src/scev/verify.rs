@@ -235,7 +235,15 @@ impl ScalarEvolution {
                     fresh.as_constant(delta).is_some_and(|difference| difference.is_zero())
                 }
             };
-            if was != now && !same && !unfolded && !weaker(&was, &now) && !narrowed(&was, &now) {
+            // Rebuilding a node can give another form than the value holds: the
+            // first `zext` of a recurrence, made inside the count of its own
+            // loop, stays as it is, and the next is `{(zext n),+,-1}`. Both
+            // sides rebuilt alike are the same if they were.
+            let rebuilt = was != now && !same && {
+                let mut one = ScalarEvolution::new();
+                self.mapped_into(&mut one, cx, kept) == fresh.mapped_into(&mut one, cx, new)
+            };
+            if was != now && !same && !unfolded && !rebuilt && !weaker(&was, &now) && !narrowed(&was, &now) {
                 return Err(format!(
                     "{}: kept {was}, now {now}",
                     self.print_value_name(&labels, Operand::Value(value))
@@ -524,6 +532,55 @@ b0:
             "define i64 @f(ptr %p, i64 %r) {{\nb0:\n  %a = load i64, ptr %p{tag}\n  %q = udiv i64 %a, 4\n  %t = trunc i64 %q to i29\n  %z = zext i29 %t to i64\n  %m = mul i64 %z, 4\n  %s = add i64 %m, %r\n  ret i64 %s\n}}\n{meta}"
         ))
         .expect("a module")
+    }
+
+    /// `%i` counts down to 0 from `start`, and `%wide` is it in 64 bits, the
+    /// limit of the inner loop.
+    fn countdown(start: &str) -> Module {
+        llrm_mir::parse::module(&format!(
+            "define void @f(i32 %n, i32 %other, ptr %p) {{
+entry:
+  br label %outer
+latch:
+  %dec = add i32 %i, -1
+  br label %outer
+outer:
+  %i = phi i32 [ {start}, %entry ], [ %dec, %latch ]
+  %done = icmp eq i32 %i, 0
+  br i1 %done, label %exit, label %body
+exit:
+  ret void
+body:
+  %wide = zext i32 %i to i64
+  br label %inner
+inner:
+  %j = phi i64 [ %next, %inner ], [ 0, %body ]
+  %low = trunc nuw i64 %j to i32
+  store i32 %low, ptr %p, align 4
+  %last = icmp eq i64 %j, %wide
+  %next = add nuw nsw i64 %j, 1
+  br i1 %last, label %latch, label %inner
+}}
+"
+        ))
+        .expect("a module")
+    }
+
+    /// `loopdeletion left scev held but stale` (arm64 -Os under
+    /// `LLRM_CHECK_PRESERVED`): the oracle rebuilt the kept `zext {%n,+,-1}` as
+    /// `{(zext %n),+,-1}` and called it another value than the `zext
+    /// {%n,+,-1}` a fresh SE holds. Another start is another value.
+    #[test]
+    fn test_a_kept_extension_that_rebuilds_to_another_form_is_not_stale() {
+        let mut se = ScalarEvolution::new();
+        let module = countdown("%n");
+        with_cx(&module, |cx| {
+            se.get_scev(cx, value_named(&module, "wide"));
+            assert_eq!(se.verify_same(cx), Ok(()));
+        });
+        let changed = countdown("%other");
+        let verdict = with_cx(&changed, |cx| se.verify_same(cx));
+        assert!(verdict.as_ref().is_err_and(|why| why.contains("kept")), "{verdict:?}");
     }
 
     #[test]

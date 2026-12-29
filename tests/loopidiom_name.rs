@@ -1,10 +1,10 @@
-//! The loop-idiom pass is named `loopidioms` in the `LLRM_DEBUG=runs` trace,
+//! The loop-idiom pass is named `loopidiom` in the `LLRM_DEBUG=runs` trace,
 //! not `fill`: a zero-fill loop at -O2 ran steps `r01-fill`, `r02-fill`.
 
 mod common;
 
 #[test]
-fn test_the_trace_names_the_idiom_pass_loopidioms_not_fill() {
+fn test_the_trace_names_the_idiom_pass_loopidiom_not_fill() {
     let scratch = tempfile::tempdir().unwrap();
     let directory = scratch.path();
     std::fs::write(
@@ -26,6 +26,6 @@ fn test_the_trace_names_the_idiom_pass_loopidioms_not_fill() {
             step.split(' ').next().is_some_and(|one| one.split('@').next().is_some_and(|pass| pass.ends_with(name)))
         })
     };
-    assert!(named("-loopidioms"), "no loopidioms step in:\n{trace}");
+    assert!(named("-loopidiom"), "no loopidiom step in:\n{trace}");
     assert!(!named("-fill"), "a step still named fill in:\n{trace}");
 }

@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/cgpretdup.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/cgpretdup.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/cgpretdup.rs sha256:49cf080a165bed856bd77f2cd0ca4ff6964255722794cb0ea54c9fab73c6e4c7 -->
+<!-- src: crates/opt/llrm-transforms/src/cgpretdup.rs sha256:8548f66c3d715917b1cce41a9971818262e8d7b0ce2cd5b92bbb9ec518e9d3bd -->
 
 # cgpretdup
 
@@ -17,7 +17,8 @@ and either produces the phi's arm, or (a `ret void`, or a returned first
 argument of `memcpy`, `memmove`, `memset`, `strcpy`, `strncpy`, `strcat`,
 `strncat`) leaves its result unused. Each such predecessor gets its own
 `ret` in place of the branch (`FoldReturnIntoUncondBranch`); the block goes
-when nothing reaches it.
+when nothing reaches it. A `memset.pattern` is no such call: it becomes a
+loop or a string store.
 
 ```text
  b1: tail call void @llvm.memcpy(..)      b1: tail call void @llvm.memcpy(..)

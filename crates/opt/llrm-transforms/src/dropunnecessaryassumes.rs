@@ -27,8 +27,10 @@
 //! # Limits
 //! O(n) in the users of the affected values (at most 32 per assume).
 //!
-//! DEVIATE 1: operand-bundle assumes are not translated (the IR has no operand
-//! bundles), so `DropDereferenceable` has no effect. Exit 2026-11-14.
+//! The pin also drops operand-bundle assumes (`drop-deref`,
+//! `DropDereferenceable`). MIR has no operand bundles (#2203), so no such
+//! assume exists, the bundle half of the pass has nothing to act on, and
+//! nothing is lost.
 
 use llrm_mir::context::Context;
 use llrm_mir::datalayout::DataLayout;

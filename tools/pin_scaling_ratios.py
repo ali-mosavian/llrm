@@ -21,7 +21,7 @@ PASSES = {
     "mir loopfullunroll": "LoopFullUnrollPass",
     "mir rotate": "LoopRotatePass",
     "mir indvars": "IndVarSimplifyPass",
-    "mir loopidioms": "LoopIdiomRecognizePass",
+    "mir loopidiom": "LoopIdiomRecognizePass",
     "mir jumpthreading": "JumpThreadingPass",
     "mir constraint-elimination": "ConstraintEliminationPass",
 }

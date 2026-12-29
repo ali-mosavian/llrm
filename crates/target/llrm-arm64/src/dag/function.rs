@@ -58,7 +58,7 @@ pub fn tuning() -> llrm_mir::target::Tuning {
         // pin does not run. No byte view here, and no site is refused for the
         // trial to retry.
         inline_trials_at_o1: true,
-        ..llrm_mir::target::Tuning::PIN
+        ..crate::machine::TUNING
     }
 }
 

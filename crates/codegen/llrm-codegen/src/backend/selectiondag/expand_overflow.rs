@@ -43,6 +43,44 @@ pub fn expand_uaddsubo(
     vec![result, dag.get_zext_or_trunc(overflow, result_type)]
 }
 
+/// `SelectionDAGLegalize::ExpandNode`'s `UADDO_CARRY` and `USUBO_CARRY`
+/// ([LegalizeDAG.cpp](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/SelectionDAG/LegalizeDAG.cpp#L4250)):
+/// the operation as the wrapped operation, a compare, then the carry-in
+/// applied and compared again.
+pub fn expand_uaddsubo_carry(
+    dag: &mut SelectionDAG,
+    tli: &TargetLowering,
+    node: SDValue,
+) -> Vec<SDValue> {
+    let is_add = dag.opcode(node) == ISD::UAddOCarry;
+    let (lhs, rhs, carry) = (dag.operand(node, 0), dag.operand(node, 1), dag.operand(node, 2));
+    let vt = dag.value_type(lhs);
+    let carry_type = dag.value_type(SDValue { node: node.node, res: 1 });
+    let set_cc_type = tli.types.set_cc_result_type(vt);
+    let op = if is_add { ISD::Add } else { ISD::Sub };
+
+    // Initial add of the two operands, and the check for overflow.
+    let sum = dag.get_node(op, vt, &[lhs, rhs]);
+    let overflow = dag.get_setcc(set_cc_type, sum, lhs, if is_add { CondCode::SetULt } else { CondCode::SetUGt });
+
+    // Add of the sum and the carry.
+    let one = dag.get_constant(1, vt);
+    let carry_ext = dag.get_zext_or_trunc(carry, vt);
+    let carry_ext = dag.get_node(ISD::And, vt, &[carry_ext, one]);
+    let sum2 = dag.get_node(op, vt, &[sum, carry_ext]);
+
+    // Second check for overflow. Adding, it can only happen when the first sum
+    // is all ones and the carry is set, making a new sum of 0; subtracting,
+    // when the first sum is 0 and the carry is set, making a new sum of all
+    // ones.
+    let zero = dag.get_constant(0, vt);
+    let second = dag.get_setcc(set_cc_type, if is_add { sum2 } else { sum }, zero, CondCode::SetEq);
+    let carry_bool = dag.get_zext_or_trunc(carry, set_cc_type);
+    let second = dag.get_node(ISD::And, set_cc_type, &[second, carry_bool]);
+    let result_carry = dag.get_node(ISD::Or, set_cc_type, &[overflow, second]);
+    vec![sum2, dag.get_zext_or_trunc(result_carry, carry_type)]
+}
+
 /// `TargetLowering::expandMULO`: a multiply with overflow as the product's two
 /// halves, the overflow being a high half that is not zero (unsigned) or not
 /// the sign of the low half (signed). The halves come from `UMUL_LOHI` or

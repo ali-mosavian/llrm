@@ -356,7 +356,8 @@ impl Parser {
                 Token::Word(word) if word == "declare" || word == "define" => self.function(word == "define")?,
                 // The use list of a global or a constant: those lists are not
                 // kept here (DEVIATE), so the directive is read and dropped.
-                Token::Word(word) if word == "uselistorder" || word == "uselistorder_bb" => self.skip_use_list_order(),
+                Token::Word(word) if word == "uselistorder" => self.module_use_list_order()?,
+                Token::Word(word) if word == "uselistorder_bb" => self.module_block_use_list_order()?,
                 Token::MetadataName(name) => self.named_metadata(name)?,
                 Token::MetadataId(number) => self.metadata_definition(number)?,
                 Token::Comdat(name) => self.comdat_definition(name)?,
@@ -365,25 +366,47 @@ impl Parser {
         }
     }
 
-    /// The rest of a module-level `uselistorder` directive, read and dropped:
-    /// its value may be a constant with braces of its own (`uselistorder
-    /// %struct.S { i32 0, i16 1 }, { 1, 0 }`), so the directive ends at the
-    /// close of the last brace group, not the first.
-    fn skip_use_list_order(&mut self) {
-        let mut depth = 0_u32;
+    /// A module-level `uselistorder TYPE CONSTANT, { N, ... }`, read and
+    /// dropped.
+    fn module_use_list_order(&mut self) -> Parsed<()> {
+        self.next();
+        let ty = self.ty()?;
+        self.constant(ty)?;
+        self.use_list_indexes()?;
+        Ok(())
+    }
+
+    /// `uselistorder_bb @f, %bb, { N, ... }`, read and dropped.
+    fn module_block_use_list_order(&mut self) -> Parsed<()> {
+        self.next();
+        let Token::Global(_) = self.next() else {
+            self.at -= 1;
+            return self.fail("expected the function's name");
+        };
+        self.expect_punct(',')?;
+        let Token::Local(_) = self.next() else {
+            self.at -= 1;
+            return self.fail("expected a block");
+        };
+        self.use_list_indexes()?;
+        Ok(())
+    }
+
+    /// `, { N, ... }`: the end of a use-list directive
+    /// (`LLParser::parseUseListOrderIndexes`).
+    fn use_list_indexes(&mut self) -> Parsed<Vec<u32>> {
+        self.expect_punct(',')?;
+        self.expect_punct('{')?;
+        let mut indexes = Vec::new();
         loop {
-            match self.next() {
-                Token::Punct('{') => depth += 1,
-                Token::Punct('}') => {
-                    depth = depth.saturating_sub(1);
-                    if depth == 0 && !matches!(self.peek(), Token::Punct(',')) {
-                        return;
-                    }
-                }
-                Token::Eof => return,
-                _ => {}
+            let index = self.unsigned()?;
+            indexes.push(u32::try_from(index).or_else(|_| self.fail("a use index is out of range"))?);
+            if !self.eat_punct(',') {
+                break;
             }
         }
+        self.expect_punct('}')?;
+        Ok(indexes)
     }
 
     /// `$name = comdat KIND` (`LLParser::parseComdat`).
@@ -1887,17 +1910,7 @@ impl Parser {
                 _ => None,
             }
         };
-        self.expect_punct(',')?;
-        self.expect_punct('{')?;
-        let mut indexes = Vec::new();
-        loop {
-            let index = self.unsigned()?;
-            indexes.push(u32::try_from(index).or_else(|_| self.fail("a use index is out of range"))?);
-            if !self.eat_punct(',') {
-                break;
-            }
-        }
-        self.expect_punct('}')?;
+        let indexes = self.use_list_indexes()?;
         if let Some(held) = held {
             local.use_orders.push((held, indexes, line));
         }

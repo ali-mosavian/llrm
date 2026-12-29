@@ -49,6 +49,31 @@ fn test_a_call_that_is_no_tail_call_keeps_the_shared_return() {
     assert_eq!(text.matches("ret void").count(), 1, "{text}");
 }
 
+/// A pattern fill is never emitted as a call. Its block got a `ret` of its own,
+/// so the function's exit was made twice (`pattern_fill` -Os m16 +2 B).
+#[test]
+fn test_a_pattern_fill_keeps_the_shared_return() {
+    let (changed, text) = after(
+        "declare void @llvm.experimental.memset.pattern.p0.i16.i16(ptr, i16, i16, i1)
+
+define void @f(i16 %n, ptr %a, i16 %v) {
+b0:
+  %c = icmp slt i16 %n, 1
+  br i1 %c, label %done, label %fill
+
+fill:
+  tail call void @llvm.experimental.memset.pattern.p0.i16.i16(ptr %a, i16 %v, i16 %n, i1 false)
+  br label %done
+
+done:
+  ret void
+}
+",
+    );
+    assert!(!changed, "{text}");
+    assert_eq!(text.matches("ret void").count(), 1, "{text}");
+}
+
 /// The phi of a returned value: each arm that is a tail call's result gets
 /// the call's value returned in place.
 #[test]

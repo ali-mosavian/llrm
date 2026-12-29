@@ -32,7 +32,7 @@
  "ratio": {
   "mir rotate": 15.3,
   "mir indvars": 4.8,
-  "mir loopidioms": 4.1,
+  "mir loopidiom": 4.1,
   "mir jumpthreading": 4.8,
   "mir constraint-elimination": 12.1
  }
