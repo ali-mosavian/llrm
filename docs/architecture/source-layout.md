@@ -25,6 +25,7 @@ in [readme.md](readme.md).
 | `support/llrm-support` | Helpers every crate shares: hashing, JSON and repr helpers, code pages, debug channels and diagnostics |
 | `ir/llrm-hir` | The common HIR: model, JSON codec, verifier, escape facts, emission to MIR, `hir-mir` |
 | `ir/llrm-mir` | MIR: types, text, verifier, interpreter, dominators, loops, pass manager. No dependencies |
+| `ir/llrm-lto` | The IR unit an object carries to the link for `-flto` |
 | `ir/llrm-lir` | The machine operand model (`Reg`, `Mem`, `Operation`, `Semantics`) shared by the backend and the BC lift |
 | `opt/llrm-analysis` | MIR analyses: alias and points-to, MemorySSA, ranges, induction, summaries, GlobalsAA |
 | `opt/llrm-transforms` | MIR to MIR passes and the pipeline |

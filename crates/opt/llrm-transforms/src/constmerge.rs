@@ -37,7 +37,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use llrm_analysis::globalsaa::embedded;
+use llrm_analysis::globalsaa::held_by;
 use llrm_mir::context::{ConstantId, ConstantKind, Context, GlobalId};
 use llrm_mir::module::{GlobalKind, GlobalValue, Linkage, Module, UnnamedAddr};
 use llrm_mir::program::{Program, ProgramAnalyses, ProgramPass};
@@ -59,23 +59,6 @@ fn weak_for_linker(linkage: Linkage) -> bool {
 
 fn local(global: &GlobalValue) -> bool {
     matches!(global.linkage, Linkage::Internal | Linkage::Private)
-}
-
-/// `FindUsedValues`: the globals `llvm.used` and `llvm.compiler.used` name.
-fn used(module: &Module) -> BTreeSet<GlobalId> {
-    let mut out = BTreeSet::new();
-    for global in &module.globals {
-        if matches!(
-            global.name.as_deref(),
-            Some("llvm.used" | "llvm.compiler.used")
-        )
-            && let GlobalKind::Variable(variable) = &global.kind
-            && let Some(initializer) = variable.initializer
-        {
-            embedded(&module.context, initializer, &mut out);
-        }
-    }
-    out
 }
 
 /// `isUnmergeableGlobal`, and the pass's own refusals of weak and external-only
@@ -170,7 +153,7 @@ fn merge(
     module: &mut Module,
     layout: &llrm_mir::datalayout::DataLayout,
 ) -> bool {
-    let used = used(module);
+    let used = held_by(module, &["llvm.used", "llvm.compiler.used"]);
     let mut merged: BTreeMap<GlobalId, GlobalId> = BTreeMap::new();
     loop {
         let mut slots: BTreeMap<String, GlobalId> = BTreeMap::new();

@@ -223,16 +223,16 @@ fn is_named(
         || have.strip_suffix(['%', '&', '!', '#', '$']).is_some_and(|bare| bare.eq_ignore_ascii_case(asked))
 }
 
-/// Each function of `names` defined in `program` marked `noinline`, as the
+/// Each function of `names` that `modules` define marked `noinline`, as the
 /// pin's attribute does; a name that no function has is an error, not a flag
 /// that did nothing. A name matches as `is_named` says.
-fn no_inlined(
-    program: &mut Program,
+pub fn no_inlined(
+    modules: &mut [Module],
     names: &[String],
 ) -> Result<(), String> {
     for name in names {
         let mut found = false;
-        for module in &mut program.modules {
+        for module in &mut *modules {
             for global in &mut module.globals {
                 if !global.name.as_deref().is_some_and(|have| is_named(have, name)) {
                     continue;
@@ -581,7 +581,7 @@ pub fn optimized(
     program: &mut Program,
     options: &Options,
 ) -> Result<(), String> {
-    no_inlined(program, &options.no_inline)?;
+    no_inlined(&mut program.modules, &options.no_inline)?;
     if options.stack_check {
         stack_checked(program);
     }
