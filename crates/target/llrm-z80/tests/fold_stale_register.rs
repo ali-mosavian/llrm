@@ -1,6 +1,8 @@
 //! A byte stepped in its frame cell leaves the register it went through
 //! stale: nothing may read the register afterwards.
 
+use std::collections::HashMap;
+
 use llrm_z80::compile::text;
 use llrm_z80::driver::{Level, Request};
 
@@ -74,11 +76,31 @@ define i32 @f(i32 %a, i32 %b) optsize {
 }
 "#;
     let asm = text(ir, "f", 0, &Request::new(Level::Os)).expect("compiles");
-    let lines: Vec<&str> = asm.lines().map(str::trim).collect();
-    for cell in lines.iter().filter_map(|line| line.strip_prefix("xor a, ")).filter(|operand| operand.ends_with(')')) {
-        // up to the cell's next value
-        let first = lines.iter().take_while(|line| !line.starts_with(&format!("ld {cell}, ")));
-        let loads = first.filter(|line| line.ends_with(&format!(", {cell}"))).count();
-        assert!(loads >= 2, "the `and` of {cell}'s byte does not read it:\n{asm}");
+    // the frame cell each register was last loaded from
+    let mut held: HashMap<&str, &str> = HashMap::new();
+    let (mut differ, mut common) = (Vec::new(), Vec::new());
+    for line in asm.lines().map(str::trim) {
+        let Some((name, operands)) = line.split_once(' ') else { continue };
+        match (name, operands.split_once(", ")) {
+            ("ld", Some((to, from))) if from.ends_with(')') => _ = held.insert(to, from),
+            ("ld", Some((to, _))) => _ = held.remove(to),
+            ("pop", _) => held.retain(|register, _| !operands.contains(*register)),
+            ("xor", Some((_, value))) => differ.extend(cell_of(&held, value)),
+            ("and", Some((_, value))) => common.extend(cell_of(&held, value)),
+            _ => {}
+        }
     }
+    assert!(!differ.is_empty(), "no `xor` reads a frame cell:\n{asm}");
+    for cell in differ {
+        assert!(common.contains(&cell), "the `and` of {cell}'s byte does not read it:\n{asm}");
+    }
+}
+
+/// The frame cell an operand's byte is from: itself, or the one its register
+/// holds.
+fn cell_of<'a>(
+    held: &HashMap<&str, &'a str>,
+    operand: &'a str,
+) -> Option<&'a str> {
+    if operand.ends_with(')') { Some(operand) } else { held.get(operand).copied() }
 }
