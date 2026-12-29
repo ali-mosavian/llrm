@@ -959,7 +959,7 @@ impl llrm_target::Target for M32 {
 #[cfg(test)]
 mod tests {
     /// The pin's stop below a large switch at every level: walking below it
-    /// at -Os left QB m32 exec.c 208 B larger.
+    /// at -Os left one BASIC module 208 B larger at m32.
     #[test]
     fn test_m32_licm_stops_below_a_large_switch_at_every_level() {
         let stop = llrm_target::Target::licm_large_switch(&super::M32);
