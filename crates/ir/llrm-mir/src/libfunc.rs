@@ -22,7 +22,8 @@
 //!    tests them all. [`BASE_UNAVAILABLE`] is the part of `initializeLibCalls`
 //!    that tests no triple (the unlocked IO functions, `memset_pattern*`, the
 //!    `sinpi` family, `bcmp`, `iprintf`, `__small_printf` and their kin) for an
-//!    OS that is none of the ones that have them.
+//!    OS that is none of the ones that have them; [`Linux`] states `bcmp` of
+//!    them, not glibc's unlocked IO functions.
 //! 2. No vector library (`addVectorizableFunctions`, `VecLib`): nothing in MIR
 //!    vectorizes a call.
 //! 3. A function that returns a struct or vector (`sincospi_stret`, the
@@ -238,6 +239,34 @@ impl Library for Generic {
         func: LibFunc,
     ) -> Availability {
         if BASE_UNAVAILABLE.contains(&func) { Availability::Unavailable } else { Availability::Standard }
+    }
+}
+
+/// A Linux target's library, glibc or musl: what `Generic` states, and `bcmp`
+/// (`hasBcmp`), which Darwin's is not said to have.
+#[derive(Clone, Copy, Debug)]
+pub struct Linux {
+    pub int_bits: u32,
+    pub size_t_bits: u32,
+}
+
+impl Library for Linux {
+    fn int_bits(&self) -> u32 {
+        self.int_bits
+    }
+
+    fn size_t_bits(&self) -> u32 {
+        self.size_t_bits
+    }
+
+    fn availability(
+        &self,
+        func: LibFunc,
+    ) -> Availability {
+        match func {
+            LibFunc::Bcmp => Availability::Standard,
+            _ => Generic { int_bits: self.int_bits, size_t_bits: self.size_t_bits }.availability(func),
+        }
     }
 }
 

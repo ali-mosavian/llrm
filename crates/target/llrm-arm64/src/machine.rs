@@ -141,10 +141,13 @@ impl Machine for Arm64Machine {
         Some(Rc::new(AArch64::of_cpu(self.platform.cpu()).expect("a cpu the platform names")))
     }
 
-    /// Darwin's runtime has `memset_pattern16`; Linux states nothing.
     fn library(&self) -> Option<Rc<dyn llrm_mir::libfunc::Library>> {
-        (self.platform == Platform::Darwin)
-            .then(|| Rc::new(llrm_mir::libfunc::Darwin { int_bits: 32, size_t_bits: 64 }) as _)
+        use llrm_mir::libfunc::{Darwin, Linux};
+        let (int_bits, size_t_bits) = (32, 64);
+        Some(match self.platform {
+            Platform::Darwin => Rc::new(Darwin { int_bits, size_t_bits }),
+            Platform::Linux => Rc::new(Linux { int_bits, size_t_bits }),
+        })
     }
 
     fn lowering(&self) -> Option<Rc<dyn Lowering>> {
