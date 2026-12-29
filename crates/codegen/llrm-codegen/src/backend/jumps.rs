@@ -1209,8 +1209,9 @@ pub fn _passage_late(block: &LirBlock) -> Option<i64> {
 /// `threaded` for a body about to be assembled: the edge blocks that only
 /// hold an identity copy's anchor are bypassed.
 ///
-/// DEVIATE LATE-1 (owner x86-m32, exit 2026-12-31, measured 2026-12-03:
-/// without it m32 vsgcc -O2/-O3 runs +0.09/+0.19% instructions; row LATE-1).
+/// DEVIATE LATE-1 (owner x86-m32, exit 2027-03-31, measured 2026-12-29,
+/// without it: m32 x_sf_i2d +0.3% clocks at -O2 and -O3, x_strlen -Os +2 B,
+/// nothing smaller or faster; row LATE-1).
 /// The pin's `VirtRegRewriter` deletes an identity copy where allocation ends,
 /// so `OptimizeBranches` finds the edge block empty. Here the anchor keeps the
 /// virtual definition for `machinecp` and the passes before `ControlFlow`, so

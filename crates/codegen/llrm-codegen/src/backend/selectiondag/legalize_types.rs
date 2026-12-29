@@ -4063,18 +4063,12 @@ impl<'a> TypeLegalizer<'a> {
             }
         }
         let wide = self.dag.constant(divisor_hi) != Some(0);
-        // DEVIATE DIVREM-HELPER (owner x86-m32, exit 2026-12-31; measured #7614
-        // 2026-11-07: predicted -50k clk, unmeasured: measure or retire; owner
-        // m64b, decide by 2026-12-27, card
-        // docs/working/divrem-helper-card-2026-12-15.md; measured #7614
-        // 2026-11-07: predicted -50k clk, unmeasured: measure or retire; owner
-        // m64b, decide by 2026-12-27; the pin's `useDivRem` for a
-        // target whose routine makes both, e.g. ARM's
-        // `__aeabi_uldivmod`; the pin's x86 has none for i64): the quotient and
-        // the remainder of the same operands are one call of the routine, which
-        // returns both. Measured 2026-11-30 on m32 DOS, 5 programs, 18 cells:
-        // ours is -30..-137 B and -22..-50% clocks against two calls, no cell
-        // worse.
+        // DEVIATE DIVREM-HELPER (owner x86-m32, exit 2027-03-31): the quotient
+        // and the remainder of the same operands are one call of the routine,
+        // which returns both; the pin has this (`useDivRem`) for a target whose
+        // routine makes both (ARM's `__aeabi_uldivmod`), not for x86's `i64`.
+        // Measured 2026-12-29, two calls, m32 DOS: x_ll_div +77.5% clocks (-Os
+        // +93.7%) and x_int64_division +28 to +29%, +148 to +175 B over both.
         let sibling = match op {
             ISD::UDiv => ISD::URem,
             ISD::URem => ISD::UDiv,

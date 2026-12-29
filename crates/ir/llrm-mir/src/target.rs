@@ -916,17 +916,17 @@ pub struct Tuning {
     /// +1.9% clk (+500), +12 B; corpus m32 -O1 +38 B, -O2 +81, -Os -15;
     /// goes when the pin's is no worse): see `Tti::lsr_phi_operand_uses`.
     pub lsr_phi_operand_uses: bool,
-    /// DEVIATE LU14 (on a flat target; owner x86-m16, exit 2027-03-13,
-    /// re-measure by 2027-01-14; m32 dropped it 2026-11-30: with the pin's
-    /// order QB m32 is -103 B at -O2 and -53 B at -Os, clocks equal on 14
-    /// programs): LSR's search also takes the uses in the opposite order
-    /// and keeps that solution where it saves an instruction. Real mode
-    /// always does (`Tti::lsr_solves_both_use_orders`). The pin's
-    /// `SolveRecurse` rates a use against the registers the uses before it
-    /// chose, so which use comes first hides cheaper combinations; with the
-    /// use-list order of IU1 the first is edit history (x_dct -Os: `sum +=
-    /// blk[i][i]` kept a pointer and a counter, 3 instructions, where the
-    /// count to zero over the other order is 2).
+    /// DEVIATE LU14 (on a flat target; owner m16, exit 2027-03-31; m32 dropped
+    /// it 2026-11-30: with the pin's order QB m32 is -103 B at -O2 and -53
+    /// B at -Os, clocks equal on 14 programs): LSR's search also takes the
+    /// uses in the opposite order and keeps that solution where it saves an
+    /// instruction. Real mode always does
+    /// (`Tti::lsr_solves_both_use_orders`). The pin's `SolveRecurse` rates
+    /// a use against the registers the uses before it chose, so which use
+    /// comes first hides cheaper combinations; with the use-list order of
+    /// IU1 the first is edit history (x_dct -Os: `sum += blk[i][i]` kept a
+    /// pointer and a counter, 3 instructions, where the count to zero over
+    /// the other order is 2).
     pub lsr_both_use_orders: bool,
     /// DEVIATE IU1-PHI (owner x86-m64): see `Tti::lsr_phi_users_first`.
     pub lsr_phi_users_first: bool,
@@ -972,10 +972,10 @@ pub struct Tuning {
     /// DEVIATE SINK-CONST-PHI: a constant operand of an arithmetic instruction
     /// is not made a phi by sinking (the pin: cheap), except at size.
     pub keep_constant_arith_operands: bool,
-    /// DEVIATE REC-2: (depth, callee `gcc_insns`) of the recursion copied at
-    /// speed, gcc's `max-inline-recursive-depth` and
-    /// `max-inline-insns-recursive` (`Tti::recursive_inlining`); none: the
-    /// pin's inliner.
+    /// DEVIATE REC-2 (owner x86-m32, exit 2027-03-31, row REC-2): (depth,
+    /// callee `gcc_insns`) of the recursion copied at speed, gcc's
+    /// `max-inline-recursive-depth` and `max-inline-insns-recursive`
+    /// (`Tti::recursive_inlining`); none: the pin's inliner.
     pub recursive_inlining: Option<(u32, i64)>,
     /// gcc's `max-inline-insns-auto` at -O2 and -O3 (15, 30 of its size
     /// units) as the most `gcc_insns` a recursive callee may have for

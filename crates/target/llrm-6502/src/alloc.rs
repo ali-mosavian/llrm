@@ -26,7 +26,7 @@ use llrm_spike_mf::{
 };
 use llrm_support::hash::{HashMap, HashSet};
 
-use crate::asm::{Asm, Inst as AsmInst, Line, Op as AsmOp};
+use crate::asm::{Asm, Inst as AsmInst, Line, Lines, Op as AsmOp};
 use crate::dagisel::generated::ids::opcode as op;
 use crate::dagisel::hooks::Cpu;
 use crate::emit::{MInst, Operand as Machine, address, indexed_address, indexed_address_part, spill};
@@ -5813,11 +5813,11 @@ fn finish_pair(
 /// (ca65 writes them to the debug file); a label starts a line again. They go
 /// in after every pass, so no pass sees them.
 fn with_lines(
-    lines: Vec<Line>,
+    lines: Lines,
     file: &str,
     scope: Option<u32>,
     places: &[llrm_codegen::model::lir::SrcLoc],
-) -> Vec<Line> {
+) -> Lines {
     let mut out = Vec::with_capacity(lines.len() * 2);
     let mut shown = None;
     // The function's first row is the line it starts at, before any
@@ -5847,7 +5847,7 @@ fn with_lines(
         }
         out.push(line);
     }
-    out
+    out.into()
 }
 
 /// Whether `LLRM_6502_SPIKE` asks for the spike graph-colouring allocator, to

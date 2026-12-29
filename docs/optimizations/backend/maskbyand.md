@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/codegen/llrm-codegen/src/backend/maskbyand.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/codegen/llrm-codegen/src/backend/maskbyand.rs); edit the header, not this file.
-<!-- src: crates/codegen/llrm-codegen/src/backend/maskbyand.rs sha256:6dbc582792ddb4219b627bfa86bf6e8e155a20b0fc741cdf2806d9e09cc10f55 -->
+<!-- src: crates/codegen/llrm-codegen/src/backend/maskbyand.rs sha256:ce26afc49780586162e341723d0cd78b103396d333167d046c5b6f201d0fa0db -->
 
 # maskbyand
 
@@ -27,8 +27,10 @@ The `and` writes the flags: the rewrite needs a later instruction of the
 block that writes them all before any reads one, or the block's end
 (flags are not carried across blocks).
 
-DEVIATE MA1 (owner x86-m32; exit: the rule moves into the generated table
-when it takes a block-frequency predicate; review 2026-12-10). The
+DEVIATE MA1 (owner x86-m32, exit 2027-03-31 or when the generated table
+takes a block-frequency predicate; measured 2026-12-29, without it, m32 -O1
+/ -O2 / -O3: clocks +0.22 / +0.21 / +0.22%, worst x_crc32 +11.5%; QB -761 /
+-434 / -525 B). The
 instruction selector cannot see how often a block runs, so the choice
 is made here, where cold sites keep the shorter `movzx`.
 
