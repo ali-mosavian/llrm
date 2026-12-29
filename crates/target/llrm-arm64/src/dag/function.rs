@@ -37,8 +37,6 @@ pub fn tuning() -> llrm_mir::target::Tuning {
         max_stores_per_memcpy_opt_size: 0,
         max_stores_per_memmove: 0,
         max_stores_per_memmove_opt_size: 0,
-        // Every arm64 platform links a C library.
-        libc_memcpy: true,
         // TRIAL-CAP (`Tuning::trial_insts_max`): the -Os trials build the
         // whole module again, once each. Over 126 QB modules and 232 run/c
         // files at -Os, no function over 5,000 instructions is changed by a
@@ -60,7 +58,7 @@ pub fn tuning() -> llrm_mir::target::Tuning {
         // pin does not run. No byte view here, and no site is refused for the
         // trial to retry.
         inline_trials_at_o1: true,
-        ..llrm_mir::target::Tuning::PIN
+        ..crate::machine::TUNING
     }
 }
 

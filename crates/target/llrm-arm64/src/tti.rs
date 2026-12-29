@@ -786,7 +786,7 @@ impl Tti for AArch64 {
     }
 
     fn libc_memcpy(&self) -> bool {
-        crate::dag::function::tuning().libc_memcpy
+        crate::machine::TUNING.libc_memcpy
     }
 
     /// DEVIATE REC-1 arm64 2027-01-14 (closes when class row LOOP lands;
