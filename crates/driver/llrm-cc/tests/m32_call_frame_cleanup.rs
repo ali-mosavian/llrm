@@ -55,7 +55,9 @@ fn m32_os_one_word_calls_push_where_the_cleanup_pops_and_not_in_a_loop() {
     );
     let hot = body(&text, "hot");
     assert!(!hot.windows(2).any(|two| two[0] == "call g" && two[1] == "add esp, 4"), "{hot:#?}");
-    assert!(hot.contains(&"mov dword ptr [esp], edi"), "{hot:#?}");
+    let arguments = hot.windows(2).filter(|two| two[1] == "call g").map(|two| two[0]).collect::<Vec<_>>();
+    assert_eq!(arguments.len(), 2, "{hot:#?}");
+    assert!(arguments.iter().all(|line| line.starts_with("mov dword ptr [esp], ")), "{hot:#?}");
     let cold = body(&text, "cold");
     assert_eq!(cold.iter().filter(|line| **line == "pop ecx").count(), 3, "{cold:#?}");
 }
