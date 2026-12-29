@@ -167,5 +167,5 @@ rint_libcall	O1	73494	73507	row 6502-SELECT-SHARE
 x87_arguments	O2	313433	313529	row 6502-SELECT-SHARE
 x87_arguments	O3	313433	313529	row 6502-SELECT-SHARE
 x87_arguments	Os	453511	453630	row 6502-SELECT-SHARE
-memory_expansion	O2	26103957	26115409	LIR-COPY-FIRST: page crossings only, 1,409 clocks fewer without them and 1,012 B smaller
-memory_expansion	O3	26103957	26115409	LIR-COPY-FIRST: page crossings only, 1,409 clocks fewer without them and 1,012 B smaller
+memory_expansion	O2	26103957	26115409	LIR-COPY-FIRST: page crossings at this code offset; the mean over all 256 is 1,409 clocks fewer; 1,012 B smaller
+memory_expansion	O3	26103957	26115409	LIR-COPY-FIRST: page crossings at this code offset; the mean over all 256 is 1,409 clocks fewer; 1,012 B smaller
