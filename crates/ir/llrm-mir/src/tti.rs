@@ -2974,12 +2974,6 @@ pub trait Tti {
         0
     }
 
-    /// DEVIATE REC-2: whether, at (-O2, -O3), a tree recursion's tail calls are
-    /// eliminated before its copies of itself are made.
-    fn recursive_tre_first(&self) -> (bool, bool) {
-        (false, false)
-    }
-
     /// DEVIATE REC-1 arm64 2027-01-14 (closes when class row LOOP lands;
     /// re-measure by 2027-01-07, owner arm64): the ceilings (depth, callee
     /// size in `gcc_insns`) within which a tree-recursive function's copies

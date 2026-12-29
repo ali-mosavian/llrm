@@ -35,16 +35,15 @@
 //!
 //! N/A: the Darwin and Win64 conditions of `isLegal`, the stack probe, the
 //! 64-bit forms (`PUSH64`, `INSERT_SUBREG`) and `BuildCFI` (LIR has no CFI
-//! instruction). DEVIATE CF2 (no number yet): `hasVarSizedObjects` is not in
-//! LIR; the pass is given it (false until row 80). Owner llrm-target-x86-m16,
-//! review 2026-11-20.
+//! instruction). LIR has no `hasVarSizedObjects`: `allocates_dynamically` reads
+//! it from the body.
 //!
-//! DEVIATE CF3 (owner x86-m32, exit: never; upstream-report candidate): as
-//! `pushfold.rs`'s CF2, a volatile load is not folded into `push [m]`, nor is
-//! one moved past another volatile access. The pin's `canFoldIntoRegPush` asks
-//! only `isLoadFoldBarrier`, so it loads `p[0]`, `p[1]` (the IR's last reads)
-//! before `pushl 28(%esp)` six times (the first reads). Cost:
-//! os_locals_between_pushes -O2 m32 +29 B (226 vs 197).
+//! DEVIATE CF3 (owner x86-m32, exit: never; upstream-report candidate),
+//! here and in `pushfold.rs`: a volatile load is not folded into `push [m]`,
+//! nor is one moved past another volatile access. The pin's
+//! `canFoldIntoRegPush` asks only `isLoadFoldBarrier`, so it loads `p[0]`,
+//! `p[1]` (the IR's last reads) before `pushl 28(%esp)` six times (the first
+//! reads). Cost: os_locals_between_pushes -O2 m32 +29 B (226 vs 197).
 //!
 //! [L147]:
 //! https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/X86/X86CallFrameOptimization.cpp#L147
@@ -104,8 +103,9 @@ pub struct CallFrameOpt {
     pub align: i64,
     /// `RegInfo.getStackRegister()`.
     pub stack: RegId,
-    /// `MFI.hasVarSizedObjects()`.
-    pub has_var_sized: bool,
+    /// `CannotReserveFrame`, as far as the frame's layout decides it; a dynamic
+    /// allocation is read from the body.
+    pub cannot_reserve_frame: bool,
     /// `STI->slowTwoMemOps()`.
     pub slow_two_mem_ops: bool,
     /// The bytes every call finds the stack a multiple of
@@ -198,7 +198,7 @@ impl LIRTransform for ReserveCallFrame {
             slot: 0,
             align: 0,
             stack: self.stack,
-            has_var_sized: false,
+            cannot_reserve_frame: false,
             slow_two_mem_ops: false,
             call_alignment: 1,
             phase_step: 1,
@@ -688,7 +688,7 @@ impl CallFrameOpt {
         if contexts.iter().all(|one| !one.use_push) {
             return body.clone();
         }
-        let dynamic = self.has_var_sized || self.allocates_dynamically(body);
+        let dynamic = self.cannot_reserve_frame || self.allocates_dynamically(body);
         // The stack at the first local: the return address and the registers
         // the prologue will push, not known before allocation.
         let pushed = if self.in_bytes && self.call_alignment > self.slot { self.saved_pushes(body) } else { 0 };
@@ -953,11 +953,11 @@ impl CallFrameOpt {
     fn is_profitable(
         &self,
         contexts: &[CallContext],
-        has_var_sized: bool,
+        cannot_reserve_frame: bool,
         phase: i64,
     ) -> bool {
         // Always a win when no call frame can be reserved.
-        if has_var_sized {
+        if cannot_reserve_frame {
             return true;
         }
         let mut advantage: i64 = 0;
@@ -999,11 +999,11 @@ impl CallFrameOpt {
         body: &LirBody,
         reads: &Reads,
         contexts: &[CallContext],
-        has_var_sized: bool,
+        cannot_reserve_frame: bool,
         phase: i64,
         entry: i64,
     ) -> bool {
-        if has_var_sized {
+        if cannot_reserve_frame {
             return true;
         }
         let stack = |value: i64, op: &str| Semantics {
@@ -1021,7 +1021,7 @@ impl CallFrameOpt {
         let wide = |one: &RegId| regs.view(regs.root(*one), (self.slot * 8) as u32);
         let stand_ins = self.slot_scratch.or_else(|| Some((wide(regs.scratch.first()?)?, wide(regs.scratch.get(1)?)?)));
         let Some((value, address)) = stand_ins else {
-            return self.is_profitable(contexts, has_var_sized, phase);
+            return self.is_profitable(contexts, cannot_reserve_frame, phase);
         };
         let encoded = |what: &Semantics| self.encoded(what, value, address);
         let mut advantage: i64 = 0;
@@ -1036,7 +1036,7 @@ impl CallFrameOpt {
             ..Semantics::new(Operation::Push)
         };
         let (Some(pop), Some(push)) = (encoded(&pop), encoded(&push)) else {
-            return self.is_profitable(contexts, has_var_sized, phase);
+            return self.is_profitable(contexts, cannot_reserve_frame, phase);
         };
         // A reserved call area with no other frame object is a `sub` in the
         // prologue and an `add` before each return; with objects it joins
@@ -1071,7 +1071,7 @@ impl CallFrameOpt {
                     (encoded(&stack(area, "sub")), encoded(&stack(area, "add")))
                 };
                 let (Some(sub), Some(add)) = (sub, add) else {
-                    return self.is_profitable(contexts, has_var_sized, phase);
+                    return self.is_profitable(contexts, cannot_reserve_frame, phase);
                 };
                 advantage += sub + add * returns;
             }
@@ -1081,7 +1081,7 @@ impl CallFrameOpt {
             let pad = (phase - entry).rem_euclid(self.align.max(1));
             if pad != 0 {
                 let (Some(make), Some(undo)) = (encoded(&stack(pad, "sub")), encoded(&stack(pad, "add"))) else {
-                    return self.is_profitable(contexts, has_var_sized, phase);
+                    return self.is_profitable(contexts, cannot_reserve_frame, phase);
                 };
                 advantage -= make + undo * returns;
             }
@@ -1108,10 +1108,10 @@ impl CallFrameOpt {
                 // pushes leave it the phase's pad.
                 let raw = (self.align - phase % self.align) % self.align;
                 let Some(pad) = padded_by(raw, 1) else {
-                    return self.is_profitable(contexts, has_var_sized, phase);
+                    return self.is_profitable(contexts, cannot_reserve_frame, phase);
                 };
                 let Some(credit) = deferred(pending, context.block, raw) else {
-                    return self.is_profitable(contexts, has_var_sized, phase);
+                    return self.is_profitable(contexts, cannot_reserve_frame, phase);
                 };
                 advantage += credit - pad;
                 let undo =
@@ -1121,7 +1121,7 @@ impl CallFrameOpt {
             }
             let dist = context.expected_dist.max(self.slot);
             let (Some(sub), Some(add)) = (encoded(&stack(dist, "sub")), encoded(&stack(dist, "add"))) else {
-                return self.is_profitable(contexts, has_var_sized, phase);
+                return self.is_profitable(contexts, cannot_reserve_frame, phase);
             };
             if !context.use_push {
                 advantage -= sub + add;
@@ -1138,7 +1138,7 @@ impl CallFrameOpt {
                 advantage -= if pad == self.slot && self.pushes_pad { push } else { sub };
             }
             let Some(credit) = deferred(pending, context.block, pad) else {
-                return self.is_profitable(contexts, has_var_sized, phase);
+                return self.is_profitable(contexts, cannot_reserve_frame, phase);
             };
             advantage += credit;
             pending = Some((context.block, words * self.slot, cleanup));
@@ -1149,7 +1149,7 @@ impl CallFrameOpt {
                         Loc::Imm(imm.clone())
                     }
                     (Operation::Move, [Loc::Held(held)]) => Loc::Held(*held),
-                    _ => return self.is_profitable(contexts, has_var_sized, phase),
+                    _ => return self.is_profitable(contexts, cannot_reserve_frame, phase),
                 };
                 let push_of = |source: Loc| Semantics {
                     name: Some("push".into()),
@@ -1170,7 +1170,7 @@ impl CallFrameOpt {
                     None => (push_of(source), Some(0)),
                 };
                 let (Some(stored), Some(pushed), Some(load)) = (encoded(what), encoded(&push), load) else {
-                    return self.is_profitable(contexts, has_var_sized, phase);
+                    return self.is_profitable(contexts, cannot_reserve_frame, phase);
                 };
                 advantage += stored + load - pushed;
             }
@@ -1533,7 +1533,7 @@ mod tests {
             slot: 4,
             align: 16,
             stack: RegId::SP,
-            has_var_sized: false,
+            cannot_reserve_frame: false,
             slow_two_mem_ops: false,
             call_alignment: 1,
             phase_step: 4,
@@ -1805,8 +1805,8 @@ mod tests {
     fn one_push_is_not_worth_the_adjustments_but_two_are() {
         let one = body(vec![setup(4), store(0, imm(1), vec![]), call(), destroy(4)]);
         assert_eq!(names(&pass().run(&one)), ["call_frame_setup", "mov", "call", "call_frame_destroy"]);
-        let var_sized = CallFrameOpt { has_var_sized: true, ..pass() };
-        assert_eq!(names(&var_sized.run(&one)), ["call_frame_setup", "push", "call", "call_frame_destroy"]);
+        let unreserved = CallFrameOpt { cannot_reserve_frame: true, ..pass() };
+        assert_eq!(names(&unreserved.run(&one)), ["call_frame_setup", "push", "call", "call_frame_destroy"]);
     }
 
     /// A function that allocates dynamically reserves no frame, so the pin

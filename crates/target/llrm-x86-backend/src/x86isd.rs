@@ -62,9 +62,8 @@ pub const LLRM_PACK: ISD = ISD::Target(24597);
 /// and the remainder of `hi:lo / divisor`. Selected as `DIV32r` with `hi` in
 /// `EDX` and `lo` in `EAX`; a quotient over 32 bits is the hardware's `#DE`.
 ///
-/// DEVIATE DV1: the pin has no such builtin (libgcc divides this way with
-/// `divl`). Exit 2026-11-12: none planned; m68k `divu.l` takes the same
-/// shape. Owner m32.
+/// The pin has no such builtin (libgcc divides this way with `divl`), so only
+/// a source that calls it is lowered here.
 pub const LLRM_UDIV64BY32: ISD = ISD::Target(24593);
 /// The x87 status word of a compare, as a value: `lhs, rhs` -> `i16` (`fucom`,
 /// then `fnstsw`). The word stays live across the code between the compares'

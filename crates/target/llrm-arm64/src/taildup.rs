@@ -17,7 +17,7 @@
 //! (`shouldTailDuplicate`, post-RA, not in layout mode); then
 //! [`crate::copyprop::run_lowered`] (`MachineCopyPropagation`).
 //!
-//! DEVIATE ARM64-TD-GOTO-OS (owner arm64, exit 2026-12-31): at optsize a
+//! DEVIATE ARM64-TD-GOTO-OS (owner arm64, exit 2027-03-31): at optsize a
 //! computed goto keeps the one-instruction limit; the pin copies it up to ten
 //! (TailDuplicator.cpp:617) whatever the size. QB `exec.o` -Os: the pin 155
 //! `br` and 16,364 B, ours 13,824 B.
@@ -27,7 +27,7 @@
 //! test that copies a return block holding a directive passes with the clause
 //! as it is: no observable difference on that test.
 //!
-//! DEVIATE ARM64-TD-AFTER-PLACEMENT (owner arm64, exit 2026-12-31): the pin
+//! DEVIATE ARM64-TD-AFTER-PLACEMENT (owner arm64, exit 2027-01-31): the pin
 //! copies before block placement; this runs on the blocks placement ordered,
 //! then copy propagation runs (`MachineCopyPropagation` follows
 //! `TailDuplicate` in `addMachineLateOptimization`).

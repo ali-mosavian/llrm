@@ -328,6 +328,15 @@ impl CombineHooks for Z80Combines {
         BooleanCompare::OfACompare
     }
 
+    /// DEVIATE SUBC1 (owner z80, exit 2027-03-31): off. Measured 2026-12-29,
+    /// the pin's form against this over `tests/run/c` and `bench`: +18 B at
+    /// -Os (`___fixsfsi` +2 B in each of nine programs: the constant taken last
+    /// changes what is spilled), +2 B at -O2, none smaller. Exit: the pin's
+    /// form when none is larger.
+    fn sub_constant_hoists(&self) -> bool {
+        false
+    }
+
     /// `isTruncateFree` and `isZExtFree` for a pair or a long and its low
     /// byte or word: the narrow value is a lane of the wide one, and an
     /// any-extension leaves the high lanes unwritten. `ShrinkDemandedOp` then

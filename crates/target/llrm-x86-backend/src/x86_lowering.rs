@@ -508,13 +508,6 @@ impl CombineHooks for X86Lowering<'_> {
         true
     }
 
-    fn sub_constant_hoists(
-        &self,
-        pointer: EVT,
-    ) -> bool {
-        pointer != EVT::I16
-    }
-
     /// The pin's `SimplifySetCC` zext narrowing (no x86 hook gates it): `cmp
     /// dl, 40`, not `and esi, 255; cmp esi, 40`, for a switch on a loop-carried
     /// byte (`x86_narrow_zext_compare` test).

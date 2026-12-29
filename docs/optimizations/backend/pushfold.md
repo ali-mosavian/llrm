@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/codegen/llrm-codegen/src/backend/pushfold.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/codegen/llrm-codegen/src/backend/pushfold.rs); edit the header, not this file.
-<!-- src: crates/codegen/llrm-codegen/src/backend/pushfold.rs sha256:f18c8840b28891eaea2038b7c7768a339016f0e3f3d4ab553f6e0530b4e64672 -->
+<!-- src: crates/codegen/llrm-codegen/src/backend/pushfold.rs sha256:71bb3229d065afad4dcaa950baa1940f6d065b8f8d7dd6f65cf3925b4bfdc887 -->
 
 # pushfold
 
@@ -29,12 +29,12 @@ it turns the stores of a reserved call frame into pushes, which
 `callframe.rs` does here (DEVIATE CF1). The pin skips it where
 `slowTwoMemOps` holds; the i486 and the 8086 do not set it.
 
-DEVIATE CF2 (no number): a volatile load is not folded. The pin's
+A volatile load is not folded (CF3, `callframe.rs`). The pin's
 [`canFoldIntoRegPush`](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/X86/X86CallFrameOptimization.cpp#L603)
 asks only `isLoadFoldBarrier`, so it pushes `loc[0]` before it loads
 `loc[5]`: volatile loads reordered, a pin miscompile
-(`os_locals_between_pushes`, +18 B on `probe` -Os). Exit: none, program
-order beats bytes.
+(`os_locals_between_pushes`, +18 B on `probe` -Os). Program order
+beats bytes.
 
 DEVIATE CF1 (owner x86-m32, exit 2027-03-13, review 2027-01-14, measured
 2026-12-20 by ablation, `-mstack-alignment=16` against the DOS default over
