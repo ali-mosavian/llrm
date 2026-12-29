@@ -1191,19 +1191,11 @@ fn selected_in(
         // SSE has no excess precision (FLT_EVAL_METHOD 0), so the store gcc and
         // clang never make is not made.
         .with_float_store(cpu.float_store && !arch.scalar_sse())
-        // DEVIATE DIV-OPTSIZE-1: llrm's -Os keeps the divide too (the pin:
-        // minsize only). Measured 2026-11-06, m32 -Os, 71 programs, pin-exact
-        // flip: 14 programs change, +203 B in all, matmul only -4 B, and four
-        // cells pass -> fail on bytes against the best of gcc/clang
-        // (recmany +36, recsum +18, x_binsearch +18, x_switch_dense +13).
-        // Isolated divides are smaller kept than in gcc or clang. Decision:
-        // keep the divide at
-        // -Os, the pin's `int_div_cheap(min_size)` is not taken. Owner x86-m32;
-        // open, exit 2026-12-20 (kept by measurement 2026-11-06; again
-        // 2026-11-25, pin rule, m64 -Os 126 modules: +803 B, qbbars +5 cells,
-        // +484 B; m32 +3 cells, +357 B; clocks tie). m16 -Os was
-        // +763 B over 309 programs (2026-10-27). Cost: an idiv is ~40 clocks
-        // on a 486 where the multiply is ~13.
+        // DEVIATE DIV-OPTSIZE-1 (owner x86-m32, exit 2027-03-31): -Os keeps the
+        // divide (the pin: minsize only). Measured 2026-12-29, the pin's rule,
+        // m32 -Os: `tests/run/c` and `bench` +1,229 B, QB +452 B, the vsgcc
+        // kernels +281 B and -0.81% clocks (an idiv is ~40 clocks on a 486, the
+        // multiply ~13); bytes decide at -Os. No effect at m16.
         .with_int_div_cheap(cpu.size || cpu.min_size || cpu.bytes_strict() && arch.small_divide_at_o1())
         // EXACT-DIV-OS: not at m16, where a 32-bit multiply costs prefixes and
         // is unmeasured; open, owner x86-m32-b.

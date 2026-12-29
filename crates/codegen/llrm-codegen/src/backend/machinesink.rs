@@ -79,15 +79,12 @@
 //! reads them (`SinkInstruction`'s zombie check).
 //! Exit: honor a dead implicit def when LIR marks one.
 //!
-//! DEVIATE F1-SINK-FCMP (owner x86-m32, exit 2026-12-31): the x87 compare is
+//! DEVIATE F1-SINK-FCMP (owner x86-m32, exit 2027-03-31): the x87 compare is
 //! one pseudo here and writes the flags itself (the pin has `FNSTSW16r` and
 //! `SAHF` apart, and `SAHF` defines the flags from `AH`), so a flags def above
-//! it sinks. tests/run/c fcmp_all -Os m32: ours 4,584 B against the pin's
-//! 4,899 B (row F1-SINK-FCMP-1); holding the flags defs instead of sinking
-//! them leaves that object byte-identical at -Os and -O2, so the deviation's
-//! measured cost there is 0 B; over QB m32 it saves 8-28 B (2-3 modules).
-//! Exit: the pin's rule shown no worse by bytes and instr:u on those modules
-//! (then it drops to the pin), else it stays with its numbers.
+//! it sinks. Measured 2026-12-29, the pin's rule, m32 Os / O1 / O2 / O3: QB +8
+//! / +41 / +36 / +35 B, `tests/run/c` and `bench` +4 / -5 / -7 / -2 B,
+//! sfm16_float_div -Os +1.0% clocks. Exit: the pin's rule no worse.
 //!
 //! DEVIATE M7 (no number): an instruction whose pinned operands are all
 //! sources (the count of `shld`/`shl r, cl`) stays, as the pin's `$cl = COPY`

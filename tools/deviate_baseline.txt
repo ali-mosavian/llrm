@@ -5,7 +5,6 @@
 C1 until 2027-01-31 owner w9
 F2 until 2027-01-31 owner w9
 HC1 until 2027-01-31 owner w9
-LU14 until 2027-01-31 owner m16
 R2 until 2027-01-31 owner w9
 SD2xx until 2027-01-31 owner w9
 SZ1 until 2027-01-31 owner w9
@@ -126,7 +125,6 @@ D13
 D14 until 2027-01-31 owner w9
 D5
 DIRECT-EXTERN-PIE
-DIV-OPTSIZE-1 until 2027-01-31 owner m16
 DV1 until 2027-01-31 owner m16
 E2-1
 E4
@@ -141,7 +139,6 @@ F3
 F4
 F6
 FB1
-FD-1 until 2027-01-31 owner m16
 FL-1
 FL-2
 FL1
@@ -181,7 +178,6 @@ LO-1 until 2027-01-14
 LO-2 until 2027-01-14
 LO-3
 LP-2
-LP-5 until 2027-01-31 owner m16
 LP-6 until 2027-01-31 owner w9
 LP-7
 LRS1
@@ -226,7 +222,6 @@ LVP6
 LX1
 LX2
 M16-KEEPDISP-1
-M16-NBODY-O2 until 2027-01-31 owner m16
 M4
 M5
 M6
@@ -268,7 +263,6 @@ M68K-WIDEMUL until 2027-01-31 owner w12
 M68K-WORD-TABLE until 2027-01-31 owner w12
 M68K-ZEXT-MASK
 M7
-MA1 until 2027-01-31 owner m16
 MC-A
 MC-F
 MC-N
@@ -309,7 +303,6 @@ RA1
 RA2
 RD1
 REASSOC-VEC
-REC-2 until 2027-01-31 owner m16
 REM1
 RP1
 RP2
@@ -359,7 +352,6 @@ SD225
 SD226
 SD227
 SD228
-SD231 until 2027-01-31 owner m16
 SD234
 SD236
 SD237
@@ -410,8 +402,6 @@ SD532
 SD533
 SD534
 SD541 until 2027-01-31 owner m64
-SD542 until 2027-01-31 owner m16
-SD543 until 2027-01-31 owner m16
 SD544 until 2027-01-31 owner w9
 SD549
 SD600 until 2027-01-31 owner 6502
@@ -444,7 +434,7 @@ TP1
 TP2
 TP3
 U1
-U3 until 2027-01-31 owner m16
+U3 until 2027-01-31 owner m68k
 UADDO1
 UITOFP-F64
 UNROLL-ANALYSIS-BUDGET
