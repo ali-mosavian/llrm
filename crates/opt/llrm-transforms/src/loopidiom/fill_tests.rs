@@ -1629,6 +1629,23 @@ b2:
     assert_eq!((copied("internal global"), copied("global")), (true, false));
 }
 
+/// A loop's copy is made ahead of its fill: after it, the shared length held
+/// the register the copy's source needs, and at x86-32 -Os memory_expansion.c
+/// saved one register more in 15 functions (+60 B).
+#[test]
+fn the_copy_of_a_loop_is_made_ahead_of_its_fill() {
+    let body = "  %e = getelementptr inbounds [64 x i16], ptr @c, i16 0, i16 %i\n  store i16 0, ptr %e\n";
+    let text = format!(
+        "{DOS}@c = global [64 x i16] zeroinitializer\n{}",
+        copying(&(cells("@b", "@a", "0") + body), false)
+    );
+    for size in [false, true] {
+        let after = idioms(&mut parsed(&text), size, std::rc::Rc::new(Tuned::default()));
+        let at = |callee: &str| after.find(&format!("call void @llvm.{callee}.")).expect("made");
+        assert!(at("memcpy") < at("memset"), "{after}");
+    }
+}
+
 /// arm64 did not state its library's `memcpy`, so at -O2 a copy of 64 bytes was
 /// priced as an inline string against its loop, and stayed one: 44 bytes for
 /// the 28 of the copy.
