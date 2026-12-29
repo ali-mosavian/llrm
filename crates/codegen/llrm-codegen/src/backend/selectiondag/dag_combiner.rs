@@ -664,7 +664,8 @@ pub trait CombineHooks {
     /// back in, or a wider register holds it. An unsigned average rounded down,
     /// 2026-12-29, the pin's form against this: x86-32 -Os 20/18 B and -O2
     /// 19/18, m68k bytes and words 24/18 B, z80 words 19/12 instructions, 6502
-    /// words +5 B of object. No program of `tests/run/c` or of QB differs.
+    /// words +5 B of object, wasm32 +3 B. No program of `tests/run/c` before
+    /// `averages.c`, nor of QB, differs.
     /// Exit: each target selects the node as an add and a rotate through
     /// the carry, as the 6502 does at 8 bits.
     fn averages_by_bits(
