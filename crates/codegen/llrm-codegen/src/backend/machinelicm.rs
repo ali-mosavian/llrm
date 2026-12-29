@@ -437,7 +437,7 @@ impl licm::Inst for Wrapped {
         other: &Self,
     ) -> bool {
         let (Some(one), Some(two)) = (&self.0.what, &other.0.what) else { return false };
-        // DEVIATE X2 (owner m64, exit 2026-12-31; measured 2026-11-08 #7456: 0
+        // DEVIATE X2 (owner m64, exit 2027-03-31; measured 2026-11-08 #7456: 0
         // of 80 x87 size cells change, so retire at the next identity run;
         // owner m64b, decide by 2026-12-27, card
         // docs/working/x2-card-2026-12-15.md): an x87 value is a stack
@@ -449,6 +449,8 @@ impl licm::Inst for Wrapped {
         // the corpus never holds two equal hoistable x87 constants; the unit
         // test below differs (the merge is real), and no program shows the
         // stackifier coping. Delete once one does.
+        // Kept 2026-12-29: this is the fix of a refusal (the two-constants
+        // test), which an unchanged corpus does not show to be gone.
         if one.dests.iter().any(|place| matches!(place, Loc::Held(held) if held.width == 10)) {
             return false;
         }
