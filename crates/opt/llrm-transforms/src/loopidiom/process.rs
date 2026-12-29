@@ -39,7 +39,6 @@ use llrm_mir::valuetracking::nonzero::null_pointer_is_defined;
 use super::build::{self, Copy};
 use super::price::{Fill, Prices};
 use super::{LoopIdiomRecognize, equals, get_num_bytes, get_start_for_neg_stride};
-use crate::profit::UNKNOWN_TRIPS;
 use crate::trial;
 
 /// Alias analysis over a function as it stands. It is made for one version of
@@ -98,13 +97,14 @@ struct Group {
     fill: Fill,
 }
 
-/// The stores of a loop by the fills they would be.
+/// The stores of a loop by the fills they would be; none where it fills by a
+/// memset whose length only the run knows.
 fn fills_of(
     run: &Run,
     cx: &Cx,
     blocks: &[BlockId],
     args: &Strided,
-) -> Vec<Group> {
+) -> Option<Vec<Group>> {
     use llrm_mir::valuetracking::underlying::get_underlying_object;
     let mut groups: Vec<Group> = Vec::new();
     for inst in blocks.iter().flat_map(|&block| run.function.iter_block(block)) {
@@ -112,7 +112,7 @@ fn fills_of(
         // The memset a loop promotes (`processLoopMemSet`) is the one fill
         // the loop makes: a store of its length.
         let (address, value, width) = if args.is_loop_memset && inst == args.the_store {
-            (instruction.operands[0], instruction.operands[1], run.constant(args.store_size_scev).unwrap_or(1))
+            (instruction.operands[0], instruction.operands[1], run.constant(args.store_size_scev)?)
         } else if matches!(instruction.opcode, Opcode::Store { .. }) {
             let ty = run.function.operand_type(run.context, instruction.operands[0]).expect("typed");
             let width = run.env.layout.store_size(&run.context.types, ty) as i64;
@@ -140,7 +140,7 @@ fn fills_of(
         groups[at].fill.stores += 1;
         groups[at].fill.width += width;
     }
-    groups
+    Some(groups)
 }
 
 /// Where each trip of the parent loop starts its fill where the last one ended,
@@ -372,7 +372,8 @@ impl LoopIdiomRecognize {
     /// which keeps the loop, against the clocks of the stores it removes; at
     /// speed a pattern of a known length, which the pin leaves a loop; and at
     /// -Os a huge pointer, whose fill is a routine laid down at the site. The
-    /// fills left in the loop are priced together.
+    /// fills left in the loop are priced together. Without a trip count bytes
+    /// decide where the target weighs its fills; elsewhere the fill is made.
     fn fill_pays(
         &self,
         run: &mut Run,
@@ -383,7 +384,9 @@ impl LoopIdiomRecognize {
         let parent = self.for_size.then(|| one_fill_with_parent(run, args)).flatten();
         let blocks = run.cur_loop.get_blocks().to_vec();
         let cx = cx!(run);
-        let groups = fills_of(run, &cx, &blocks, args);
+        // A memset of a length only the run knows is the string instruction
+        // already: moved out of the loop it runs once.
+        let Some(groups) = fills_of(run, &cx, &blocks, args) else { return true };
         // The fill of an object a memset sets already merges with it
         // (`vel_x[i] = 0` after `let vel_x = [0, ...]`): the loop's zero
         // stores are then dead, whatever else stays.
@@ -394,8 +397,8 @@ impl LoopIdiomRecognize {
         let ours = if self.for_size { huge } else { pattern && !self.has_memset_pattern && trips.is_some() };
         let stores = groups.iter().map(|group| group.fill.stores).sum::<i64>();
         // A memset the loop makes, moved out of it, adds no bytes.
-        let alone = stores == 1 || (args.is_loop_memset && self.for_size);
-        if !ours && !kept && (alone || !run.prices.weighs()) {
+        let promoted = args.is_loop_memset && self.for_size;
+        if !ours && (promoted || (!kept && (stores == 1 || !run.prices.weighs()))) {
             return true;
         }
         let (priced, times) = parent.filter(|_| !kept).unwrap_or((blocks, 1));
@@ -404,9 +407,13 @@ impl LoopIdiomRecognize {
         let fills = || groups.iter().filter(|group| !(kept && group.computed)).map(|group| &group.fill);
         let string = run.prices.filled(run.env.layout, fills(), trips);
         if kept {
-            // Under -Os the loop that stays and a fill are never fewer bytes.
+            // The loop that stays and a fill are never fewer bytes, which
+            // decide under -Os, and without a trip count where the target
+            // weighs its fills.
             let replaced = fills().map(|fill| fill.stores).sum::<i64>() * run.prices.clocks.store_immediate;
-            return !self.for_size && trips.unwrap_or(UNKNOWN_TRIPS) * replaced > string.clocks;
+            return trips
+                .filter(|_| !self.for_size)
+                .map_or(!run.prices.weighs(), |trips| trips * replaced > string.clocks);
         }
         let looped = run.prices.looped(run.context, run.env.layout, run.function, &priced, trips);
         run.prices.takes(string, looped, trips)

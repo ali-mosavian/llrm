@@ -1409,6 +1409,60 @@ fn a_fill_beside_a_computed_store_pays_by_its_trips() {
     assert_eq!(made(&idioms(&mut module, true, std::rc::Rc::new(llrm_x86_m16::Dos::default()))), 0);
 }
 
+/// Without a trip count a target that does not weigh its fills makes one, as
+/// the pin does: the zeros of `a[i] = 0; b[i] = i;` over `n` cells were priced
+/// at ten and stayed in the loop at x86-64 -O2. Where bytes are weighed (m16)
+/// they decide, and the loop that stays and a fill are more.
+#[test]
+fn a_fill_of_unknown_length_beside_a_computed_store_is_made() {
+    let text = mixed_loop().replace("icmp slt i16 %i, 6", "icmp slt i16 %i, %q");
+    let (after, _) = fill_priced(0, &text, &[&[0], &[3], &[9], &[60]]);
+    assert_eq!(made(&after), 1, "{after}");
+    let mut module = parsed(&format!("{DOS}{text}"));
+    assert_eq!(made(&idioms(&mut module, false, std::rc::Rc::new(llrm_x86_m16::Dos::default()))), 0);
+}
+
+/// A loop that zeroes `length` bytes a trip by a memset, clears one array and
+/// numbers another.
+fn mixed_rows(length: &str) -> String {
+    let body = format!(
+        "  %at = mul i16 %i, {length}
+  %p = getelementptr inbounds i8, ptr @rows, i16 %at
+  call void @llvm.memset.p0.i16(ptr %p, i8 0, i16 {length}, i1 false)
+  %s = getelementptr inbounds [8 x i16], ptr @seq, i16 0, i16 %i
+  store i16 %i, ptr %s
+  %z = getelementptr inbounds [8 x i16], ptr @flags, i16 0, i16 %i
+  store i16 0, ptr %z
+"
+    );
+    let globals = "@rows = global [64 x i8] zeroinitializer\n".to_owned()
+        + "@seq = global [8 x i16] zeroinitializer\n@flags = global [8 x i16] zeroinitializer\n";
+    format!("{globals}{}", looped("i16", "6", &body, "0"))
+}
+
+/// The memsets of a loop, one a trip of a length only the run knows, were
+/// priced at one byte each and kept in a loop that also stores what it
+/// computes.
+#[test]
+fn a_promoted_memset_of_unknown_length_is_not_priced() {
+    let clocks = crate::profit::OperationCosts { fill: 100, store: 1, store_immediate: 1, ..Default::default() };
+    let machine = Tuned { costs: clocks, rep_fills: true, ..Tuned::default() };
+    let after = idioms(&mut parsed(&format!("{DOS}{}", mixed_rows("%n"))), false, std::rc::Rc::new(machine));
+    assert!(after.contains("call void @llvm.memset.p0.i16(ptr @rows, i8 0"), "one memset of six rows\n{after}");
+}
+
+/// A memset the loop makes, moved out of it, adds no bytes, whatever else the
+/// loop stores: under -Os it was kept beside a computed store.
+#[test]
+fn a_promoted_memset_beside_a_computed_store_is_made_under_size() {
+    let after =
+        idioms(&mut parsed(&format!("{DOS}{}", mixed_rows("8"))), true, std::rc::Rc::new(llrm_x86_m16::Dos::default()));
+    assert!(
+        after.contains("call void @llvm.memset.p0.i16(ptr @rows, i8 0, i16 48, i1 false)"),
+        "one memset of six rows\n{after}"
+    );
+}
+
 /// A loop that is only a fill is one at m16 -Os whatever its trips: its body
 /// goes, and the counter with it. Refused by its price, 5 of 244 programs grew.
 #[test]
