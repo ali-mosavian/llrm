@@ -960,7 +960,7 @@ fn is_register_vector(
     ty: TypeId,
 ) -> bool {
     let types = &module.context.types;
-    let Type::Vector { element, .. } = types.get(ty) else { return false };
+    let Type::Vector { element, count } = types.get(ty) else { return false };
     // A pointer lane is the integer of its width (`<2 x ptr>` is `v2i64`).
     let lane = matches!(
         types.get(*element),
@@ -970,7 +970,7 @@ fn is_register_vector(
             types.get(*element),
             Type::Float(FloatKind::Float | FloatKind::Double)
         );
-    lane && layout.store_size(types, ty) == 16
+    lane && *count > 1 && count.is_power_of_two() && layout.store_size(types, ty) <= 16
 }
 
 /// What `ty`, `size` bytes, is to a convention's registers (`class` its
