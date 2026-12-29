@@ -372,7 +372,7 @@ pub fn cloned(
             if recursive.contains(&name) && !own {
                 context_benefit = context_benefit * (100 - RECURSION_PENALTY) / 100;
             }
-            // DEVIATE IPACP-SHARED (owner arm64, exit 2026-12-31): gcc
+            // DEVIATE IPACP-SHARED (owner arm64, exit 2027-03-31): gcc
             // credits a value every call site that passes it. A
             // recursion's context two sites pass (`fib(n - 1)`
             // here, `fib(n - 2)` there) is one the copies share: it
