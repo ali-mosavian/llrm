@@ -761,13 +761,30 @@ fn int_imm_chunk(value: i64) -> i64 {
 
 const INTRINSIC_PRICES: &str = include_str!("tti_intrinsics.txt");
 
-/// The price of `name` under (profile, kind) in the pinned `opt`'s table (T7).
+/// The price of `name` under (profile, kind) in the pinned `opt`'s table (T7):
+/// `None` when the table has no row, `Some(None)` for an invalid price. The
+/// text is sorted by byte, so a lookup bisects it where it lies; building a
+/// map on first use cost 1.06 M Ir on d_faces -O2.
 fn intrinsic_price(
     profile: &str,
     kind: &str,
     name: &str,
 ) -> Option<Option<i64>> {
-    crate::prices::price(INTRINSIC_PRICES, &[profile, kind, name])
+    let key = || profile.bytes().chain([b' ']).chain(kind.bytes()).chain([b' ']).chain(name.bytes()).chain([b' ']);
+    let key_len = profile.len() + kind.len() + name.len() + 3;
+    let (mut low, mut high) = (0, INTRINSIC_PRICES.len());
+    while low < high {
+        let middle = low + (high - low) / 2;
+        let start = INTRINSIC_PRICES[low..middle].rfind('\n').map_or(low, |at| low + at + 1);
+        let end = INTRINSIC_PRICES[start..].find('\n').map_or(INTRINSIC_PRICES.len(), |at| start + at);
+        let line = &INTRINSIC_PRICES[start..end];
+        match line.bytes().take(key_len).cmp(key()) {
+            std::cmp::Ordering::Less => low = end + 1,
+            std::cmp::Ordering::Greater => high = start,
+            std::cmp::Ordering::Equal => return Some(line[key_len..].trim_end().parse().ok()),
+        }
+    }
+    None
 }
 
 impl X86 {
@@ -1372,14 +1389,6 @@ impl Tti for X86 {
         self.tuning.sdiv_by_magnitude
     }
 
-    fn speed_inline_rate_at_o1(&self) -> bool {
-        self.tuning.speed_inline_rate_at_o1
-    }
-
-    fn speed_inline_rate_cuts_under_bar(&self) -> bool {
-        self.tuning.speed_inline_rate_cuts_under_bar
-    }
-
     fn rotation_of_exiting_latch_when_guard_folds(&self) -> bool {
         self.tuning.rotate_exiting_latch_when_guard_folds
     }
@@ -1407,10 +1416,6 @@ impl Tti for X86 {
         self.tuning.callee_saved.map_or(0, |(scratch, preserved, clocks)| {
             (i64::try_from(peak).unwrap_or(i64::MAX) - scratch).clamp(0, preserved) * clocks
         })
-    }
-
-    fn speed_inline_milliclocks_per_byte(&self) -> i64 {
-        self.tuning.speed_inline_milliclocks_per_byte
     }
 
     fn inline_o1_unit_bytes_milli(&self) -> i64 {
@@ -1684,10 +1689,6 @@ impl Tti for X86 {
         self.tuning.recursive_edge_growth
     }
 
-    fn recursive_inlining_growth(&self) -> Option<(i64, i64)> {
-        self.tuning.recursive_inlining_growth
-    }
-
     fn recursion_milliclocks_per_byte(&self) -> i64 {
         self.tuning.recursion_milliclocks_per_byte.unwrap_or(0)
     }
@@ -1713,10 +1714,6 @@ impl Tti for X86 {
 
     fn lsr_spill_pressure_margin(&self) -> Option<u32> {
         self.tuning.lsr_spill_pressure_margin
-    }
-
-    fn recursive_tre_first(&self) -> (bool, bool) {
-        self.tuning.recursive_tre_first
     }
 
     fn peels_folded_entry(&self) -> bool {
@@ -1992,12 +1989,6 @@ impl Tti for X86 {
         self.vector_values()
     }
 
-    /// A scalar instruction of an operand in memory at a byte's offset is 3
-    /// bytes, and an SSE2 one, with its prefix and escape, is 5.
-    fn instruction_bytes(&self) -> InstructionBytes {
-        InstructionBytes { scalar: 3, vector: if self.vector_values() { 5 } else { 3 } }
-    }
-
     /// `getRegisterBitWidth(RGK_FixedWidthVector)` of an SSE2 target: one XMM
     /// register. Only where the 128-bit integer vectors are taken
     /// (`vector_values`): the others stay scalar and read 0.
@@ -2076,8 +2067,7 @@ impl Tti for X86 {
     /// `X86TTIImpl::getMemoryOpCost` of a contiguous vector access of whole XMM
     /// registers (`movups`): one per register; a type under a register is one
     /// `movq` or `movd` (widened). A count that is no power of two (an
-    /// interleave group's, an epilogue's), or two bytes, is walked by the pin
-    /// in pieces of
+    /// interleave group's, an epilogue's) is walked by the pin in pieces of
     /// 16, 8, 4, 2 and 1 bytes with the inserts and extracts between them, and
     /// what it takes depends on the alignment: its rows are read off the pin
     /// (`tti_vector_oracle.py`, up to 1024 bits). A lane that is not an integer
@@ -2097,10 +2087,9 @@ impl Tti for X86 {
             return crate::tti_vector::float_memory_op_cost(op, ty, kind);
         }
         let Ty::Int(8 | 16 | 32 | 64) = ty.lane else { return None };
-        let two_bytes = ty == VectorTy { lane: Ty::Int(8), count: 2 };
         let throughput = || match xmm_pieces(ty) {
-            Some(pieces) if ty.count.is_power_of_two() && !two_bytes => Some(Cost::of(pieces)),
-            _ => crate::tti_vector::walked_memory_op_cost(op, ty, align),
+            Some(pieces) if ty.count.is_power_of_two() => Some(Cost::of(pieces)),
+            _ => crate::tti_vector::odd_count_memory_op_cost(op, ty, align),
         };
         // Every other kind is `TCC_Basic` ("TODO: Handle other cost kinds"), a
         // load's latency the base's 4.

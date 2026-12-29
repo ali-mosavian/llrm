@@ -268,10 +268,8 @@ fn gpr_xmm_move(name: &str) -> Option<&'static str> {
         // `movq xmm, m64` (the upper lane zeroed) and `movq m64, xmm`.
         "MOVQI2PQIrm" => "Movq_xmm_xmmm64",
         "MOVPQI2QImr" => "Movq_xmmm64_xmm",
-        // The low or the high double stored: `movlps` and `movhps`, a byte
-        // shorter than the `movlpd` and `movhpd` the pin prints.
-        "MOVLPDmr" => "Movlps_m64_xmm",
-        "MOVHPDmr" => "Movhps_m64_xmm",
+        // `movlpd m64, xmm`: the low double stored.
+        "MOVLPDmr" => "Movlpd_m64_xmm",
         "MOVPDI2DIrr" | "MOVPDI2DImr" => "Movd_rm32_xmm",
         _ => return None,
     })
@@ -476,7 +474,7 @@ pub fn memory_bytes(name: &str) -> Option<u32> {
     let name = name.strip_suffix("_NOREX").unwrap_or(name);
     if matches!(
         name,
-        "MOVQI2PQIrm" | "MOVPQI2QImr" | "MOVLPDrm" | "MOVLPSrm" | "MOVHPDrm" | "MOVHPSrm" | "MOVLPDmr" | "MOVHPDmr"
+        "MOVQI2PQIrm" | "MOVPQI2QImr" | "MOVLPDrm" | "MOVLPSrm" | "MOVHPDrm" | "MOVHPSrm"
     ) {
         return Some(8);
     }

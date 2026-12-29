@@ -2833,35 +2833,6 @@ fn an_m64_low_half_taken_from_a_load_is_movlps_of_eight_bytes() {
     assert_eq!(read, [("movlps_low", 8)]);
 }
 
-/// The high double of a pair was brought down with `pshufd` to be stored with
-/// `movlpd`; pin llc stores it from where it is (`movhpd`). Read by more than
-/// the store, it is brought down once.
-#[test]
-fn an_m64_high_double_only_stored_is_movhps() {
-    let layout =
-        "target datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128\"\n";
-    let made = |more: &str| {
-        let text = format!(
-            "{layout}define void @f(ptr %p, ptr %q, <2 x double> %x) {{\n  %a = fadd <2 x double> %x, %x\n  \
-             %l = extractelement <2 x double> %a, i64 0\n  %h = extractelement <2 x double> %a, i64 1\n  \
-             store double %l, ptr %p, align 8\n  store double %h, ptr %q, align 8\n{more}  ret void\n}}\n"
-        );
-        let module = llrm_mir::parse::module(&text).expect("parses");
-        let cpu = crate::backend::cpu::tuned_for(&llrm_x86_m64::M64, llrm_x86_m64::CPUS[0], false).expect("a cpu");
-        let done = selected(&module, "f", &llrm_x86_m64::M64, cpu, &[]).expect("selected");
-        let insns = done.body.insns();
-        let names = insns.iter().filter_map(|i| i.what.as_ref()?.name.as_deref().map(str::to_owned));
-        names.filter(|name| ["pshufd", "movlps", "movhps"].contains(&name.as_str())).collect::<Vec<String>>()
-    };
-    assert_eq!(made(""), ["movlps", "movhps"]);
-    let again = "  %s = fmul double %h, %h\n  store double %s, ptr %q, align 8\n";
-    assert!(!made(again).contains(&"movhps".to_owned()), "{:?}", made(again));
-    // No store takes a high float from where it is: `pshufd` still.
-    let float = "  %w = bitcast <2 x double> %a to <4 x float>\n  %t = extractelement <4 x float> %w, i64 3\n  \
-                 store float %t, ptr %q, align 4\n";
-    assert!(made(float).contains(&"pshufd".to_owned()), "{:?}", made(float));
-}
-
 /// Sixteen bytes converted to floats were taken apart lane by lane, 97
 /// instructions; pin llc extends them to dwords and converts four at a time.
 #[test]

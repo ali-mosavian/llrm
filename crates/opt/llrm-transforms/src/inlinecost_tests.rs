@@ -1314,7 +1314,7 @@ b0:
 
 /// A target that states only its inline policy, the -O1 rate and whether the
 /// size rule holds a speed caller at -O1.
-struct PolicyOnly(llrm_mir::tti::InlinePolicy, Option<bool>, bool);
+pub(crate) struct PolicyOnly(pub(crate) llrm_mir::tti::InlinePolicy, pub(crate) Option<bool>, pub(crate) bool);
 
 impl llrm_mir::tti::Tti for PolicyOnly {
     fn inline_policy(&self) -> llrm_mir::tti::InlinePolicy {

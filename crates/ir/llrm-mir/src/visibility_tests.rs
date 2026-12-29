@@ -103,3 +103,27 @@ fn test_a_constant_of_a_global_the_module_never_declared_is_dropped_with_the_dea
     assert_eq!(module.context.get(declared).kind, ConstantKind::Poison);
     assert_eq!(module.context.numbering(), 0, "ids that name other globals are of no build's numbering");
 }
+
+/// `if (maybe) maybe();` of a weak declaration: the text read back declared a
+/// strong one, never null, and the test was folded away.
+#[test]
+fn a_weak_declaration_is_printed_weak() {
+    let text = "declare extern_weak i32 @maybe()\n";
+    let module = parse::module(text).unwrap();
+    assert_eq!(module.globals[0].linkage, Linkage::ExternWeak);
+    assert_eq!(print::module(&module), text);
+}
+
+/// A function's section was not printed, and a quote in a variable's ended the
+/// name early, which did not read back.
+#[test]
+fn a_section_is_printed_as_it_is_read() {
+    let text = "@v = global i32 3, section \"a \\22q\\22\"\n
+define void @f() noinline section \"boot\" {
+  ret void
+}
+";
+    let module = parse::module(text).unwrap();
+    assert_eq!(module.sections.values().map(String::as_str).collect::<Vec<_>>(), ["boot", "a \"q\""]);
+    assert_eq!(print::module(&module), text);
+}

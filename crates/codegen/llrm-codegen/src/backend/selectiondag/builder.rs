@@ -2360,7 +2360,7 @@ impl Builder<'_> {
         Ok(())
     }
 
-    /// A call of `llrm.x86.udiv64by32 hi, lo, d` (DEVIATE DV1): the divide
+    /// A call of `llrm.x86.udiv64by32 hi, lo, d`: the divide
     /// instruction's quotient and remainder as the low and high halves of the
     /// `i64` result.
     fn visit_wide_divide(

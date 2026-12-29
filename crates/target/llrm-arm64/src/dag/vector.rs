@@ -14,8 +14,8 @@
 //! it is 64 bits and two moves make it; any other is built with
 //! `INSERT_VECTOR_ELT`. A constant with
 //! undefined lanes is tried only as the splat of its defined lanes (`UndefBits`
-//! of `ConstantBuildVector` is not tried), and the `FNEG` forms and SVE are not
-//! made. A shuffle is lowered where it is a splat of a scalar (`DUP`);
+//! of `ConstantBuildVector` is not tried), and `FMOV`, the `FNEG` forms and SVE
+//! are not made. A shuffle is lowered where it is a splat of a scalar (`DUP`);
 //! `DUPLANE` and the other masks are declined, and expanded lane by lane. Exit:
 //! the rest of both lowerings, with reverse (`REV64`) first.
 
@@ -30,8 +30,6 @@ use llrm_dagisel::generated::aarch64::ids::isd as aarch64_isd;
 /// `AArch64_AM::isAdvSIMDModImmType<n>`: whether the 64-bit pattern (two equal
 /// 32-bit halves) is one a `MOVI`/`MVNI` form encodes.
 mod modimm {
-    use crate::mc::immediate::fp_immediate;
-
     fn halves_equal(imm: u64) -> bool {
         imm >> 32 == imm & 0xffff_ffff
     }
@@ -64,15 +62,6 @@ mod modimm {
     }
     pub fn type10(imm: u64) -> bool {
         imm.to_le_bytes().iter().all(|byte| *byte == 0 || *byte == 0xff)
-    }
-    /// `encodeAdvSIMDModImmType11`: the code of the single both halves are.
-    pub fn encode11(imm: u64) -> Option<u8> {
-        let single = f32::from_bits(imm as u32);
-        fp_immediate(f64::from(single)).filter(|_| halves_equal(imm))
-    }
-    /// `encodeAdvSIMDModImmType12`: the code of the double.
-    pub fn encode12(imm: u64) -> Option<u8> {
-        fp_immediate(f64::from_bits(imm))
     }
     /// `encodeAdvSIMDModImmType10`: a bit per byte.
     pub fn encode10(imm: u64) -> u64 {
@@ -166,16 +155,7 @@ fn constant_build_vector(
         }
         None
     };
-    // `tryAdvSIMDModImmFP`: types 11 and 12, a double only in a whole register.
-    let float = |dag: &mut SelectionDAG| {
-        let single = modimm::encode11(bits).map(|code| (code, if wide { MVT::V4F32 } else { MVT::V2F32 }));
-        let double = || modimm::encode12(bits).filter(|_| wide).map(|code| (code, MVT::V2F64));
-        let (code, mov_vt) = single.or_else(double)?;
-        let code = imm(dag, u64::from(code));
-        let mov = dag.get_node(ISD::Target(aarch64_isd::FMOV), EVT::Simple(mov_vt), &[code]);
-        Some(nvcast(dag, mov))
-    };
-    attempt(dag, bits, false).or_else(|| float(dag)).or_else(|| attempt(dag, !bits, true))
+    attempt(dag, bits, false).or_else(|| attempt(dag, !bits, true))
 }
 
 /// `LowerBUILD_VECTOR`.

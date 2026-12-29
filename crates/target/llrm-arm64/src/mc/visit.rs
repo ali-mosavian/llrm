@@ -425,7 +425,6 @@ impl Inst {
                 f(Fpr(rn), Role::Use);
             }
             Inst::VectorLongShift { rd, rn, .. }
-            | Inst::VectorFpWiden { rd, rn, .. }
             | Inst::VectorNot { rd, rn, .. }
             | Inst::VectorFpUnary { rd, rn, .. }
             | Inst::VectorIntUnary { rd, rn, .. }

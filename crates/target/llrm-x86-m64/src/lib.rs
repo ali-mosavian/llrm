@@ -607,14 +607,6 @@ impl llrm_target::Target for M64 {
                             // DEVIATE SELOPT-SIZE (owner x86-m64): see
                             // `Tti::select_branch_smaller_at_size`.
                             select_branch_smaller_at_size: true,
-                            // INL-O2 RATE is retired at m64: bytes are not
-                            // counted at -O1..-O3 (ruling 2026-11-14), so a
-                            // speed caller's inline is the pin's threshold, not
-                            // a price in bytes. At 312 milliclocks a byte
-                            // loop_fusion kept `clear` a call (22 calls against
-                            // 11); inlined, it runs fewer instructions at -O2
-                            // and -O3. -O1 and -Os unchanged.
-                            speed_inline_milliclocks_per_byte: 0,
                             inline_trial_keeps_shrinking_copy: true,
                             // SZ2-M64's trial is run once per callee of a
                             // caller, not per site and round: -Os QB 126
@@ -647,8 +639,6 @@ impl llrm_target::Target for M64 {
                             // gcc's 15/30 size units in `gcc_insns` (m64 counts
                             // the sext/gep of its IR).
                             recursive_edge_growth: Some((16, 31)),
-                            // REC-2, as m32: 150 makes the same bytes.
-                            recursive_inlining_growth: Some((450, 150)),
                             // DEVIATE REC-7-M64 (owner x86-m64, exit
                             // 2027-03-31), as m32: copies are 2 deep at -O2
                             // and -O3, not gcc's 8.

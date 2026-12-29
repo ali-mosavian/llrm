@@ -7,8 +7,8 @@ use llrm_support::hash::HashMap;
 use super::*;
 use crate::mc::inst::Cond;
 use crate::mc::inst::{
-    Arrangement, Fill, FpBinary, FpConvert, FpFused, FpSize, FpUnary, ImmShape, MulAcc, NarrowLane, Narrowing, Permute,
-    Rounding, SMOV_FORMS, VectorFma, VectorFpOp, VectorFpUnary, VectorIntUnary, VectorLongOp, VectorOp, VectorReduce,
+    Arrangement, Fill, FpBinary, FpConvert, FpFused, FpSize, FpUnary, ImmShape, MulAcc, NarrowLane, Permute, Rounding,
+    SMOV_FORMS, VectorFma, VectorFpOp, VectorFpUnary, VectorIntUnary, VectorLongOp, VectorOp, VectorReduce,
     VectorShift,
 };
 use crate::vector_forms::VectorForm;
@@ -165,13 +165,6 @@ pub(super) fn to(inst: &Inst) -> Option<Semantics> {
             vec![vreg_loc(*rn, if *high { 128 } else { 64 }), imm(i64::from(*amount))],
             None,
         ),
-        Inst::VectorFpWiden { high, wide, rd, rn } => semantics(
-            Operation::Unary,
-            format!("FCVTL{}", narrow_name(*wide, *high)),
-            vec![vreg_loc(*rd, 128)],
-            vec![vreg_loc(*rn, if *high { 128 } else { 64 })],
-            None,
-        ),
         Inst::VectorLong { op, lane, high, rd, rn, rm } => {
             let narrow = if *high { 128 } else { 64 };
             let mut sources = vec![vreg_loc(*rn, if op.adds_wide() { 128 } else { narrow }), vreg_loc(*rm, narrow)];
@@ -288,20 +281,18 @@ pub(super) fn to(inst: &Inst) -> Option<Semantics> {
             vec![vreg_loc(*rn, 128), vreg_loc(*rm, 128)],
             None,
         ),
-        Inst::VectorNarrow { high, by, wide, rd, rn } => {
+        Inst::VectorNarrow { high, shift, wide, rd, rn } => {
             let mut sources =
                 if *high { vec![vreg_loc(*rd, 128), vreg_loc(*rn, 128)] } else { vec![vreg_loc(*rn, 128)] };
-            let narrow = narrow_name(*wide, *high);
-            let name = match by {
-                Narrowing::Shift(amount) => {
+            let name = match shift {
+                Some(amount) => {
                     sources.push(imm(i64::from(*amount)));
-                    format!("SHRN{narrow}_shift")
+                    format!("SHRN{}_shift", narrow_name(*wide, *high))
                 }
-                Narrowing::Truncate => format!("XTN{narrow}"),
-                Narrowing::Float => format!("FCVTN{narrow}"),
+                None => format!("XTN{}", narrow_name(*wide, *high)),
             };
             semantics(
-                if sources.len() > 1 { Operation::Binary } else { Operation::Unary },
+                if *high || shift.is_some() { Operation::Binary } else { Operation::Unary },
                 name,
                 vec![vreg_loc(*rd, if *high { 128 } else { 64 })],
                 sources,
@@ -519,9 +510,12 @@ pub(super) fn to(inst: &Inst) -> Option<Semantics> {
                     vec![Loc::Imm(Imm { value: i64::from(*imm8), width: 16, address: None })],
                 ),
                 Fill::MaskD(imm8) => ("MOVID".to_string(), vec![imm(i64::from(*imm8))]),
-                Fill::Float(lanes, imm8) => (lanes.float_fill().to_string(), vec![imm(i64::from(*imm8))]),
             };
-            let width = if fill.is_quad() { 128 } else { 64 };
+            let narrow = matches!(
+                fill,
+                Fill::MaskD(_) | Fill::Byte8(_) | Fill::Imm { shape: ImmShape::S2(_) | ImmShape::H4(_), .. }
+            );
+            let width = if narrow { 64 } else { 128 };
             semantics(Operation::Move, name, vec![vreg_loc(*rd, width)], sources, None)
         }
         _ => return None,
@@ -769,8 +763,7 @@ enum Form {
     Fma(VectorFma, Arrangement),
     FmaLane(VectorFma, Arrangement),
     ScalarFmaLane(VectorFma, Arrangement),
-    Narrow(Narrowing, Arrangement, bool),
-    FpWiden(Arrangement, bool),
+    Xtn(Arrangement, bool),
     Shrn(Arrangement, bool),
     Permute(Permute, Arrangement),
     FmulLane(Arrangement),
@@ -829,12 +822,8 @@ fn forms() -> &'static HashMap<String, Form> {
             (Arrangement::D2, true),
         ] {
             let narrow = narrow_name(wide, high);
-            add(format!("XTN{narrow}"), Form::Narrow(Narrowing::Truncate, wide, high));
+            add(format!("XTN{narrow}"), Form::Xtn(wide, high));
             add(format!("SHRN{narrow}_shift"), Form::Shrn(wide, high));
-            if wide == Arrangement::D2 {
-                add(format!("FCVTN{narrow}"), Form::Narrow(Narrowing::Float, wide, high));
-                add(format!("FCVTL{narrow}"), Form::FpWiden(wide, high));
-            }
         }
         for kind in Permute::ALL {
             for lanes in OP_ARRANGEMENTS {
@@ -934,15 +923,14 @@ impl Form {
                 rm: vreg_of(&s[2]),
                 index: value_of(&s[3]) as u8,
             },
-            Form::Narrow(by, wide, high) => {
-                Inst::VectorNarrow { high, by, wide, rd: vreg_of(dest?), rn: vreg_of(s.last()?) }
+            Form::Xtn(wide, high) => {
+                Inst::VectorNarrow { high, shift: None, wide, rd: vreg_of(dest?), rn: vreg_of(s.last()?) }
             }
-            Form::FpWiden(wide, high) => Inst::VectorFpWiden { high, wide, rd: vreg_of(dest?), rn: vreg_of(&s[0]) },
             Form::Shrn(wide, high) => {
                 let at = usize::from(high);
                 Inst::VectorNarrow {
                     high,
-                    by: Narrowing::Shift(value_of(&s[at + 1]) as u8),
+                    shift: Some(value_of(&s[at + 1]) as u8),
                     wide,
                     rd: vreg_of(dest?),
                     rn: vreg_of(&s[at]),
@@ -1063,9 +1051,6 @@ pub(super) fn back(what: &Semantics) -> Option<Inst> {
             rn: vreg_of(&s[0]),
             index: value_of(&s[1]) as u8,
         });
-    }
-    if let Some(lanes) = Arrangement::of_float_fill(name) {
-        return Some(Inst::VectorFill { rd: vreg_of(dest?), fill: Fill::Float(lanes, value_of(&s[0]) as u8) });
     }
     match name {
         "ORRv16b" => return Some(Inst::VectorMov { rd: vreg_of(dest?), rn: vreg_of(&s[0]) }),
