@@ -23,7 +23,7 @@ Levels and flags: [levels](../reference/levels.md).
 |  | `equalcalls`, [`gvn`](passes/gvn.md) |  |
 |  | [`tailrec`](passes/tailcallelim.md), [`loopsimplify`](passes/loopsimplify.md), [`lcssa`](passes/lcssa.md), [`floatloop`](passes/floatloop.md), [`trivialunswitch`](passes/trivialunswitch.md), [`inferspace`](passes/inferspace.md) |  |
 |  | `licm`, [`indvars`](passes/indvars.md), [`algebraic`](passes/algebraic.md) |  |
-|  | [`deadstore`](passes/deadstore.md), [`promote`](passes/promote.md), [`dead`](passes/dead.md), [`loopidioms`](passes/loopidioms.md) |  |
+|  | [`deadstore`](passes/deadstore.md), [`promote`](passes/promote.md), [`dead`](passes/dead.md), [`mergestores`](passes/mergestores.md) |  |
 |  | [`loopunroll`](passes/loopunroll.md), [`looppeel`](passes/looppeel.md), [`simpleloopunswitch`](passes/simpleloopunswitch.md), `loopsplit`, `loopfuse`, `loopdistribute`, `unroll-jam` |  |
 | Module, interprocedural | [`inline`](passes/inline.md), [`argpromotion`](passes/argpromotion.md), [`deadargs`](passes/deadargs.md), [`ipacp`](passes/ipacp.md), [`interprocedural`](passes/interprocedural.md) | [module-analyses](module-analyses.md), [early-summaries](early-summaries.md) |
 | After the interprocedural step | [`globaldce`](passes/globaldce.md), [`calleepop`](passes/calleepop.md), [`fixednarrow`](passes/fixednarrow.md), [`lsr`](passes/lsr_pass.md), [`maskscale`](passes/maskscale.md), [`window`](passes/window.md), [`jumpthreading`](passes/jumpthreading.md), [`gepoffset`](passes/gepoffset.md), [`cgpaddr`](passes/cgpaddr.md) |  |

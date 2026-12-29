@@ -61,7 +61,7 @@
 //! become `call void @llvm.memset.p0.i16(ptr %p, i8 0, i16 4, i1 false)`.
 //!
 //! # Runs
-//! In the slot of `merge@818`, where `loopidioms::Merge` ran.
+//! In the slot of `merge@818`, where `mergestores::Merge` runs.
 //!
 //! # Keeps
 //! The blocks and edges: only instructions change.
@@ -82,7 +82,7 @@ use llrm_mir::passes::{self, Analyses, Declared, FunctionPass, Outer, PreservedA
 use llrm_mir::types::{FloatKind, Type};
 
 use crate::counting;
-use crate::loopidioms::_memset;
+use crate::loopidiom::build::mem_set_callee;
 
 thread_local! {
     static STEPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
@@ -313,7 +313,7 @@ fn create_memset(
     align: Option<u64>,
     before: InstId,
 ) -> InstId {
-    let (callee, function_type) = _memset(context, declared, space, width);
+    let (callee, function_type) = mem_set_callee(context, declared, space, width);
     let ty = context.types.ptr(0);
     let callee = Operand::Constant(context.constant(Constant { ty, kind: ConstantKind::Global(callee) }));
     let count = counting::constant(context, &BigInt::from(length), width);

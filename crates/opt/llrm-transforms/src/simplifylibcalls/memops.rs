@@ -32,7 +32,7 @@ use llrm_mir::passes::Unit;
 use llrm_mir::types::{Type, TypeId};
 
 use super::{Rewrite, Site};
-use crate::loopidioms::How;
+use crate::loopidiom::build::Copy;
 
 /// The call's operands, without its callee.
 fn arguments(
@@ -79,7 +79,7 @@ fn place(
 fn copy_call(
     unit: &mut Unit,
     site: &Site,
-    how: How,
+    how: Copy,
     dst: Operand,
     src: Operand,
     size: Operand,
@@ -88,7 +88,8 @@ fn copy_call(
     if !near(unit, dst) || !near(unit, src) {
         return None;
     }
-    let (callee, function_type) = crate::loopidioms::_copy(unit.context, unit.declared, how, 0, 0, bits);
+    let (callee, function_type) =
+        crate::loopidiom::build::mem_copy_callee(unit.context, unit.declared, how, 0, 0, bits);
     emit_intrinsic(unit, site, callee, function_type, vec![dst, src, size], 2)
 }
 
@@ -131,7 +132,7 @@ fn emit_intrinsic(
 pub(super) fn mem_copy(
     unit: &mut Unit,
     site: &Site,
-    how: How,
+    how: Copy,
 ) -> Option<Rewrite> {
     let args = arguments(unit, site);
     let [dst, src, size] = args[..] else { return None };
@@ -146,7 +147,7 @@ pub(super) fn mem_p_cpy(
 ) -> Option<Rewrite> {
     let args = arguments(unit, site);
     let [dst, src, size] = args[..] else { return None };
-    copy_call(unit, site, How::Apart, dst, src, size)?;
+    copy_call(unit, site, Copy::Memcpy, dst, src, size)?;
     Some(Rewrite::Value(end_of(unit, site, dst, size)))
 }
 
@@ -186,7 +187,7 @@ pub(super) fn mem_set(
     } else {
         place(unit, site, Opcode::Cast(CastOp::ZExt), i8, vec![value])
     };
-    let (callee, function_type) = crate::loopidioms::_memset(unit.context, unit.declared, 0, bits);
+    let (callee, function_type) = crate::loopidiom::build::mem_set_callee(unit.context, unit.declared, 0, bits);
     emit_intrinsic(unit, site, callee, function_type, vec![pointer, byte, size], 1)?;
     Some(Rewrite::Value(pointer))
 }
@@ -229,7 +230,7 @@ pub(super) fn mem_c_cpy(
     let n = n as usize;
     match text.iter().position(|&byte| byte == wanted) {
         None if n <= text.len() => {
-            copy_call(unit, site, How::Apart, dst, src, count)?;
+            copy_call(unit, site, Copy::Memcpy, dst, src, count)?;
             Some(Rewrite::Value(null))
         }
         None => None,
@@ -237,7 +238,7 @@ pub(super) fn mem_c_cpy(
             let size = (at + 1).min(n);
             let count_ty = unit.function.operand_type(unit.context, count)?;
             let new_n = Operand::Constant(unit.context.int(count_ty, size as i128));
-            copy_call(unit, site, How::Apart, dst, src, new_n)?;
+            copy_call(unit, site, Copy::Memcpy, dst, src, new_n)?;
             Some(Rewrite::Value(if at + 1 <= n { end_of(unit, site, dst, new_n) } else { null }))
         }
     }

@@ -50,7 +50,7 @@ pub struct Tuning {
     /// clocks are not traded.
     pub speed_milliclocks_per_byte: i64,
     /// A fill is weighed against its loop on the target's prices at every
-    /// level (`loopidioms::fills_pay`): strictly where the rate is 0 (neither
+    /// level (`loopidiom::price`): strictly where the rate is 0 (neither
     /// clocks nor bytes may grow), by the rate where it is not. false: the
     /// pin's, which forms the memset whenever the stores allow.
     pub price_fills: bool,
@@ -95,8 +95,8 @@ pub struct Tuning {
     pub keeps_sahf_where_bytes_are_held: bool,
     /// The target has a libc `memcpy` to call, so LoopIdiomRecognize forms a
     /// copy of run-time length whatever its size, as the pin does. false:
-    /// DEVIATE (loopidioms.rs `variable_copy_pays`): the copy stays a loop
-    /// where the inline `rep movs` that replaces it is more bytes.
+    /// DEVIATE LIR-PRICE (loopidiom/process.rs `copy_pays`): the inline copy
+    /// may be priced against its loop.
     pub libc_memcpy: bool,
     /// A divide by a constant of a type narrower than a word keeps its `div`
     /// (DIV-OPTSIZE-1) only while at most this many values are live across it;
