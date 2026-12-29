@@ -10,7 +10,6 @@ rust-version = "1.87"
 
 [workspace.dependencies]
 iced-x86 = { version = "=1.21.0", default-features = false, features = ["std", "decoder", "block_encoder", "op_code_info", "instr_info", "nasm", "no_vex", "no_evex", "no_xop", "no_d3now"] }
-hashbrown = { version = "0.17", default-features = false }
 indexmap = "2"
 # The compilers' allocator: glibc's malloc and free were a quarter of a compile's instructions.
 mimalloc = { version = "0.1", default-features = false }

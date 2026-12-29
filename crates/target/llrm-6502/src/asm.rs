@@ -20,8 +20,7 @@
 use std::fmt;
 use std::hash::BuildHasher;
 
-use hashbrown::HashTable;
-use llrm_support::hash::FxBuild;
+use llrm_support::hash::{FxBuild, HashMap};
 
 macro_rules! opcodes {
     ($($variant:ident $name:literal),* $(,)?) => {
@@ -397,9 +396,10 @@ pub struct CellReads<'a> {
 #[derive(Clone, Default, Debug)]
 pub struct Lines {
     list: Vec<Line>,
-    /// By name. The names stay in the lines: a copy of each would be an
+    /// By the hash of the name, or the next free key after it where names
+    /// collide. The names stay in the lines: a copy of each would be an
     /// allocation a label after every edit.
-    labels: std::cell::OnceCell<HashTable<Label>>,
+    labels: std::cell::OnceCell<HashMap<u64, Label>>,
 }
 
 /// A label: its first line, and how many lines name it.
@@ -431,7 +431,21 @@ impl Lines {
         &self,
         name: &str,
     ) -> Option<&Label> {
-        self.labels().find(hash(name), |label| self.name(label) == name)
+        let labels = self.labels();
+        labels.get(&self.key(labels, name))
+    }
+
+    /// The key of the label `name` in `labels`, or the one it would take.
+    fn key(
+        &self,
+        labels: &HashMap<u64, Label>,
+        name: &str,
+    ) -> u64 {
+        let mut key = FxBuild::default().hash_one(name);
+        while labels.get(&key).is_some_and(|label| self.name(label) != name) {
+            key = key.wrapping_add(1);
+        }
+        key
     }
 
     fn name(
@@ -441,26 +455,24 @@ impl Lines {
         self.list[label.at].label().expect("the line is a label")
     }
 
-    fn labels(&self) -> &HashTable<Label> {
+    fn labels(&self) -> &HashMap<u64, Label> {
         self.labels.get_or_init(|| {
             let names = || self.list.iter().enumerate().filter_map(|(at, line)| Some((at, line.label()?)));
-            let mut labels = HashTable::with_capacity(names().count());
+            let mut labels = HashMap::with_capacity_and_hasher(names().count(), FxBuild::default());
             for (at, name) in names() {
-                labels
-                    .entry(hash(name), |label| self.name(label) == name, |label| hash(self.name(label)))
-                    .or_insert(Label { at, references: 0 });
+                labels.entry(self.key(&labels, name)).or_insert(Label { at, references: 0 });
             }
             for line in &self.list {
                 match line {
                     Line::Inst(inst) => {
                         if let Some(name) = inst.operand.name()
-                            && let Some(label) = labels.find_mut(hash(name), |label| self.name(label) == name)
+                            && let Some(label) = labels.get_mut(&self.key(&labels, name))
                         {
                             label.references += 1;
                         }
                     }
                     Line::Raw(text) => {
-                        for label in &mut labels {
+                        for label in labels.values_mut() {
                             label.references += usize::from(text.contains(self.name(label)));
                         }
                     }
@@ -470,10 +482,6 @@ impl Lines {
             labels
         })
     }
-}
-
-fn hash(name: &str) -> u64 {
-    FxBuild::default().hash_one(name)
 }
 
 impl std::ops::Deref for Lines {
