@@ -1,10 +1,23 @@
 //! What a file of a link says of the symbols other files may see, whatever
 //! its format: what the readers (ELF, OMF) return and symbol resolution takes.
 
+use crate::Visibility;
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Symbol {
     pub name: String,
     pub state: State,
+    pub visibility: Visibility,
+}
+
+impl Symbol {
+    /// A symbol of a format, or a definition, that states no visibility.
+    pub fn plain(
+        name: String,
+        state: State,
+    ) -> Self {
+        Self { name, state, visibility: Visibility::Default }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

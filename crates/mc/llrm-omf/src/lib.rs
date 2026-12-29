@@ -2,6 +2,7 @@
 //! info.
 
 pub mod addends;
+mod body;
 pub mod codeview;
 pub mod cv4;
 pub mod cv4info;

@@ -1,5 +1,8 @@
 //! Reading an ELF file: its sections by name, and the symbols it shows a link.
 
+use std::borrow::Cow;
+
+use llrm_object::Visibility;
 use llrm_object::symbols::{State, Symbol};
 
 use crate::{SHT_NOBITS, SHT_SYMTAB, STB_LOCAL, STB_WEAK};
@@ -116,6 +119,11 @@ impl<'a> File<'a> {
         Ok(Self { fields, sections })
     }
 
+    /// Every section's name and contents, in the file's order.
+    pub fn sections(&self) -> impl Iterator<Item = (Cow<'a, str>, &'a [u8])> + '_ {
+        self.sections.iter().map(|one| (String::from_utf8_lossy(one.name), one.contents))
+    }
+
     /// The contents of the first section `name`.
     pub fn section(
         &self,
@@ -137,7 +145,7 @@ impl<'a> File<'a> {
         for table in self.sections.iter().filter(|one| one.kind == kind) {
             let strings = self.sections.get(table.link).ok_or_else(|| Damaged("symbols without names".to_owned()))?;
             let fields = Fields { bytes: table.contents, ..self.fields };
-            let (entry, info, section) = if fields.wide { (24, 4, 6) } else { (16, 12, 14) };
+            let (entry, info, other, section) = if fields.wide { (24, 4, 5, 6) } else { (16, 12, 13, 14) };
             // The first is the null symbol.
             for at in (0..table.contents.len()).step_by(entry).skip(1) {
                 let binding = fields.number(at + info, 1)? as u8 >> 4;
@@ -154,7 +162,12 @@ impl<'a> File<'a> {
                     _ => State::Defined { weak },
                 };
                 let name = String::from_utf8_lossy(string(strings.contents, fields.number(at, 4)?)?).into_owned();
-                symbols.push(Symbol { name, state });
+                let visibility = match fields.number(at + other, 1)? & 3 {
+                    0 => Visibility::Default,
+                    3 => Visibility::Protected,
+                    _ => Visibility::Hidden,
+                };
+                symbols.push(Symbol { name, state, visibility });
             }
         }
         Ok(symbols)

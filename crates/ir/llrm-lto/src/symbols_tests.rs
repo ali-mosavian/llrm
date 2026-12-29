@@ -1,4 +1,5 @@
 use llrm_mir::parse;
+use llrm_object::Visibility;
 use llrm_object::symbols::State;
 
 use super::symbols;
@@ -37,4 +38,23 @@ fn a_symbols_state_is_its_linkages() {
         ("weak", defined(true)),
     ];
     assert_eq!(found, expected.map(|(name, state)| (name.to_owned(), state)));
+}
+
+/// The link takes the strictest visibility any file states, so a declaration's
+/// counts too.
+#[test]
+fn a_symbol_keeps_the_visibility_its_unit_states() {
+    let text = "@a = hidden global i32 1\n@b = protected alias i32, ptr @a\n\
+        declare hidden void @c()\ndefine void @d() {\n  ret void\n}\n";
+    let module = parse::module(text).expect("parses");
+    let mut found: Vec<_> =
+        symbols(&module).expect("sized").into_iter().map(|one| (one.name, one.visibility)).collect();
+    found.sort_by(|a, b| a.0.cmp(&b.0));
+    let expected = [
+        ("a", Visibility::Hidden),
+        ("b", Visibility::Protected),
+        ("c", Visibility::Hidden),
+        ("d", Visibility::Default),
+    ];
+    assert_eq!(found, expected.map(|(name, visibility)| (name.to_owned(), visibility)));
 }

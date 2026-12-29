@@ -2,7 +2,8 @@
 //! ([IRSymtab.cpp](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Object/IRSymtab.cpp)).
 
 use llrm_mir::datalayout::DataLayout;
-use llrm_mir::module::{GlobalKind, GlobalValue, Linkage, Module};
+use llrm_mir::module::{self, GlobalKind, GlobalValue, Linkage, Module, UnnamedAddr};
+use llrm_object::Visibility;
 use llrm_object::symbols::{State, Symbol};
 
 /// The symbols of `module` that other files may see.
@@ -15,7 +16,7 @@ pub fn symbols(module: &Module) -> Result<Vec<Symbol>, String> {
             |global| {
                 let name = global.name.as_deref()?;
                 let state = linked(module, name, global.linkage, || state(module, &layout, global))?;
-                Some(Symbol { name: name.to_owned(), state })
+                Some(Symbol { name: name.to_owned(), state, visibility: visibility(global.visibility) })
             },
         );
     let aliases = module
@@ -24,7 +25,7 @@ pub fn symbols(module: &Module) -> Result<Vec<Symbol>, String> {
         .filter_map(
             |alias| {
                 let state = linked(module, &alias.name, alias.linkage, || State::Defined { weak: false })?;
-                Some(Symbol { name: alias.name.clone(), state })
+                Some(Symbol { name: alias.name.clone(), state, visibility: visibility(alias.visibility) })
             },
         );
     Ok(globals.chain(aliases).collect())
@@ -78,6 +79,29 @@ fn folded(
 ) -> bool {
     let comdat = module.comdat_of.get(name).and_then(|comdat| module.comdats.get(comdat));
     comdat.is_some_and(|kind| kind != "nodeduplicate")
+}
+
+fn visibility(stated: module::Visibility) -> Visibility {
+    match stated {
+        module::Visibility::Default => Visibility::Default,
+        module::Visibility::Hidden => Visibility::Hidden,
+        module::Visibility::Protected => Visibility::Protected,
+    }
+}
+
+/// Whether every file that wants the definition `global` has its own, so that
+/// no dynamic table need show it (`GlobalValue::canBeOmittedFromSymbolTable`).
+pub fn omissible(global: &GlobalValue) -> bool {
+    let constant = match &global.kind {
+        GlobalKind::Variable(variable) => variable.constant,
+        GlobalKind::Function(_) => true,
+    };
+    global.linkage == Linkage::LinkOnceOdr
+        && match global.unnamed_addr {
+            UnnamedAddr::Global => true,
+            UnnamedAddr::Local => constant,
+            UnnamedAddr::None => false,
+        }
 }
 
 #[cfg(test)]
