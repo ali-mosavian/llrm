@@ -135,9 +135,8 @@ fn data_role(
         _ if name.starts_with(".bss$") => Role::Bss,
         // The pin's mergeable constant sections (`.rodata.cst4`...).
         _ if name.starts_with(".rodata.cst") => Role::ROData,
-        crate::backend::globals::INIT_SEGMENT => Role::InitFunctions,
         _ if far_bss => Role::Bss,
-        _ => Role::Data,
+        _ => llrm_object::named::loader_calls(name).unwrap_or(Role::Data),
     }
 }
 

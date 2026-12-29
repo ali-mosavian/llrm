@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/lftr.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/lftr.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/lftr.rs sha256:9923b2b079b26173ae0d2ead296370f9ed3a5dbc0d0111fcdea90c2010b3bf85 -->
+<!-- src: crates/opt/llrm-transforms/src/lftr.rs sha256:c45e5a77c1b73c7038de1428b874a7e7c6e89de648ab2eec1d6cd4e6b5747bb6 -->
 
 # lftr
 
@@ -34,7 +34,7 @@ the test reads moves to another counter of the loop: `i == 4` becomes
 `offset == 16`, and `i` dies.
 
 DEVIATE LFTR1 (owner anyisa; review 2026-12-20; `Tuning::lftr_any_stride`,
-x86 m16/m32/m64 and wasm32; the pin's `isLoopCounter`
+x86 m16/m32/m64, arm64, m68k and z80; the pin's `isLoopCounter`
 (IndVarSimplify.cpp#L913, `m_scev_One`) takes a step of one): a loop that
 steps by two, `for (o = 0; o <= 3998; o += 2)`, kept `ult` for the pin's
 LSR, which turns only equality tests into zero-ending counters. A step that
