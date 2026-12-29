@@ -170,3 +170,15 @@ fn a_bswap_of_one_byte_shifts_by_an_amount_of_the_target_type() {
     let root = dag.get_node(ISD::BSwap, EVT::I32, &[wide]);
     assert_by_value(&combined(dag, root), "bswap");
 }
+
+/// An average rounded down with zero is a shift right by one. Its amount was
+/// an `i8` on every target, which m68k's shifts cannot select.
+#[test]
+fn an_average_with_zero_shifts_by_an_amount_of_the_target_type() {
+    for op in [ISD::AvgFloorS, ISD::AvgFloorU] {
+        let mut dag = dag();
+        let (x, zero) = (dag.get_register(EVT::I32, 5), dag.get_constant(0, EVT::I32));
+        let root = dag.get_node(op, EVT::I32, &[x, zero]);
+        assert_by_value(&combined(dag, root), "average with zero");
+    }
+}

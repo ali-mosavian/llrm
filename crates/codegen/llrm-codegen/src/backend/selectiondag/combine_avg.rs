@@ -186,7 +186,7 @@ impl<H: CombineHooks> DagCombiner<'_, H> {
         }
         // fold (avgfloor x, 0) -> x >> 1
         if floor && self.dag.constant(n1) == Some(0) {
-            let one = self.dag.get_constant(1, EVT::I8);
+            let one = self.shift_amount(vt, 1);
             return Some(self.dag.get_node(if signed { ISD::Sra } else { ISD::Srl }, vt, &[n0, one]));
         }
         // fold avgu(zext(x), zext(y)) -> zext(avgu(x, y))
