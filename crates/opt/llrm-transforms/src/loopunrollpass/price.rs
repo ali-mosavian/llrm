@@ -13,7 +13,7 @@
 //! pin passes `Threshold * MaxPercentThresholdBoost / 100` and
 //! `MaxIterationsCountToAnalyze`; (3) UNROLL-O1 (owner x86), (4) UNROLL-TRIAL
 //! (owner 6502, exit 2026-12-05), (5) U1, the optsize few-trip bar (arm64
-//! states none), (6) U3, the float-stack bar (owner m32, exit 2026-11-20).
+//! states none), (6) U3-X87, the float-stack bar.
 
 use llrm_mir::dense::IdMap;
 use llrm_mir::module::{Linkage, ValueDef, ValueId};

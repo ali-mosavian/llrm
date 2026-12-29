@@ -302,7 +302,7 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // Not priced: cost 1 takes exec.o at Os 1.7-3.1% fewer instructions
         // for +614 B and two counted cells (row M32-SINK-COMMON-PHI).
         sink_common_phi_cost: 0,
-        // DEVIATE OB1 (owner x86-m32, exit 2026-12-31, `unrollbound.rs`; -O3
+        // DEVIATE OB1 (owner x86-m32, exit 2027-03-31, row OB1; -O3
         // only, as gcc grows code only there): gcc
         // completely peels a loop whose trips the object it indexes bounds
         // (max-completely-peel-times 16); the pin does not. x_matmul_f /
@@ -388,9 +388,8 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // DEVIATE MEMSET-GAP (owner x86-m64, exit 2027-03-31):
         // see `Tuning`.
         memset_gap_merge_at_size: true,
-        // DEVIATE REC-2: gcc 15.2's `max-inline-recursive-depth` 8 and
-        // `max-inline-insns-recursive` 450, at -O2/-O3 (never -Os). Owner w9,
-        // exit 2026-11-24.
+        // REC-2: gcc 15.2's `max-inline-recursive-depth` 8 and
+        // `max-inline-insns-recursive` 450, at -O2/-O3 (never -Os).
         recursive_inlining: Some((8, 450)),
         // DEVIATE REC-2/REC-10 bar: 22 `gcc_insns` at -O2 and -O3, fitted to
         // the corpus (gcc's own is 15 at -O2, 30 at -O3, in its size units).
@@ -401,10 +400,8 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // one: no bar matches it. Owner x86-m32; exit 2026-12-10: the
         // estimate becomes gcc's own size count.
         recursive_edge_growth: Some((22, 22)),
-        // DEVIATE REC-2: the copies may add gcc's 450 at -O2 (fib 240256 ->
-        // 99687 clk, x_fib, frames), 150 at -O3 (rectwo, bintree, recchop are
-        // worse with 450; their O3 card is open). Owner x86-m32, exit
-        // 2026-11-20.
+        // REC-2: what the copies may add. Measured 2026-12-29: at two copies
+        // deep, 150 at -O2 makes the same bytes in every program.
         recursive_inlining_growth: Some((450, 150)),
         // DEVIATE REC-7 (owner m32, exit 2027-03-13; measured #7462 2026-11-05:
         // m32 -O3 rectwo gate +674,770 -> -88,836 clk, recchop +59 -> -800 B;
@@ -425,7 +422,7 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // A callee that keeps more than eax/ecx/edx live pushes and pops ebx,
         // esi, edi, ebp once per call: the trial's clocks saved count it.
         callee_saved: Some((3, 4, costs.argument + costs.pop)),
-        // DEVIATE REC-2/REC-8: gcc eliminates tail calls before it copies a
+        // DEVIATE REC-8: gcc eliminates tail calls before it copies a
         // recursion (passes.def:97, then pass_ipa_inline :164). Here the tree's
         // copies come first at
         // -O2 and -O3: GVN merges the pure same-argument calls across them (fib
@@ -436,8 +433,7 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // No ipa-cp clones at -O3, as the pin: they cost +2.5% bytes and +1.6%
         // compile for 0.59% fewer instructions (IPACP-O3 ended 2026-11-26).
         // `-fipa-cp-clone` asks for them.
-        // DEVIATE IPACP-DEPTH (owner x86-m32, exit 2026-12-31, row
-        // IPACP-DEPTH): gcc's depth, only under `-fipa-cp-clone`.
+        // IPACP-DEPTH: gcc's depth, only under `-fipa-cp-clone`.
         ipa_cp_max_clones: 8,
         // DEVIATE LSR-SPILL-PRICE (owner x86-m32, exit 2027-03-31, row
         // LSR-SPILL-PRICE): two
@@ -532,9 +528,9 @@ impl llrm_target::Target for M32 {
         true
     }
 
-    // DEVIATE SPLIT-PARAMS (owner x86-m32, exit 2026-12-31): the pin has no
-    // such split; its entry copy of an argument into a kept register (RA
-    // placement) blocks ShrinkWrap. gcc's IRA splits it
+    // DEVIATE SPLIT-PARAMS (owner x86-m32, exit 2027-03-31, row SPLIT-PARAMS):
+    // the pin has no such split; its entry copy of an argument into a kept
+    // register (RA placement) blocks ShrinkWrap. gcc's IRA splits it
     // (`split_live_ranges_for_shrink_wrap`). Not at -Os (`flow.rs`), where it
     // lost on bytes and instructions.
     fn splits_params_for_shrink_wrap(&self) -> bool {
@@ -870,8 +866,10 @@ impl llrm_target::Target for M32 {
         4
     }
 
-    /// DEVIATE SD543: no `rep` on `bsf`; the 386, 486 and Pentium have no
-    /// `tzcnt`, so the pin's prefix is a dead byte. Owner m16. Exit 2026-11-20.
+    /// DEVIATE SD543 (owner m16, exit 2027-03-31): no `rep` on `bsf`: the
+    /// 386, 486 and Pentium have no `tzcnt`, so the pin's prefix is a dead byte
+    /// (checked 2026-12-29: one a `bsf` above -Os, which m32's function
+    /// alignment hides in the three corpus programs that have one).
     fn bsf_rep_prefix(&self) -> bool {
         false
     }

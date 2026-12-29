@@ -2635,12 +2635,13 @@ impl Tti for X86 {
     // divides to `Expand` (L340) and leaves the two-result ones at the base
     // class's `Legal`, so every register type has one.
     //
-    // DEVIATE DR1 (owner x86-m32, exit 2026-12-31): where the object has no
-    // libgcc (DOS), the 32-bit mode's inline `i64` divide routine returns
-    // both, so `i64` has one too (the pin's x86 has none and `DivRemPairs`
-    // writes `x % y` as `x - x / y * y`: a 64-bit multiply and a subtract per
-    // remainder, x_ll_div). A hosted object calls `__divdi3` and `__moddi3`,
-    // two calls for the pair: it takes the pin's answer.
+    // DEVIATE DR1 (owner x86-m32, exit 2027-03-31, row DR1): where the object
+    // has no libgcc (DOS), the 32-bit mode's inline `i64` divide routine
+    // returns both, so `i64` has one too (the pin's x86 has none and
+    // `DivRemPairs` writes `x % y` as `x - x / y * y`: a 64-bit multiply
+    // and a subtract per remainder, x_ll_div). A hosted object calls
+    // `__divdi3` and `__moddi3`, two calls for the pair: it takes the pin's
+    // answer.
     fn has_div_rem_op(
         &self,
         bits: u32,

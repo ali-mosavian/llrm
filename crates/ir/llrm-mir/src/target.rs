@@ -972,10 +972,10 @@ pub struct Tuning {
     /// DEVIATE SINK-CONST-PHI: a constant operand of an arithmetic instruction
     /// is not made a phi by sinking (the pin: cheap), except at size.
     pub keep_constant_arith_operands: bool,
-    /// DEVIATE REC-2: (depth, callee `gcc_insns`) of the recursion copied at
-    /// speed, gcc's `max-inline-recursive-depth` and
-    /// `max-inline-insns-recursive` (`Tti::recursive_inlining`); none: the
-    /// pin's inliner.
+    /// DEVIATE REC-2 (owner x86-m32, exit 2027-03-31, row REC-2): (depth,
+    /// callee `gcc_insns`) of the recursion copied at speed, gcc's
+    /// `max-inline-recursive-depth` and `max-inline-insns-recursive`
+    /// (`Tti::recursive_inlining`); none: the pin's inliner.
     pub recursive_inlining: Option<(u32, i64)>,
     /// gcc's `max-inline-insns-auto` at -O2 and -O3 (15, 30 of its size
     /// units) as the most `gcc_insns` a recursive callee may have for
