@@ -1402,10 +1402,12 @@ impl TargetLowering {
         };
         t.set_positive_fp_constants();
         t.set_mulfix_masked_halves(MulfixMaskedHalves::AtOptsize);
-        // DEVIATE SD542: the pin promotes an `i16` trailing count to `i32` to
-        // avoid the 0x66 prefix; at m16 `i16` is the native width and the
-        // promoted form is a dword scan plus a dword spill. Owner m16.
-        // Exit 2026-11-20.
+        // DEVIATE SD542 (owner m16, exit 2027-03-31): the pin promotes an `i16`
+        // trailing count to `i32` to avoid the 0x66 prefix; at m16 `i16` is the
+        // native width and the promoted form is a dword scan plus a
+        // dword spill. Measured 2026-12-29, promoted: 8 of 152 m16
+        // bench cells larger and slower at every level (+32 to +36 B,
+        // clocks to +0.7%), none better; the 244 -Os programs +16 B.
         if !features.bmi {
             t.set_ops(&[CtTz], &[MVT::I16], Action::Custom);
             t.set_ops(&[CtTzZeroPoison], &[MVT::I16], Action::Legal);

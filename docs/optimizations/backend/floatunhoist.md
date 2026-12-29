@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/codegen/llrm-codegen/src/backend/floatunhoist.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/codegen/llrm-codegen/src/backend/floatunhoist.rs); edit the header, not this file.
-<!-- src: crates/codegen/llrm-codegen/src/backend/floatunhoist.rs sha256:59aac9c274b246ddcca347b4b598f39360e2c8b2533c52397d155a9aeba790de -->
+<!-- src: crates/codegen/llrm-codegen/src/backend/floatunhoist.rs sha256:e53de54948c77946cd20b26ddb9086fb1908c7e2563cd7b0a1a1136e6fe7cd5e -->
 
 # floatunhoist
 
@@ -30,10 +30,11 @@ A value is made again in the loop when
 Two reads at most keep the bytes: the memory forms add at most as many as
 the hoisted `fld` and the `fstp` that ends it take.
 
-DEVIATE M16-NBODY-O2: the pin keeps the value on the stack. Reason: the
-entry's `fld` and `fstp` cost 6 clocks on the 486 per entry of the inner
-loop (m16 nbody -O2: 600 entries of 2 trips). Owner llrm-target-x87, exit
-2026-11-20.
+DEVIATE M16-NBODY-O2 (owner m16, exit 2027-03-31): the pin keeps the value
+on the stack. The entry's `fld` and `fstp` cost 6 clocks on the 486 per
+entry of the inner loop (m16 nbody -O2: 600 entries of 2 trips). Measured
+2026-12-29, the pin's form: nbody +2.0% clocks at every m16 level (+28 to
++30 B over three cells) and at m32 -O1 to -O3 (+128 to +144 B with fpbench).
 
 ## Example
 ```text

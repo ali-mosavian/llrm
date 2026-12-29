@@ -1526,11 +1526,13 @@ impl<'a> Commuter<'a> {
         {
             return true;
         }
-        // DEVIATE TA-LC2 (owner x86-m32, exit 2026-12-31): TA-LC for a
-        // result that reaches C's source through copies in later blocks (the
-        // back-edge copy behind a conditional subtract: x_adler's `a += k; if
-        // (a >= 65521) a -= 65521`). The pin ties B and copies C every
-        // iteration; tying C leaves no copy once the coalescer joins the web.
+        // DEVIATE TA-LC2 (owner x86-m32, exit 2027-03-31; measured 2026-12-29,
+        // without it: x_adler m32 +6.3% clocks at -O1 to -O3, +2 B): TA-LC for
+        // a result that reaches C's source through copies in later
+        // blocks (the back-edge copy behind a conditional subtract:
+        // x_adler's `a += k; if (a >= 65521) a -= 65521`). The pin ties
+        // B and copies C every iteration; tying C leaves no copy once
+        // the coalescer joins the web.
         if self.loop_carried_flow
             && let Some(source) = self.copied_from(c)
             && self.is_copy_flow(a, source)

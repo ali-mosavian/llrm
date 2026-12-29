@@ -4,7 +4,7 @@ architecture-order: 240
 ---
 # LoopIdiomRecognize as a translation of LLVM's: the plan
 
-TL;DR: `LoopIdiomRecognize.cpp` (3,881 lines at `d1106deb71cc`) is translated as `loopidiom/` and replaces `LoopIdioms` (the loop half of `loopidioms.rs`). `loopidioms` does the memset and memcpy idioms of the countable half and none of the noncountable half (popcount, ctlz/cttz, shift-until, strlen, CRC). Oversight's rulings: the slot is LLVM's (before `indvars` and full unroll); priority is low, behind LICM, InstCombine and LVI; the first PR moves `loopidioms` to that slot and brings its cost (17.1 M of `d_faces` -O2) to LoopIdiomRecognize's on the same inputs; idiom-bearing inputs (L0) come before any further porting. `loopidioms` acts on 0 of the 112 runs the replay corpus holds, so the corpus cannot judge it.
+TL;DR: `LoopIdiomRecognize.cpp` (3,881 lines at `d1106deb71cc`) is translated as `loopidiom/` and replaced `LoopIdioms` (the loop half of `loopidioms.rs`) on 2026-12-28. `loopidioms` did the memset and memcpy idioms of the countable half and none of the noncountable half (popcount, ctlz/cttz, shift-until, strlen, CRC). Oversight's rulings: the slot is LLVM's (before `indvars` and full unroll); priority is low, behind LICM, InstCombine and LVI; the first PR moves `loopidioms` to that slot and brings its cost (17.1 M of `d_faces` -O2) to LoopIdiomRecognize's on the same inputs; idiom-bearing inputs (L0) come before any further porting. `loopidioms` acts on 0 of the 112 runs the replay corpus holds, so the corpus cannot judge it.
 
 Rule for the code: each Rust function is a translation of the C++ function named in its first comment (permalink), the `cl::opt` defaults stand, and anything not translated is a numbered DEVIATE with a reason and a number. None is taken without oversight's approval.
 
@@ -29,7 +29,7 @@ Acceptance row, gated on scev-port's S1+S2: sieve -O2 with the slot on, `rep sto
 
 What the countable half reads of SCEV (`LoopIdiomRecognize.cpp` at the pin, count of calls): `getSCEV` 19, `getBackedgeTakenCount` and `hasLoopInvariantBackedgeTakenCount` (indvars-decide-poc's `BackedgeCounts`), `getTripCountFromExitCount` 2, `applyLoopGuards` 2, matchers `m_scev_AffineAddRec` 6, `m_scev_APInt` 6, `m_scev_Specific`, casts to `SCEVConstant`/`SCEVAddRecExpr`/`SCEVUnknown`, `getMulExpr` 3, `getAddExpr`, `getMinusSCEV` 2, `getNegativeSCEV` 2, `getTruncateOrZeroExtend` 3, `getTruncateOrSignExtend`, `getConstant` 3, `getZero`, `getPointerBase`, `isSCEVable`, `isLoopInvariant`, `isKnownNonNegative`, `forgetLoop` 7; the Expander: `expandCodeFor` 9, `isSafeToExpand` 3, `setInsertPoint`, `clear`, `SCEVExpanderCleaner`. Beyond expressions and folds it needs the zext/sext/trunc of an add recurrence distributing where no wrap is provable (the sieve fact), the add recurrence's no-wrap flags, `getPointerBase` over MIR's pointer arithmetic (scev-port's D3: near pointers translated, a far pointer is an unknown never inside a GEP, which the flat sieve does not need; the far-pointer loops of m16 wait), and `isSafeToExpand` with an insertion API on MIR.
 
-## 1. What `loopidioms` is today
+## 1. What `loopidioms` was
 
 `LoopIdioms` (1,604 lines in `loopidioms.rs` with `Merge`) rewrites one loop at a time, then looks again. The loop has one latch, a straight-line body and a trip count `induction::counted` proves. It takes:
 
@@ -93,10 +93,10 @@ So the memset/memcpy half ports onto what exists. The noncountable half needs `c
 
 DEVIATEs. A deviation is kept only where it rests on something MIR or the target lacks, with that fact. Status: approved (fact), dropped, pending.
 
-- D1. `memset.pattern` whenever `loopidioms` finds a pattern. LLVM: only with `memset_pattern16` or the force option; the target has no such libcall. Dropped; rows at S1 say what it cost, and it returns only with them.
-- D2. Tiling of adjacent same-byte fills (`loopidioms.rs` `_tiled`; `lru` -O2 150 to 133 clocks). Dropped from the idiom pass: LLVM makes a memset per store. `memcpyopt`'s port owns merging adjacent memsets; `lru` is the row to watch.
+- D1. `memset.pattern` where the target's isel fills it (`Machine::fills_by_pattern`, `fills_pattern_at_speed`); LLVM: only with `memset_pattern16` or the force option. Row MEMSET-PATTERN-ISEL.
+- D2. Tiling of adjacent same-byte fills. Dropped: LLVM makes a memset per store, and `merge@818` joins the adjacent ones.
 - D3. `llrm.forward`/`llrm.backward` on memmove. Approved: MIR's `memmove` carries no direction, and `rep movs` needs one (fact: the target's string move runs one way by the direction flag).
-- D4. Pricing (`_pays`, `_cheaper_by`) against the loop. Pending a number: LLVM has none beyond TTI. The number is the target's `rep stos`/`rep movs` setup and per-cell clocks (`timings.times`) against the loop's; if S1 cannot name it per target, the pricing goes and only the single constant-byte fill stays.
+- D4. Pricing against the loop, from the target's cost tables (`loopidiom/price.rs`). Row LIR-PRICE.
 - D5. The loop cut to one trip with `counting::Seeds` exit values, where LLVM zaps the stores and leaves the empty loop to `LoopDeletion` and `IndVarSimplify`. Approved until `LoopDeletion` is translated (fact: no loop deletion in the pipeline); then mirrored.
 - D6. No `ScalarEvolution`: strides, counts and exit values come from `induction`/`counting`. Not a deviation to live with: a project-level dependency, sized separately.
 - D7. `getPopcntSupport` and the FFS cost as target hooks. Approved: x86 has no fast popcount before Nehalem (fact: `PSK_FastHardware` never holds on 486/P5). `ctlz`/`cttz` need MIR intrinsics and `bsf`/`bsr` selection, which i386 and later have: a later representation item, not never.
@@ -111,16 +111,14 @@ Priority: the rotate slot (#2194) waits on the acceptance row above, so LP0 come
 | stage | content | gate |
 |---|---|---|
 | LP0 | the non-SCEV parts of the countable half translated now, in `loopidiom/`: `runOnLoop`, `collectStores`, `processLoopStores`, `processLoopMemIntrinsic`, store grouping, the memset and memcpy pattern recognition, `mayLoopAccessLocation`, the pass wiring, with the SCEV queries above written as calls to scev-port's names (`get_scev`, `get_add_expr`, `apply_loop_guards`, `match_affine_add_rec`, `scev::expander::Expander::expand_code_for`, ...; signatures from scev-port's seams commit on `alim/feat/scev-s1`); tests derived by hand against the pinned `opt -passes=loop-idiom` | each test's expected IR from the pinned `opt`; nothing runs in the pipeline yet |
-| S1 | the first PR: `LoopIdioms` moves to LLVM's slot (before `indvars` and full unroll, mirroring the pipeline) and its cost on the same inputs is brought to LoopIdiomRecognize's, per IR instruction. D4 gets its number or goes | rows (section 7); `d_faces` -O1/-O2/-Os cycles of the pass against LLVM's |
+| S1 (done) | the first PR: `LoopIdioms` moves to LLVM's slot (before `indvars` and full unroll, mirroring the pipeline) and its cost on the same inputs is brought to LoopIdiomRecognize's, per IR instruction. D4 gets its number or goes | rows (section 7); `d_faces` -O1/-O2/-Os cycles of the pass against LLVM's |
 | L0 | idiom-bearing inputs for the replay corpus, `difftest` gains `loopidioms -> loop(loop-idiom)`; before any further port | the oracle reports a nonzero number; the 112 runs' zero is explained, not accepted |
 | L1 | decisions only, countable half, against `opt -passes='loop(loop-idiom)'` and against `LoopIdioms` | counts per function; every difference classified |
-| L2 | apply as `loopidiom/`, `LoopIdioms`'s loop half removed; `loopidioms::takes`, `_copy`, `How`, `copy_price` move to their users | rows; compile cycles |
+| L2 (done 2026-12-28) | apply as `loopidiom/`, `LoopIdioms`'s loop half removed; `loopidioms::takes`, `_copy`, `How`, `copy_price` move to their users | rows; compile cycles |
 | L3 | (later) MIR `ctlz`/`cttz`, interpreter, fold, `bsf`/`bsr` selection | a unit test per layer; interpreter and emulator agree |
 | L4 | noncountable recognizers | oracle counts; rows |
 | L5 | `strlen`/`wcslen` | measured gap first: #1491 found none |
-| L6 | delete `LoopIdioms`; `Merge` stays with `memcpyopt` | no use of the loop half left; docs regenerated |
-
-`loopidioms` is deleted by the PR that moves its last use (the loop half at L2: `loopdistribute`, `inline` and `memcpyopt` are re-pointed there).
+| L6 (done 2026-12-28) | delete `LoopIdioms`; `Merge` is in `mergestores.rs` | no use of the loop half left; docs regenerated |
 
 ## 6. Dependencies
 

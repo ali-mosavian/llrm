@@ -20,7 +20,7 @@ The ledger's residual is ours 114.0 M against the pin's 21.1 M. 55 M of it is pa
 | CmpAsSub, LoadFold | 0.6, 0.8 | translated from `EmitCmp` and the pin's load folds | not llrm-only |
 | Ports, Window, FarIndirectCalls, CalleePop | 0.6, 0.0, 0.2, 0.2 | the 16-bit target: port calls, huge pointers, far calls, callee-pop | keep, target-specific |
 | Rotate, Differences, GepOffset, FixedNarrow, ExtLoad | 0.3, 0.3, 0.3, 0.1, 0.1 | gcc's `-ftree-ch`; identities InstCombine has; address-mode displacement; fixed-point product; extending load | small; delete as the pin's pass covers each |
-| Merge, LoopIdioms | 2.0, 0.5 | store merging and idioms beyond LoopIdiomRecognize | check against LoopIdiom and MemCpyOpt |
+| Merge | 2.0 | store merging | check against MemCpyOpt |
 | Together, Fixed, Slot, Walk | 11.0, 417.2, 391.5, 346.1 | the pipeline driver: SROA plus Promote as one slot; per-body fixed point; slot naming; the CGSCC-shaped walk | glue; keep |
 
 ## Analyses
