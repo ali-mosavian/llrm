@@ -9,6 +9,7 @@ use std::rc::Rc;
 
 use llrm_codegen::backend::{masm, objbuild};
 use llrm_codegen::driver::flags::{Flags, write_output};
+use llrm_lto::unit::Unit;
 use llrm_target::Target;
 
 use crate::Bound;
@@ -149,9 +150,15 @@ fn bound(
 }
 
 /// `llrm-llc [-O<n>] [-m<bits>] [-march=CPU] [-S] [-o OUT] FILE.ll`: exit
-/// status 0, 1 on a refusal, 2 on bad arguments.
-pub fn main(argv: &[String]) -> i32 {
+/// status 0, 1 on a refusal, 2 on bad arguments. `build` names this compiler
+/// in the IR `-flto` leaves in an object.
+pub fn main(
+    argv: &[String],
+    build: &str,
+) -> i32 {
     let mut flags = Flags::default();
+    // What a unit keeps of the command line.
+    let mut words = Vec::new();
     let mut source = None;
     let mut dump = None;
     let mut at = 0;
@@ -171,8 +178,9 @@ pub fn main(argv: &[String]) -> i32 {
             at += 1;
             continue;
         }
+        let first = at;
         match flags.take(argv, &mut at) {
-            Ok(true) => {}
+            Ok(true) => words.extend_from_slice(&argv[first..=at]),
             Ok(false) if !argv[at].starts_with('-') && source.is_none() => source = Some(argv[at].clone()),
             Ok(false) => {
                 eprintln!("llrm-llc: unrecognized argument {}", argv[at]);
@@ -189,7 +197,8 @@ pub fn main(argv: &[String]) -> i32 {
         eprintln!("usage: llrm-llc [-O2] [-m64] [-S] [-o OUT] FILE.ll");
         return 2;
     };
-    match compile(&flags, Path::new(&source), dump.as_deref()) {
+    let unit = flags.lto.then_some(Carried { words: &words, build });
+    match compile(&flags, Path::new(&source), dump.as_deref(), unit) {
         Ok(()) => 0,
         Err(why) => {
             eprintln!("llrm-llc: {why}");
@@ -435,8 +444,83 @@ pub fn compiled_dumping(
     name: &str,
     dump: Option<&Path>,
 ) -> Result<(masm::Module, llrm_target::object::Format), String> {
-    let (triple, text) = without_triple(text);
-    let bound = bound(flags, triple.as_deref())?;
+    built(lowered(flags, text, name)?, name, dump)
+}
+
+/// `text` compiled up to the module a unit carries to the link; `words` are the
+/// backend's options, without the files.
+pub fn unit(
+    words: &[String],
+    text: &str,
+    name: &str,
+) -> Result<Unit, String> {
+    let lowered = lowered(&taken(words)?, text, name)?;
+    Ok(Unit { triple: lowered.triple, options: kept(words), module: lowered.module })
+}
+
+/// The options of `words` that a unit keeps: not what names or shapes this
+/// one output, nor the functions `-fno-inline=` names, which say so themselves
+/// by now.
+fn kept(words: &[String]) -> Vec<String> {
+    let mut kept = Vec::new();
+    let mut words = words.iter();
+    while let Some(word) = words.next() {
+        match word.as_str() {
+            "-o" | "--output" => drop(words.next()),
+            "-S" | "-flto" => {}
+            one if one.starts_with("-fno-inline=") || one.starts_with("--output=") => {}
+            _ => kept.push(word.clone()),
+        }
+    }
+    kept
+}
+
+/// What makes the unit an object carries: the backend's options and this
+/// compiler's name.
+#[derive(Clone, Copy)]
+pub(crate) struct Carried<'a> {
+    pub words: &'a [String],
+    pub build: &'a str,
+}
+
+/// The rest of the compile, of a unit read back.
+pub fn compiled_unit(
+    unit: Unit,
+    name: &str,
+) -> Result<(masm::Module, llrm_target::object::Format), String> {
+    let Unit { triple, options, module } = unit;
+    let flags = for_system(&taken(&options)?, triple.as_deref())?;
+    built(Lowered { triple, flags, module }, name, None)
+}
+
+/// The options `words` spell.
+pub(crate) fn taken(words: &[String]) -> Result<Flags, String> {
+    let mut flags = Flags::default();
+    let mut at = 0;
+    while at < words.len() {
+        if !flags.take(words, &mut at)? {
+            return Err(format!("unrecognized argument {}", words[at]));
+        }
+        at += 1;
+    }
+    Ok(flags)
+}
+
+/// A front end's module once its symbols and conventions are the target's:
+/// what is left to do reads nothing of the source.
+struct Lowered {
+    triple: Option<String>,
+    flags: Flags,
+    module: llrm_mir::module::Module,
+}
+
+/// `flags`, with the object format and the ABI of the system `triple` names
+/// where they give none.
+fn for_system(
+    flags: &Flags,
+    triple: Option<&str>,
+) -> Result<Flags, String> {
+    let bound = bound(flags, triple)?;
     // The system the module's triple names writes its own object format unless
     // `-fobject-format=` says otherwise.
     let system = bound
@@ -444,9 +528,9 @@ pub fn compiled_dumping(
         .layout()
         .platforms
         .into_iter()
-        .find(|one| triple.as_deref().is_some_and(|stated| crate::same_system(&one.triple, stated)));
+        .find(|one| triple.is_some_and(|stated| crate::same_system(&one.triple, stated)));
     if let Some(why) = system.as_ref().and_then(|one| one.pending.as_ref()).filter(|_| !flags.allow_pending_abi) {
-        return Err(format!("{}: {why}; -fallow-pending-abi emits it anyway", triple.as_deref().unwrap_or_default()));
+        return Err(format!("{}: {why}; -fallow-pending-abi emits it anyway", triple.unwrap_or_default()));
     }
     let mut flags = flags.clone();
     if let Some(system) = system {
@@ -457,9 +541,18 @@ pub fn compiled_dumping(
             flags.abi = system.abi;
         }
     }
-    let flags = &flags;
+    Ok(flags)
+}
+
+fn lowered(
+    flags: &Flags,
+    text: &str,
+    name: &str,
+) -> Result<Lowered, String> {
+    let (triple, text) = without_triple(text);
+    let mut flags = for_system(flags, triple.as_deref())?;
+    let bound = bound(&flags, triple.as_deref())?;
     let mut module = llrm_mir::parse::module(&text).map_err(|error| format!("{name}: {error}"))?;
-    module.relocation_pic = flags.relocation_pic();
     if llrm_codegen::support::debug::enabled("mir") {
         // The size of the program as read, before any pass: what the other
         // front ends report as they link their MIR.
@@ -469,19 +562,17 @@ pub fn compiled_dumping(
             bodies().map(|one| one.layout().iter().map(|&block| one.block(block).len()).sum::<usize>()).sum();
         eprintln!("[mir] functions {} instructions {}", bodies().count(), instructions);
     }
-    let machine = flags.machine(&*bound.target, bound.target.machine())?;
     let format = flags.format(&*bound.target)?;
     let default = flags.convention(&*bound.target)?;
-    refuse_debug_format(flags, format.name(), bound.target.object().bitness)?;
+    refuse_debug_format(&flags, format.name(), bound.target.object().bitness)?;
     refuse_weak(&module, format.name())?;
     refuse_foreign_conventions(&module)?;
-    allow_near_calls(&mut module);
     if let Some(policy) = &flags.frame_pointer {
         with_frame_pointer(&mut module, policy);
     }
     // Open Watcom's library is the DOS one: the other systems' own libc keeps
     // C's convention.
-    with_default_convention(&mut module, default, flags, format.name() == "omf");
+    with_default_convention(&mut module, default, &flags, format.name() == "omf");
     crate::coerce::small_structs_as_scalars(&mut module, bound.target.calling())?;
     crate::coerce::small_struct_results_as_scalars(&mut module, bound.target.calling())?;
     crate::coerce::far_result_pointers(
@@ -492,14 +583,31 @@ pub fn compiled_dumping(
     let spellings = decorate(&mut module, bound.target.calling(), default, format.name());
     // After the rename: the debug info names the symbols the object has.
     llrm_mir::dbgimport::types_and_globals(&mut module);
-    let mut options = options_for(&bound, flags, machine, format.name(), default);
     // `-fno-inline=NAME` takes a function as the source names it, whatever
     // the convention spells it as; a name already spelled stays.
-    for asked in &mut options.no_inline {
+    for asked in &mut flags.no_inline {
         if let Some((_, spelled)) = spellings.iter().find(|(source, _)| source == asked) {
             *asked = spelled.clone();
         }
     }
+    llrm_codegen::driver::no_inlined(std::slice::from_mut(&mut module), &std::mem::take(&mut flags.no_inline))?;
+    Ok(Lowered { triple, flags, module })
+}
+
+fn built(
+    lowered: Lowered,
+    name: &str,
+    dump: Option<&Path>,
+) -> Result<(masm::Module, llrm_target::object::Format), String> {
+    let Lowered { triple, flags, mut module } = lowered;
+    let flags = &flags;
+    module.relocation_pic = flags.relocation_pic();
+    allow_near_calls(&mut module);
+    let bound = bound(flags, triple.as_deref())?;
+    let machine = flags.machine(&*bound.target, bound.target.machine())?;
+    let format = flags.format(&*bound.target)?;
+    let default = flags.convention(&*bound.target)?;
+    let mut options = options_for(&bound, flags, machine, format.name(), default);
     if let Some(dump) = dump {
         std::fs::create_dir_all(dump).map_err(|error| format!("{}: {error}", dump.display()))?;
         options.dump = Some(dump.to_path_buf());
@@ -896,23 +1004,44 @@ mod options_tests {
     }
 }
 
+/// `built`, compiled from `text`, as the object of the source `file`, which
+/// carries `ir` to the link.
+pub(crate) fn written(
+    flags: &Flags,
+    text: &str,
+    file: &str,
+    built: &masm::Module,
+    format: llrm_target::object::Format,
+    ir: Option<Vec<u8>>,
+) -> Result<Vec<u8>, String> {
+    let objects = bound(flags, without_triple(text).0.as_deref())?.target.objects();
+    objbuild::written_with(built, file, layout_of(flags, format), format, objects, ir)
+        .map_err(|error| error.to_string())
+}
+
 pub(crate) fn compile(
     flags: &Flags,
     source: &Path,
     dump: Option<&Path>,
+    carried: Option<Carried>,
 ) -> Result<(), String> {
     let text = std::fs::read_to_string(source).map_err(|error| format!("{}: {error}", source.display()))?;
     let name = source.file_stem().and_then(|one| one.to_str()).unwrap_or("module");
-    let (built, format) = compiled_dumping(flags, &text, name, dump)?;
+    let mut lowered = lowered(flags, &text, name)?;
+    let ir = carried.map(|Carried { words, build }| {
+        let unit =
+            Unit { triple: lowered.triple.take(), options: kept(words), module: std::mem::take(&mut lowered.module) };
+        let ir = unit.write(build);
+        (lowered.triple, lowered.module) = (unit.triple, unit.module);
+        ir
+    });
+    let (built, format) = built(lowered, name, dump)?;
     let output = flags.output.clone().unwrap_or_else(|| source.with_extension(if flags.assembly { "s" } else { "o" }));
     let file = source.file_name().and_then(|one| one.to_str()).unwrap_or_default();
     if flags.assembly {
         write_output(&output, masm::text(&built).map_err(|error| error.to_string())?)
     } else {
-        let objects = bound(flags, without_triple(&text).0.as_deref())?.target.objects();
-        let bytes = objbuild::written_in(&built, file, layout_of(flags, format), format, objects)
-            .map_err(|error| error.to_string())?;
-        write_output(&output, bytes)
+        write_output(&output, written(flags, &text, file, &built, format, ir)?)
     }
     .map_err(|error| error.to_string())
 }

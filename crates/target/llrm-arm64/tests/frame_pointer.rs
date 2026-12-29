@@ -30,7 +30,7 @@ fn a_leaf_with_frame_pointer_all_makes_a_frame_record() {
     assert!(asm.contains("stp x29, x30, [sp, #16]") && asm.contains("add x29, sp, #16"), "{asm}");
 }
 
-/// ELF, DEVIATE FR-LOW arm64 2026-12-31 (closes when ours is at or under the
+/// ELF, DEVIATE FR-LOW arm64 2027-03-31 (closes when ours is at or under the
 /// pin at Os bytes and O3 instrs: class row CLASS-LOOP): the record is lowest
 /// and the stack pointer moves in the one `stp` and `ldp` (before: `sub sp,
 /// #32` and `add sp, #32` besides).

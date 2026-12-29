@@ -24,12 +24,12 @@
 //! `callframe.rs` does here (DEVIATE CF1). The pin skips it where
 //! `slowTwoMemOps` holds; the i486 and the 8086 do not set it.
 //!
-//! DEVIATE CF2 (no number): a volatile load is not folded. The pin's
+//! A volatile load is not folded (CF3, `callframe.rs`). The pin's
 //! [`canFoldIntoRegPush`](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/X86/X86CallFrameOptimization.cpp#L603)
 //! asks only `isLoadFoldBarrier`, so it pushes `loc[0]` before it loads
 //! `loc[5]`: volatile loads reordered, a pin miscompile
-//! (`os_locals_between_pushes`, +18 B on `probe` -Os). Exit: none, program
-//! order beats bytes.
+//! (`os_locals_between_pushes`, +18 B on `probe` -Os). Program order
+//! beats bytes.
 //!
 //! DEVIATE CF1 (owner x86-m32, exit 2027-03-13, review 2027-01-14, measured
 //! 2026-12-20 by ablation, `-mstack-alignment=16` against the DOS default over

@@ -794,8 +794,21 @@ pub fn written_in(
     format: Format,
     objects: &dyn DebugObjectTarget,
 ) -> Result<Vec<u8>, Error> {
+    written_with(module, source, layout, format, objects, None)
+}
+
+/// [`written_in`], carrying `ir` to the link.
+pub fn written_with(
+    module: &masm::Module,
+    source: &str,
+    layout: CodeLayout,
+    format: Format,
+    objects: &dyn DebugObjectTarget,
+    ir: Option<Vec<u8>>,
+) -> Result<Vec<u8>, Error> {
     llrm_support::debug::timed("object write", || {
-        let object = built_inner(module, source, layout, format, objects)?;
+        let mut object = built_inner(module, source, layout, format, objects)?;
+        object.object.sections.extend(ir.map(llrm_object::Section::of_ir));
         let bytes = serialized(objects, &object, format)?;
         if let Some(dir) = llrm_target::object::all_writers_dir() {
             for other in Format::ALL {

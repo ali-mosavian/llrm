@@ -238,6 +238,8 @@ pub struct Flags {
     pub output: Option<PathBuf>,
     /// `-S`: assembly rather than an object.
     pub assembly: bool,
+    /// `-flto`: the object carries its IR beside its code.
+    pub lto: bool,
     /// `-ffunction-sections`, `-fdata-sections`. On OMF each function is a
     /// COMDAT, and data is not split.
     pub own_sections: llrm_object::own::OwnSections,
@@ -323,6 +325,7 @@ impl Default for Flags {
             milliclocks_per_byte: None,
             output: None,
             assembly: false,
+            lto: false,
             own_sections: Default::default(),
             sanitize: Sanitize::default(),
             debug: false,
@@ -364,6 +367,7 @@ impl Flags {
         match flag {
             "-o" | "--output" => self.output = Some(PathBuf::from(value("-o/--output")?)),
             "-S" => self.assembly = true,
+            "-flto" => self.lto = true,
             _ if self.own_sections.take(flag) => {}
             // LLVM's `-disable-lsr` (TargetPassConfig), also
             // as `-mllvm -disable-lsr`.

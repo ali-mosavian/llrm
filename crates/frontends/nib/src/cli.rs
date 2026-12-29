@@ -173,7 +173,10 @@ fn used(objects: &[PathBuf]) -> Result<std::collections::BTreeSet<String>, Strin
         let bytes = std::fs::read(object).map_err(|error| format!("{}: {error}", object.display()))?;
         let records =
             llrm_codegen::objectfile::omf::parse(&bytes).map_err(|error| format!("{}: {error:?}", object.display()))?;
-        names.extend(llrm_codegen::objectfile::omf::imports(&records));
+        names.extend(
+            llrm_codegen::objectfile::omf::imports(&records)
+                .map_err(|error| format!("{}: {error}", object.display()))?,
+        );
     }
     Ok(names)
 }

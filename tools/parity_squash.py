@@ -1322,11 +1322,18 @@ GATE_ONLY_TESTS = (
 )
 
 
+# The crates' layers, which only a Cargo.toml can break.
+LAYER_TEST = "tools/test_layers.py"
+
+
 def tool_tests_for(files: list[str], root: Path = ROOT) -> list[str]:
-    """The pytest files of the Python tools a diff touches: tools/x.py -> tools/test_x.py, and a changed test file itself; none for a diff outside tools/."""
+    """The pytest files of the Python tools a diff touches: tools/x.py -> tools/test_x.py, and a changed test file itself; and LAYER_TEST where it touches a Cargo.toml. tools/test_layers.py was red on
+    the tip from 2026-11-01 to 12-28: the landings that broke it changed crates and manifests, no tool."""
     tests = set()
     for name in files:
         path = Path(name)
+        if path.name == "Cargo.toml" and (root / LAYER_TEST).is_file():
+            tests.add(LAYER_TEST)
         if path.suffix != ".py" or path.parts[:1] != ("tools",):
             continue
         test = path if path.name.startswith("test_") else path.with_name(f"test_{path.name}")

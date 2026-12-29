@@ -4,6 +4,7 @@
 pub mod assembler;
 pub mod named;
 pub mod own;
+pub mod symbols;
 pub mod table;
 
 /// Which debug format a [`Role::Debug`] section belongs to, so a writer needs
@@ -40,6 +41,9 @@ pub enum Role {
     /// The unwind information of the functions (`.eh_frame`), which only the
     /// format's unwind writer makes.
     Unwind,
+    /// The module's IR, for a link that compiles the program as one (`-flto`):
+    /// no part of the image, and the object's last section.
+    Ir,
 }
 
 /// What a fixup patches (LLVM's `MCFixupKind`): an open number. The generic
@@ -301,6 +305,22 @@ pub struct Section {
     pub relocs: Vec<Reloc>,
 }
 
+impl Section {
+    /// The section that carries `ir` to the link.
+    pub fn of_ir(ir: Vec<u8>) -> Self {
+        Self {
+            name: String::new(),
+            title: Title::Role,
+            role: Role::Ir,
+            near: true,
+            align: 1,
+            spans: vec![[0, ir.len()]],
+            image: ir,
+            relocs: Vec::new(),
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Binding {
     Public,
@@ -344,6 +364,16 @@ pub enum Visibility {
     Hidden,
     /// Exported, but not preemptible.
     Protected,
+}
+
+impl Visibility {
+    /// What a link gives a symbol two files say this and `other` of.
+    pub fn strictest(
+        self,
+        other: Self,
+    ) -> Self {
+        [Self::Hidden, Self::Protected].into_iter().find(|&one| self == one || other == one).unwrap_or_default()
+    }
 }
 
 impl Symbol {
