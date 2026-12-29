@@ -69,7 +69,7 @@ pub enum MVT {
     /// IEEE binary128: never legal, softened to an `i128` (DEVIATE: the pin
     /// keeps it with the other floats).
     F128,
-    /// A far pointer, a selector and an offset (DEVIATE SD2): m16 only, the
+    /// A far pointer, a selector and an offset (SD2): m16 only, the
     /// type legalizer expands it into two `i16`.
     Far,
     /// Chains (`MVT::Other`).

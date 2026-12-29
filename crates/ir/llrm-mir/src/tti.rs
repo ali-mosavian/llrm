@@ -1565,7 +1565,7 @@ pub trait Tti {
     /// Whether a one-slot frame is released by `add` where callee-saved
     /// registers are restored, as the pin does: `emitEpilogue` stands at the
     /// first callee-saved `pop`, where `findDeadCallerSavedReg` answers 0.
-    /// DEVIATE SLOT-POP-OS (owner x86, exit 2026-12-31): false, the default,
+    /// DEVIATE SLOT-POP-OS (owner x86, exit 2027-03-31): false, the default,
     /// pops a dead register there instead, at -Os (speed levels never pop the
     /// slot). 2 B (m32) or 3 B (m64) less a site, clocks more on a 486. Row
     /// SLOT-POP-OS.
@@ -1715,13 +1715,15 @@ pub trait Tti {
         None
     }
 
-    /// DEVIATE OS-OUTLINE-HOT (owner x86-m32, exit 2026-12-31): with
+    /// DEVIATE OS-OUTLINE-HOT (owner x86-m32, exit 2027-03-31): with
     /// `opt_size_inline_outline_trial`, a site in a loop is a candidate too.
     /// The trial's verdict is the finished object's bytes and modelled
     /// clocks, as for a cold site; the units cannot see the operands a copy
     /// keeps live across the loop's other call (QB m32 -Os `insp_params`:
     /// the pin inlines, gcc keeps the call, 226 B against 142). False: a
     /// site in a loop is not tried.
+    /// Renewed 2026-12-28 at 657263c9c5: switch off, m32 -Os QB +400 B (126
+    /// modules), C corpus +106 B.
     fn opt_size_inline_outline_hot_sites(&self) -> bool {
         false
     }
@@ -2818,7 +2820,7 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE SELOPT-SIZE (owner x86-m64, exit 2026-12-31): at -Os a
+    /// DEVIATE SELOPT-SIZE (owner x86-m64, exit 2027-03-31): at -Os a
     /// target with a conditional move still makes a select's single-use arm
     /// on its own path where the branch is smaller than the `cmov` and the
     /// copy it needs (`c ? x - 32 : x`: a byte `sub` under a `jcc`; gcc's
@@ -3579,7 +3581,7 @@ pub trait Tti {
         None
     }
 
-    /// DEVIATE CIV1 (owner x86, exit 2026-12-31): `replaceCongruentIVs`
+    /// DEVIATE CIV1 (owner x86, exit 2027-03-31): `replaceCongruentIVs`
     /// maps each wide counter's truncation to the type of the header's last
     /// phi (`Phis.back()`, ScalarEvolutionExpander.cpp#L1965), which is a
     /// pointer phi when the loop has one (pointers sort to the back), and

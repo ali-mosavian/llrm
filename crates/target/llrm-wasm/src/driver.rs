@@ -370,7 +370,7 @@ fn data(
         if constructors {
             // The shared reader's order and its drop of an entry without a
             // function.
-            out.init_funcs = globals::constructor_entries(module, &layout, initializer)?
+            out.init_funcs = globals::structor_entries(module, &layout, initializer)?
                 .into_iter()
                 .map(|(priority, function, _)| (priority as u16, symbol_name(module.global(function))))
                 .collect();

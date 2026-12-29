@@ -3868,9 +3868,11 @@ impl<'b, 'm, 'h> Body<'b, 'm, 'h> {
                     // truncating by itself, where `sdiv.fix` took a floor
                     // and a correction (115 bytes a divide at m16 -Os).
                     //
-                    // DEVIATE FD-1 (the pin's -O1 has no CVP; frontend side;
-                    // exit: CVP at -O1 or isel narrows; owner m16, review
-                    // 2026-11-20): where the dividend's known bounds (a
+                    // DEVIATE FD-1 (owner m16, exit 2027-03-31 or CVP at -O1;
+                    // the pin's -O1 has no CVP; measured 2026-12-29, without
+                    // it: m16 nbody_fixed Nib -O1 +14.8% clocks and +181 B,
+                    // the other levels and programs the same): where the
+                    // dividend's known bounds (a
                     // constant, or the language's range fact) shifted by the
                     // fraction stay inside i32 without INT_MIN, the quotient
                     // fits 32 bits and `/ -1` cannot overflow, so the divide

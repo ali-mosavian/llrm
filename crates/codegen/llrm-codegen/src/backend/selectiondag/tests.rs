@@ -64,6 +64,7 @@ mod legalize_types;
 mod lifetime_end;
 mod logic_setcc;
 mod m16_coverage;
+mod match_rotate;
 mod mem_space;
 mod min_max;
 mod multiply_high_order;

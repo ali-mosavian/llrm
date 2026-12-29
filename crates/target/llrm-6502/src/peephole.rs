@@ -1570,11 +1570,13 @@ fn walk<'a>(
     (keep, transfers, stores, carried)
 }
 
-/// DEVIATE 6502-KNOWN-CELLS: the pin's MachineCopyPropagation erases a
-/// redundant copy inside one block; the facts here cross labels (every edge
-/// must agree), which the pin gets from register allocation keeping the value
-/// in the register. Reason: the cells are this target's spill homes. Exit:
-/// 2026-11-30, with the allocator-level fix. Owner: 6502.
+/// DEVIATE 6502-KNOWN-CELLS (owner 6502, exit 2027-03-31): the pin's
+/// MachineCopyPropagation erases a redundant copy inside one block; the facts
+/// here cross labels (every edge must agree), which the pin gets from register
+/// allocation keeping the value in the register. Reason: the cells are this
+/// target's spill homes. Measured 2026-12-28 without it (170 programs): -Os
+/// +4,304 B, -O2 +6,411 B and +1,440,801 clk. Exit: the allocator keeps such a
+/// value in its register.
 ///
 /// `ldx #n` (likewise `lda` and `ldy`) of what the register already holds: it
 /// goes, unless a branch reads the flags it sets. One that another register

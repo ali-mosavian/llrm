@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/dropunnecessaryassumes.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/dropunnecessaryassumes.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/dropunnecessaryassumes.rs sha256:0d00e3d1be5b7a40b0d8e783de7387372358554990e8cffb981139f7a5ddcecf -->
+<!-- src: crates/opt/llrm-transforms/src/dropunnecessaryassumes.rs sha256:907ae5b242bb313c4c6038d05abdbdf055aeb5deb7e7581ac2c93b6b90514573 -->
 
 # dropunnecessaryassumes
 
@@ -32,5 +32,7 @@ users.
 ## Limits
 O(n) in the users of the affected values (at most 32 per assume).
 
-DEVIATE 1: operand-bundle assumes are not translated (the IR has no operand
-bundles), so `DropDereferenceable` has no effect. Exit 2026-11-14.
+The pin also drops operand-bundle assumes (`drop-deref`,
+`DropDereferenceable`). MIR has no operand bundles (#2203), so no such
+assume exists, the bundle half of the pass has nothing to act on, and
+nothing is lost.

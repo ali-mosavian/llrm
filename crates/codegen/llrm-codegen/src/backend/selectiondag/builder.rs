@@ -790,7 +790,10 @@ pub fn fresh_dag(
                 if name == llrm_mir::constantfolding::FP_EVAL && value == llrm_mir::constantfolding::FP_EVAL_EXTENDED
         )
     });
-    let mut dag = SelectionDAG::new(DagConfig { fp_extended, ..target.dag.clone() });
+    let opt_size = target.opt_size
+        || llrm_mir::memory::has(&function.attrs, "optsize")
+        || llrm_mir::memory::has(&function.attrs, "minsize");
+    let mut dag = SelectionDAG::new(DagConfig { fp_extended, opt_size, ..target.dag.clone() });
     let module_tables = info.module_tables.clone();
     let tables = info
         .tables

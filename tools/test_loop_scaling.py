@@ -20,8 +20,8 @@ import llrmbin  # noqa: E402
 SMALL, LARGE = 20, 80
 # What 4x the loops may cost (4 is linear). Steps not named are held to DEFAULT. The named ones are measured over it
 # (20 -> 80 loops, 2026-11-13): each limit is the measured growth plus 15%, lowered when its step is fixed. `unroll` and `indvars` are
-# fixed (the float liveness of DEVIATE U3 is followed from the reads, w8's #9562); `loopfullunroll` (its per-loop part, named since the group's spans were split, #9528) is under DEFAULT too
-# now. rotate, constraint-elimination, indvars, loopidioms and jumpthreading
+# fixed (the float liveness of DEVIATE U3-X87 is followed from the reads, w8's #9562); `loopfullunroll` (its per-loop part, named since the group's spans were split, #9528) is under DEFAULT too
+# now. rotate, constraint-elimination, indvars, loopidiom and jumpthreading
 # grow in the pin's own `opt -passes='default<O2>' -time-passes` too (LoopRotate 9.1x here, ours 9.7x): the ceilings keep them from
 # growing further, they are not defects.
 DEFAULT = 6.0
@@ -30,7 +30,7 @@ OWED = {
     "mir unroll": 4.8,
     "mir rotate": 11.3,
     "mir constraint-elimination": 9.6,
-    "mir loopidioms": 5.2,
+    "mir loopidiom": 5.2,
     "mir jumpthreading": 7.7,
     "analysis mssa": 16.6,  # 14.4: MSSA-LOOP-UPDATER, a MemorySSA per loop where the pin keeps one
 }

@@ -534,6 +534,7 @@ impl Declared {
         context: &Context,
     ) -> Vec<GlobalValue> {
         let first = self.next as usize - self.pending.len();
+        debug_assert!(from >= first, "outer facts of {from} globals, where the module had {first}");
         self.pending
             .iter()
             .skip(from.saturating_sub(first))
@@ -3637,8 +3638,11 @@ thread_local! {
 /// others (a slot of several, the fixed-point rounds) run them through here, so
 /// the member is named and not the slot. A pass that changed the body and says
 /// it did not fails there too: what runs it would take the body for the one it
-/// was. A release build pays nothing: LLVM verifies only under `-verify-each`
-/// and `EXPENSIVE_CHECKS`.
+/// was. A release build pays nothing for the checks: LLVM verifies only under
+/// `-verify-each` and `EXPENSIVE_CHECKS`.
+///
+/// What the pass declared is in the outer facts when it returns, so the next
+/// pass, of a loop nest or a slot too, reads the callee.
 pub fn run_checked(
     pass: &mut dyn FunctionPass,
     unit: &mut Unit,
@@ -3647,6 +3651,7 @@ pub fn run_checked(
     let before = unit.function.mark();
     let entered = cfg!(debug_assertions).then(|| crate::print::printed_digest(unit.function));
     let mut preserved = pass.run(unit, analyses);
+    analyses.declared(unit.context, unit.declared);
     check_phi_arity(pass.name(), unit.function);
     if let Some(entered) = entered.filter(|_| preserved.are_all_preserved() && unit.function.mark() != before) {
         assert!(
@@ -4152,7 +4157,7 @@ impl PassManager {
             // a function pass and not before every pass (a module pass that
             // changes the module drops them, so they were made
             // for nothing: 2% of the -O1 compile of corpus).
-            let outer = spanned("outer analyses", || analyses.outer(module));
+            let mut outer = spanned("outer analyses", || analyses.outer(module));
             // The module analyses every run of the pass preserved.
             let mut kept: HashSet<TypeId> = analyses.results.keys().copied().collect();
             let mut declared = Declared::of(module);
@@ -4199,6 +4204,9 @@ impl PassManager {
                     })
                 });
                 drop(running);
+                // With what the pass declared here, which the module has before
+                // the next function: an id is an index into both.
+                outer = Rc::clone(cache.outer_unread());
                 if let Some(problem) = take_phi_problem() {
                     return Err(problem);
                 }
