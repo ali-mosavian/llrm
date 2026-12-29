@@ -568,7 +568,7 @@ pub struct Tuning {
     /// wide (`slots::width_rule_allows`); false: the pin's `ColorSlot`,
     /// which shares any two slots whose ranges do not overlap.
     pub slots_loop_width_rule: bool,
-    /// DEVIATE LSR-CONST (owner x86-m64, exit 2026-12-31): a constant in a
+    /// DEVIATE LSR-CONST (owner x86-m64, exit 2027-03-31): a constant in a
     /// formula's setup costs one, as in LLVM 20.1.8 (`getSetupCost`); the pin
     /// charges it by `getIntImmCost` (a free 0 costs nothing), which makes
     /// `{0,+,1}` beat `{-1,+,1}` where clang 20 keeps the post-incremented
