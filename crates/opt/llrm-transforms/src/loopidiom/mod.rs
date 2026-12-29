@@ -283,7 +283,10 @@ impl LoopIdiomRecognize {
                 }
                 _ => false,
             }
-            && get_mem_set_pattern_value(cx, stored_val).is_some()
+            && self.pattern_value(cx, stored_val).is_some_and(|value| match value {
+                Operand::Value(_) => cur_loop.is_loop_invariant(function, value),
+                _ => true,
+            })
         {
             // It looks like we can use PatternValue!
             return LegalStoreKind::MemsetPattern;
@@ -323,6 +326,24 @@ impl LoopIdiomRecognize {
         }
         // This store can't be transformed into a memset/memcpy.
         LegalStoreKind::None
+    }
+
+    /// The value a pattern fill stores: `getMemSetPatternValue`'s constant.
+    ///
+    /// DEVIATE MEMSET-PATTERN-ISEL (owner llrm-target-x86-m16, exit
+    /// 2027-03-31): where isel fills a pattern itself, any word or dword; the
+    /// pin's libcall reads its pattern from a constant's address.
+    pub(crate) fn pattern_value(
+        &self,
+        cx: &Cx,
+        stored: Operand,
+    ) -> Option<Operand> {
+        if let Some(constant) = get_mem_set_pattern_value(cx, stored) {
+            return Some(Operand::Constant(constant));
+        }
+        let ty = cx.query(None).type_of(stored)?;
+        let cell = matches!(cx.context.types.get(ty), Type::Int(16 | 32));
+        (self.options.force_memset_pattern_intrinsic && cell && matches!(stored, Operand::Value(_))).then_some(stored)
     }
 
     // https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/Scalar/LoopIdiomRecognize.cpp#L591
@@ -541,6 +562,7 @@ pub mod ffs;
 pub mod hashrecognize;
 pub mod pass;
 pub mod popcount;
+pub(crate) mod price;
 pub mod process;
 pub mod shiftbit;
 pub mod shiftzero;
@@ -548,5 +570,7 @@ pub mod strlen;
 
 #[cfg(test)]
 mod crc_tests;
+#[cfg(test)]
+mod fill_tests;
 #[cfg(test)]
 mod tests;

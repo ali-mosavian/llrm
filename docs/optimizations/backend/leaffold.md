@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/codegen/llrm-codegen/src/backend/leaffold.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/codegen/llrm-codegen/src/backend/leaffold.rs); edit the header, not this file.
-<!-- src: crates/codegen/llrm-codegen/src/backend/leaffold.rs sha256:baebdae0f713c3928fb242ea1f2a2c659b6c075cef5f7d44aaad76359250f280 -->
+<!-- src: crates/codegen/llrm-codegen/src/backend/leaffold.rs sha256:15a1afb870c2f01cce7b82b3947793d09e80f2cf6ea8969a6a087e98446bccbf -->
 
 # leaffold
 
@@ -22,7 +22,7 @@ leaf per case; gcc loads the result ahead of its compare, as this does.
 ```
 
 ## Deviation
-DEVIATE LEAF-FOLD-OS (owner x86-m32, exit 2026-12-31, measured
+DEVIATE LEAF-FOLD-OS (owner x86-m32, exit 2027-03-31, measured
 2026-12-03: without it m32 -Os is QB +87 B, vsgcc +20 B; row LEAF-FOLD-OS).
 The pin keeps the leaf: `PHIElimination.cpp` splits an edge only for a value
 live out past the phis (L841, L858, L879), and clang -Os emits `mov $c,

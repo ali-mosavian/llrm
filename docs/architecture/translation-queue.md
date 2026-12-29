@@ -30,7 +30,6 @@ The 52 `Old` slots of the parity registry, ranked by what replacing each saves o
 | 16 | `lcssa@823` | lcssa-port | [LCSSA.cpp](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/Utils/LCSSA.cpp) | 3.1 | 3.1 | 0 | 3.1 |
 | 17 | `lcssa@764` | lcssa-port | [LCSSA.cpp](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/Utils/LCSSA.cpp) | 3.1 | 3.1 | 0 | 3.1 |
 | 18 | `lcssa@772` | lcssa-port | [LCSSA.cpp](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/Utils/LCSSA.cpp) | 3.0 | 3.0 | 0 | 3.0 |
-| 19 | `loopidioms@737` | loop-idiom-port | [LoopIdiomRecognize.cpp](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/Scalar/LoopIdiomRecognize.cpp) | 0.6 | 0.6 | 4 | 1.3 |
 | 20 | `dead@677` | instcombine-port | [InstructionCombining.cpp](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/InstCombine/InstructionCombining.cpp) | 1.0 | 1.0 | 0 | 1.0 |
 | 21 | `dead@1242` | instcombine-port | [InstructionCombining.cpp](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/InstCombine/InstructionCombining.cpp) | 1.0 | 1.0 | 0 | 1.0 |
 | 22 | `dead@801` | instcombine-port | [InstructionCombining.cpp](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/InstCombine/InstructionCombining.cpp) | 1.0 | 1.0 | 0 | 1.0 |

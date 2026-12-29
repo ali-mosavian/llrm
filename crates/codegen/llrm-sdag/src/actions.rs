@@ -27,9 +27,9 @@
 //! that needs it (B1), in the position the constructor sets it. Arms for
 //! SSE, AVX, MMX, vectors, `f16`/`f128` and `is64Bit` are N/A.
 //!
-//! DEVIATE SD32: the tables are keyed by [`MVT`]; `Far` has no entry and is
-//! always expanded by the type legalizer. Reason: SD2. Exit: none. Owner
-//! sdag-b. Review 2026-11-13.
+//! SD32 (structural, no cost): the tables are keyed by [`MVT`]; `Far` has no
+//! entry and is always expanded by the type legalizer, because the pin has no
+//! far pointer (SD2).
 //!
 //! # See also
 //! LLVM's `initActions`
@@ -45,6 +45,14 @@ use super::lowering::TargetLoweringInfo;
 use super::mvt::{EVT, MVT};
 
 /// `TargetLowering::LegalizeAction`.
+/// When a target's fixed-point multiply skips `expandMUL_LOHI`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MulfixMaskedHalves {
+    Never,
+    AtOptsize,
+    Always,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Action {
     Legal,
@@ -191,6 +199,7 @@ pub struct TargetLowering {
     /// routine's call, not the inline expansion the pin makes (SD241): a
     /// target whose inline policy is not priced yet keeps the call.
     libcall_for_small_variable_shift: bool,
+    mulfix_masked_halves: MulfixMaskedHalves,
     /// A float constant is canonically positive (gcc's `negate_expr_p`): only a
     /// negative one is cheap to negate.
     positive_fp_constants: bool,
@@ -328,6 +337,7 @@ impl TargetLowering {
             size_shift_call: None,
             force_shift_calls: false,
             libcall_for_small_variable_shift: false,
+            mulfix_masked_halves: MulfixMaskedHalves::Never,
             positive_fp_constants: false,
             signed_conversion_of_nonneg: false,
             inline_constant_mul: None,
@@ -544,6 +554,18 @@ impl TargetLowering {
         self.min_stack_argument_alignment
     }
 
+    /// DEVIATE SD103-M16 (owner x86-m16, exit 2027-03-13, cost +48 B Os m16;
+    /// row SD103-M16; m68k: M68K-MULFIX): the fixed-point
+    /// multiply of a type twice the legal width takes its pieces from
+    /// `forceExpandMultiply`'s masked halves, not `expandMUL_LOHI`'s half-width
+    /// products and carry chain: the pin has no such rule.
+    pub fn set_mulfix_masked_halves(
+        &mut self,
+        when: MulfixMaskedHalves,
+    ) {
+        self.mulfix_masked_halves = when;
+    }
+
     /// SD241: keep the shift routine for a wide shift by a variable amount
     /// known below the half width.
     pub fn set_libcall_for_small_variable_shift(&mut self) {
@@ -575,6 +597,19 @@ impl TargetLowering {
 
     pub fn libcall_for_small_variable_shift(&self) -> bool {
         self.libcall_for_small_variable_shift
+    }
+
+    /// Whether a fixed-point multiply of size-tuned (`opt_size`) code skips
+    /// `expandMUL_LOHI` (`set_mulfix_masked_halves`).
+    pub fn mulfix_masked_halves(
+        &self,
+        opt_size: bool,
+    ) -> bool {
+        match self.mulfix_masked_halves {
+            MulfixMaskedHalves::Never => false,
+            MulfixMaskedHalves::AtOptsize => opt_size,
+            MulfixMaskedHalves::Always => true,
+        }
     }
 
     pub fn set_size_shift_call(
@@ -875,11 +910,12 @@ impl TargetLowering {
     /// `isMultiStoresCheaperThanBitsMerge`: the pin says so for a float and
     /// an integer half only.
     ///
-    /// DEVIATE SD240: a target with the far pointer (m16) says so for two
-    /// integer halves too. A far pointer or a `long` stored from its two
-    /// words is two word stores, where merging them took `shl; movzx; add`
-    /// (corpus -Os: 131 stack arguments built so). Owner w10. Exit: none
-    /// while the DAG keeps `BUILD_PAIR`. Review 2026-12-10.
+    /// DEVIATE SD240 (owner x86-m16, exit 2027-03-13, re-measure by
+    /// 2027-01-14, cost +440 B Os m16; row SD240): a target with the far
+    /// pointer (m16) says so for two integer halves too. A far pointer or a
+    /// `long` stored from its two words is two word stores, where merging
+    /// them took `shl; movzx; add`. Measured 2026-12-28 at 3666dde7a6, off
+    /// minus on. Stays while the DAG keeps `BUILD_PAIR`.
     pub fn is_multi_stores_cheaper_than_bits_merge(
         &self,
         lo: EVT,
@@ -1350,13 +1386,9 @@ impl TargetLowering {
     /// m16: the same constructor calls over the 386 register file, with `i16`
     /// pointers and the far pointer's type action.
     ///
-    /// DEVIATE SD307: the pin has no 16-bit model, so this table is the 32-bit
-    /// one, kept to what the old m16 selector covers (`tests/m16_coverage.rs`
-    /// lists the functions that must stay selectable), not derived from the
-    /// pin. Owner sdag-c. Exit: the m16 shadow against the old selector
-    /// matches (11-20); the table is then checked against the old selector's
-    /// output until the old selector is deleted at the switch. Review
-    /// 2026-12-10.
+    /// SD307 (structural, no cost): the pin has no 16-bit x86, so this table
+    /// is the 32-bit one with `i16` pointers, not derived from a pin table;
+    /// `tests/m16_coverage.rs` lists the functions that must stay selectable.
     pub fn x86_16(
         features: Features,
         ptr: MVT,
@@ -1369,10 +1401,13 @@ impl TargetLowering {
             Self::x86(info, features, ptr, false)
         };
         t.set_positive_fp_constants();
-        // DEVIATE SD542: the pin promotes an `i16` trailing count to `i32` to
-        // avoid the 0x66 prefix; at m16 `i16` is the native width and the
-        // promoted form is a dword scan plus a dword spill. Owner m16.
-        // Exit 2026-11-20.
+        t.set_mulfix_masked_halves(MulfixMaskedHalves::AtOptsize);
+        // DEVIATE SD542 (owner m16, exit 2027-03-31): the pin promotes an `i16`
+        // trailing count to `i32` to avoid the 0x66 prefix; at m16 `i16` is the
+        // native width and the promoted form is a dword scan plus a
+        // dword spill. Measured 2026-12-29, promoted: 8 of 152 m16
+        // bench cells larger and slower at every level (+32 to +36 B,
+        // clocks to +0.7%), none better; the 244 -Os programs +16 B.
         if !features.bmi {
             t.set_ops(&[CtTz], &[MVT::I16], Action::Custom);
             t.set_ops(&[CtTzZeroPoison], &[MVT::I16], Action::Legal);
@@ -1759,9 +1794,9 @@ impl TargetLowering {
         // conversions the x87 does itself.
         t.set_ops(&[StrictFpExtend], &[MVT::F64, MVT::F80], Legal);
         t.set_ops(&[StrictFAdd, StrictFSub, StrictFMul, StrictFDiv, StrictFpRound, StrictFSqrt], &FLOATS, Legal);
-        // DEVIATE CFP3: `rint` is `frndint`, as the plain one is (SD214); the
-        // pin expands both to `rint`. Exit: none. Owner w9-tests. Review
-        // 2026-11-27.
+        // DEVIATE CFP3 (owner x87, exit 2027-01-31): `rint` is `frndint`, as
+        // the plain one is (SD214); the pin expands both to a `rint` call.
+        // Open: a target with a libm would take the call.
         t.set_ops(&[StrictFRint], &FLOATS, Legal);
         // L802..L804, L847: no FMA instruction (no FMA3 feature here)
         t.set_ops(&[FMA], &FLOATS, Expand);

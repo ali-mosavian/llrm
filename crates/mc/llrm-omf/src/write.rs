@@ -201,7 +201,7 @@ fn class(section: &Section) -> &'static str {
         (Role::Bss, true) => "BSS",
         (Role::Bss, false) => "FAR_BSS",
         (Role::Stack, _) => "STACK",
-        (Role::InitFunctions, _) => "DATA",
+        (Role::InitFunctions | Role::FiniFunctions, _) => "DATA",
         (Role::Unwind, _) => "DATA",
         (Role::Debug(DebugSection::CodeViewSymbols), _) => "DEBSYM",
         (Role::Debug(DebugSection::Dwarf), _) => "DWARF",
@@ -699,6 +699,13 @@ pub fn write(
     let bits = u32::from(object.bits);
     if !matches!(bits, 16 | 32) {
         return Err(unencodable(format!("OMF has no {bits}-bit records")));
+    }
+    if let Some(list) = object.sections.iter().find_map(|one| match one.role {
+        Role::InitFunctions => Some("constructors (llvm.global_ctors)"),
+        Role::FiniFunctions => Some("destructors (llvm.global_dtors)"),
+        _ => None,
+    }) {
+        return Err(unencodable(format!("no DOS start-up runs a list of {list}")));
     }
     let mut lnames: Vec<String> = vec![String::new()];
     let mut lname = |text: &str| -> i64 {

@@ -3,10 +3,12 @@
 //! table (`dagisel::lowering`), one copy of what each operation does on each
 //! type. i8 and i16 are the register types; there is no i32.
 //!
-//! DEVIATE 6502-CGP: only the steps in [`STEPS`] run; the pin runs them all
-//! (`Mos6502Machine` had no `lowering()`, so every step behind it was dead).
-//! Each is added in its own change, with the pin's answer for the hooks it asks
-//! and an identity A/B on the corpus. Owner 6502. Exit: 2026-11-20, all on.
+//! DEVIATE 6502-CGP (owner 6502, exit 2027-03-31): the pin runs every step;
+//! here two do not. Cast sinking repeats the extension to a type the legalizer
+//! expands in each block that reads it, which reads the narrow value there: -Os
+//! +1,667 B, -O2 +875 B and +270,189 clk over 170 programs (2026-12-28).
+//! Overflow math: +21 B and +40,802 clk, +31 B and +50,576 clk. Exit: each on
+//! where it costs nothing.
 
 use std::sync::OnceLock;
 
@@ -17,8 +19,15 @@ use llrm_mir::lowering::{CgpStep, Isd, LoadExt, Lowering};
 
 use crate::dagisel::lowering::target_lowering;
 
-/// The steps of CodeGenPrepare that run on the 6502 so far.
-pub const STEPS: &[CgpStep] = &[];
+/// The steps of CodeGenPrepare that run on the 6502.
+pub const STEPS: &[CgpStep] = &[
+    CgpStep::Branches,
+    CgpStep::SwitchType,
+    CgpStep::Compares,
+    CgpStep::MaskSinking,
+    CgpStep::ExtPromotion,
+    CgpStep::SplitStores,
+];
 
 /// The action table, built once.
 fn table() -> &'static TargetLowering {

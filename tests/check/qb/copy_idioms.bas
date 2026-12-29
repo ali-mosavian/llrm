@@ -1,6 +1,6 @@
 ' RUN: llrm-qb %s --dialect {qb45 | pds71 | vbdos} --runtime {qb45 | pds71 | vbdos} -O2 -march=i486 -fno-inline-functions -S -o /dev/stdout
 ' Loops people write that are one string move, and look-alikes that are not.
-' The pin keeps a descending copy as a counted loop. A word fill is `rep stosw` where it pays (loopidioms), the
+' The pin keeps a descending copy as a counted loop. A word fill is `rep stosw` where it pays (loopidiom), the
 ' pin keeps the loop: DEVIATE, 64 words execute 7 instructions and 1 memory operand as the fill, 194 and 64 as
 ' the loop (nib twin).
 ' CHECK-LABEL: SETPAL proc
@@ -10,13 +10,11 @@
 ' CHECK: rep movsd
 ' CHECK-NOT: std
 ' CHECK: DOCOPY endp
-' DEVIATE: n is known only at run time, so at m16 -O2 (1 clock = 2 B) the overlapping forward copy stays the 20-byte loop (m16 loopidiom `variable_copy_pays`).
 ' CHECK-LABEL: SCROLLUP proc
-' CHECK-NOT: rep
+' CHECK: rep movsd
 ' CHECK: SCROLLUP endp
 ' CHECK-LABEL: SCROLLDOWN proc
-' CHECK-NOT: rep
-' CHECK-NOT: std
+' CHECK: {{db 0fdh,0f3h,066h,0a5h.*,0fch}}
 ' CHECK: SCROLLDOWN endp
 ' CHECK-LABEL: SMEAR proc
 ' CHECK-NOT: rep
@@ -38,9 +36,8 @@
 ' CHECK-NOT: rep
 ' CHECK: mov word ptr A%[bx], 0
 ' CHECK: WRITTEN endp
-' DEVIATE: w is known only at run time, so the inner copy stays a loop at m16 -O2, as SCROLLUP.
 ' CHECK-LABEL: BLK proc
-' CHECK-NOT: rep
+' CHECK: rep movsd
 ' CHECK: BLK endp
 DEFINT A-Z
 DECLARE SUB DoCopy (n)

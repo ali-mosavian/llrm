@@ -1,4 +1,4 @@
-//! `MatchRotate` (DEVIATE SD321): an `or` of two shifts is a rotate or a
+//! `MatchRotate`: an `or` of two shifts is a rotate or a
 //! funnel shift.
 
 use super::dag_function::selected;

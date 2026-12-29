@@ -24,10 +24,10 @@
 //! operand, so two far accesses unordered by the chain could interleave their
 //! `ES` writes. Exit: a glued far-access node. Owner sdag-b. Review 2026-12-10.
 //!
-//! DEVIATE SD33: no `NodeUpdateListener`:
+//! SD33 (structural, no cost): the pin's `NodeUpdateListener` watches the DAG
+//! mutate in place. Our arena DAG deletes no node, so
 //! [`SelectionDAG::replace_all_uses_with`] returns what it did to each user
-//! ([`Rauw`]). Nodes replaced stay in the arena with no users (no
-//! `RemoveDeadNodes`). Exit: none. Owner sdag-b. Review 2026-11-13.
+//! ([`Rauw`]) and replaced nodes stay in the arena with no users.
 //!
 //! # See also
 //! LLVM's `DAGTypeLegalizer::run`
@@ -3350,19 +3350,106 @@ impl<'a> TypeLegalizer<'a> {
         (lo, SDValue { node: hi.node, res: 0 })
     }
 
+    /// `TargetLowering::expandMUL_LOHI`
+    /// ([L8046](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/SelectionDAG/TargetLowering.cpp#L8046))
+    /// for `SMUL_LOHI` or `UMUL_LOHI` of the whole values with their halves
+    /// given, `OnlyLegalOrCustom`: the four quarters of the product, lowest
+    /// first, from the half's widening multiply (`UMUL_LOHI`/`SMUL_LOHI`, or
+    /// `MUL` with `MULHU`/`MULHS`); none when the half has neither.
+    ///
+    /// The `ADDC`/`ADDE` form is for a legal type and the type here is being
+    /// expanded, so the carry is `UADDO_CARRY`.
+    fn expand_mul_lohi(
+        &mut self,
+        signed: bool,
+        lhs: SDValue,
+        rhs: SDValue,
+        half: EVT,
+        (ll, lh): (SDValue, SDValue),
+        (rl, rh): (SDValue, SDValue),
+    ) -> Option<[SDValue; 4]> {
+        let vt = self.dag.value_type(lhs);
+        let legal = |this: &Self, op: ISD| this.tli.is_operation_legal_or_custom(op, half);
+        let (has_mulhs, has_mulhu) = (legal(self, ISD::MulHS), legal(self, ISD::MulHU));
+        let (has_smul_lohi, has_umul_lohi) = (legal(self, ISD::SMulLoHi), legal(self, ISD::UMulLoHi));
+        if !has_mulhu && !has_mulhs && !has_umul_lohi && !has_smul_lohi {
+            return None;
+        }
+        let make = |this: &mut Self, signed: bool, l: SDValue, r: SDValue| -> Option<(SDValue, SDValue)> {
+            if (signed && has_smul_lohi) || (!signed && has_umul_lohi) {
+                let op = if signed { ISD::SMulLoHi } else { ISD::UMulLoHi };
+                let both = this.dag.get_node_multi(op, &[half, half], &[l, r]);
+                return Some((both, SDValue { node: both.node, res: 1 }));
+            }
+            if (signed && has_mulhs) || (!signed && has_mulhu) {
+                let high = if signed { ISD::MulHS } else { ISD::MulHU };
+                return Some((this.dag.get_node(ISD::Mul, half, &[l, r]), this.dag.get_node(high, half, &[l, r])));
+            }
+            None
+        };
+        let (outer, inner) = (vt.size_in_bits(), half.size_in_bits());
+        let high_mask = super::fold::mask(outer) & !super::fold::mask(inner);
+        let zero = self.dag.get_constant(0, half);
+        if super::known_bits::masked_value_is_zero(self.dag, lhs, high_mask)
+            && super::known_bits::masked_value_is_zero(self.dag, rhs, high_mask)
+            && let Some((lo, hi)) = make(self, false, ll, rl)
+        {
+            // The inputs are both zero-extended.
+            return Some([lo, hi, zero, zero]);
+        }
+        let shift = self.shift_const(u128::from(outer - inner), vt);
+        let merge = |this: &mut Self, lo: SDValue, hi: SDValue| {
+            let lo = this.dag.get_node(ISD::ZeroExtend, vt, &[lo]);
+            let hi = this.dag.get_node(ISD::ZeroExtend, vt, &[hi]);
+            let hi = this.dag.get_node(ISD::Shl, vt, &[hi, shift]);
+            this.dag.get_node(ISD::Or, vt, &[lo, hi])
+        };
+        let (first, hi) = make(self, false, ll, rl)?;
+        let next = self.dag.get_node(ISD::ZeroExtend, vt, &[hi]);
+        let (lo, hi) = make(self, false, ll, rh)?;
+        // The add part of a multiply-add of half-sized operands: it cannot
+        // overflow.
+        let merged = merge(self, lo, hi);
+        let next = self.dag.get_node(ISD::Add, vt, &[next, merged]);
+        let (lo, hi) = make(self, false, lh, rl)?;
+        let bool_vt = self.tli.types.set_cc_result_type(vt);
+        let no_carry = self.dag.get_constant(0, bool_vt);
+        let merged = merge(self, lo, hi);
+        let next = self.dag.get_node_multi(ISD::UAddOCarry, &[vt, bool_vt], &[next, merged, no_carry]);
+        let carry = SDValue { node: next.node, res: 1 };
+        let second = self.dag.get_node(ISD::Truncate, half, &[next]);
+        let next = self.dag.get_node(ISD::Srl, vt, &[next, shift]);
+        let (lo, hi) = make(self, signed, lh, rh)?;
+        let hi = self.dag.get_node_multi(ISD::UAddOCarry, &[half, bool_vt], &[hi, zero, carry]);
+        let hi = SDValue { node: hi.node, res: 0 };
+        let merged = merge(self, lo, hi);
+        let mut next = self.dag.get_node(ISD::Add, vt, &[next, merged]);
+        if signed {
+            // The high halves are signed: take back the other factor's low
+            // half where one is negative.
+            let bool_half = self.tli.types.set_cc_result_type(half);
+            for (sign, factor) in [(lh, rl), (rh, ll)] {
+                let wide = self.dag.get_node(ISD::ZeroExtend, vt, &[factor]);
+                let taken = self.dag.get_node(ISD::Sub, vt, &[next, wide]);
+                let negative = self.dag.get_setcc(bool_half, sign, zero, CondCode::SetLt);
+                next = self.dag.get_select(vt, negative, taken, next);
+            }
+        }
+        let third = self.dag.get_node(ISD::Truncate, half, &[next]);
+        let next = self.dag.get_node(ISD::Srl, vt, &[next, shift]);
+        let fourth = self.dag.get_node(ISD::Truncate, half, &[next]);
+        Some([first, second, third, fourth])
+    }
+
     /// `ExpandIntRes_MULFIX`: the product of the whole values as four
     /// half-width pieces, shifted right by the scale, and for the saturating
     /// forms clamped by the bits above the result.
     ///
-    /// DEVIATE SD103: the pieces come from `forceExpandMultiply`, never
-    /// `expandMUL_LOHI` (which uses a legal `UMUL_LOHI` of the half when there
-    /// is one): the same value, more instructions. Exit: translate
-    /// `expandMUL_LOHI`. Owner sdag-a. Review 2026-11-27.
+    /// The pieces come from `expandMUL_LOHI` over the operands' halves where
+    /// the half has a widening multiply, else `forceExpandWideMUL`.
     ///
-    /// DEVIATE SD104: an unsigned scale above a half shifts `HH`, where the
-    /// pin shifts `HL` (its own comment says `HH`; upstream main fixed it):
-    /// bits `64 + scale` and up of the product lie in `HH`. Exit: the next
-    /// pin bump. Owner sdag-a. Review 2026-11-27.
+    /// An unsigned scale above a half shifts `HH`: bits `64 + scale` and up of
+    /// the product lie there.
     fn expand_mulfix(
         &mut self,
         value: SDValue,
@@ -3403,10 +3490,18 @@ impl<'a> TypeLegalizer<'a> {
             return self.split_integer(result, half);
         }
 
-        let (low, high) = super::expand_fixed::force_expand_multiply(self.dag, signed, lhs, rhs);
-        let (p0, p1) = self.split_integer(low, half);
-        let (p2, p3) = self.split_integer(high, half);
-        let pieces = [p0, p1, p2, p3];
+        let (left, right) = (self.expanded_integer(lhs), self.expanded_integer(rhs));
+        let masked_halves = self.tli.mulfix_masked_halves(self.dag.config().opt_size);
+        let lohi = if masked_halves { None } else { self.expand_mul_lohi(signed, lhs, rhs, half, left, right) };
+        let pieces = match lohi {
+            Some(pieces) => pieces,
+            None => {
+                let (low, high) = super::expand_fixed::force_expand_multiply(self.dag, signed, lhs, rhs);
+                let (p0, p1) = self.split_integer(low, half);
+                let (p2, p3) = self.split_integer(high, half);
+                [p0, p1, p2, p3]
+            }
+        };
 
         // Shift right by the scale: two funnel shifts pick the result's
         // halves, none when the scale is a whole number of pieces.
@@ -3978,18 +4073,12 @@ impl<'a> TypeLegalizer<'a> {
             }
         }
         let wide = self.dag.constant(divisor_hi) != Some(0);
-        // DEVIATE DIVREM-HELPER (owner x86-m32, exit 2026-12-31; measured #7614
-        // 2026-11-07: predicted -50k clk, unmeasured: measure or retire; owner
-        // m64b, decide by 2026-12-27, card
-        // docs/working/divrem-helper-card-2026-12-15.md; measured #7614
-        // 2026-11-07: predicted -50k clk, unmeasured: measure or retire; owner
-        // m64b, decide by 2026-12-27; the pin's `useDivRem` for a
-        // target whose routine makes both, e.g. ARM's
-        // `__aeabi_uldivmod`; the pin's x86 has none for i64): the quotient and
-        // the remainder of the same operands are one call of the routine, which
-        // returns both. Measured 2026-11-30 on m32 DOS, 5 programs, 18 cells:
-        // ours is -30..-137 B and -22..-50% clocks against two calls, no cell
-        // worse.
+        // DEVIATE DIVREM-HELPER (owner x86-m32, exit 2027-03-31): the quotient
+        // and the remainder of the same operands are one call of the routine,
+        // which returns both; the pin has this (`useDivRem`) for a target whose
+        // routine makes both (ARM's `__aeabi_uldivmod`), not for x86's `i64`.
+        // Measured 2026-12-29, two calls, m32 DOS: x_ll_div +77.5% clocks (-Os
+        // +93.7%) and x_int64_division +28 to +29%, +148 to +175 B over both.
         let sibling = match op {
             ISD::UDiv => ISD::URem,
             ISD::URem => ISD::UDiv,
@@ -4823,9 +4912,8 @@ impl<'a> TypeLegalizer<'a> {
             // The scale of a fixed-point multiply is an `i32`
             // constant whatever the operands' width. `PromoteIntOp_FIX` zero
             // extends it; where `i32` is expanded the low half carries it.
-            // DEVIATE SD602 (owner z80, exit 2027-06-28 or the pin's own case):
-            // `ExpandIntegerOperand` has no case for it at d1106deb71cc (read
-            // 2026-12-28), so a 16-bit target dies on `llvm.smul.fix.i16`.
+            // The pin's `ExpandIntegerOperand` has no case for it and dies on
+            // `llvm.smul.fix.i16` at a 16-bit target (d1106deb71cc).
             ISD::SMulFix | ISD::UMulFix | ISD::SMulFixSat | ISD::UMulFixSat if at == 2 => {
                 let (scale, _) = self.expanded_integer(self.dag.operand(node, 2));
                 let ops = [self.dag.operand(node, 0), self.dag.operand(node, 1), scale];

@@ -165,7 +165,7 @@ By file, from the return expressions (inferred). Pin lines in parentheses (llvm/
 | `combine` (keeps only `LastRunTracking`), `fold` | `CFGAnalyses`, `LastRunTracking` (InstCombine/InstructionCombining.cpp#L6287). For `combine` this is a wiring gap, not deliberate: it edits no block or edge, so `setPreservesCFG` applies. Fix by 10-21 (wiring), with a test, in `combine_pass.rs`; PR 1 need not wait (estimate, simplify-combine-wiring-2128) |
 | `jumpthreading` | `LazyValueInfo`, `DominatorTree`, `BranchProbability`, `BlockFrequency` (Scalar/JumpThreading.cpp#L3227) |
 | `simplifycfg`, `decide`, `switchlower` | `DominatorTree` (Scalar/SimplifyCFGPass.cpp#L389) when the pass asked for it |
-| `looprotate`, `loopunrollpass`, `simpleloopunswitch`, `loopdeletion`, `loopinterchange`, `trivialunswitch`, `loopsimplify`, `loopidioms`, `window` | `DominatorTree`, `LoopInfo`, `ScalarEvolution`, `MemorySSA` (llvm/lib/Analysis/LoopAnalysisManager.cpp#L141) |
+| `looprotate`, `loopunrollpass`, `simpleloopunswitch`, `loopdeletion`, `loopinterchange`, `trivialunswitch`, `loopsimplify`, `loopidiom`, `window` | `DominatorTree`, `LoopInfo`, `ScalarEvolution`, `MemorySSA` (llvm/lib/Analysis/LoopAnalysisManager.cpp#L141) |
 | `lsr_pass`, `rotate`, `floatloop`, `dfajumpthreading`, `merged` | by their LLVM counterpart; to read per pass in the audit PR |
 
 Already close to the pin: `earlycse` (Dominators, `MemorySsa` updated), `gvn`, `cvp`, `sccp`, `adce`, `bdce`, `indvars`, `lcssa`, `instsimplify`, `reassociate`: their sets differ from the pin's only by `Shape`, `Loops` or the pin's `LazyValueInfo`.

@@ -1456,10 +1456,9 @@ impl llrm_mir::passes::FunctionPass for MinMaxToSelects {
             layout: unit.layout,
             callees: outer.callees(),
         };
-        let before = unit.function.layout().iter().map(|&block| unit.function.iter_block(block).count()).sum::<usize>();
+        let before = unit.function.mark();
         min_max_to_selects(&env, unit.function);
-        let after = unit.function.layout().iter().map(|&block| unit.function.iter_block(block).count()).sum::<usize>();
-        if before == after { PreservedAnalyses::all() } else { PreservedAnalyses::none() }
+        if unit.function.mark() == before { PreservedAnalyses::all() } else { PreservedAnalyses::none() }
     }
 }
 
