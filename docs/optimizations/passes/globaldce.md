@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/globaldce.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/globaldce.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/globaldce.rs sha256:7950fe865262b8ff23b90f3f3948b2bde242d7a4e0e51036f79e7d1e3df08b37 -->
+<!-- src: crates/opt/llrm-transforms/src/globaldce.rs sha256:d0510f71e00f8c893a5ae256b8b85afe646cc4cdecca674cba063f7f6ec6f11e -->
 
 # globaldce
 
@@ -7,9 +7,9 @@ Delete the module's own bodies and variables that nothing live names.
 
 ## How it works
 A definition is a root when it is not deletable: a declaration, a global
-with external linkage, one the program exports (an entry point), or one
-named in `program.exports.kept`. Only internal and private definitions can
-be deleted, since no other module can name them.
+with external linkage, one the program exports (an entry point), or one the
+object's layout holds (`!llrm.kept`). Only internal and private definitions
+can be deleted, since no other module can name them.
 
 Liveness is a worklist from the roots. A live variable makes live every
 global its initializer names; a live function makes live every global named
@@ -41,7 +41,7 @@ one as a declaration with no name, which a later `Remove` deletes. The
 program analyses are invalidated by both.
 
 ## Example
-Before, with `@entered` an entry point and `@kept` in `exports.kept`:
+Before, with `@entered` in `!llrm.entries` and `@kept` in `!llrm.kept`:
 
 ```mir
 @table = internal global [2 x i16] [i16 1, i16 2]

@@ -75,9 +75,6 @@ registers = "watcall16"
 # defaults (its library is built with `-fsigned-char`), and it has none of Borland's names to undo: its header is empty.
 [frontend.abi.watcom]
 convention = "cdecl16"
-# Its start-up runs the initializers and finalizers laid between these markers; every Open Watcom object declares them in
-# order, and the linker lays segments out as it first meets them.
-bracketed_segments = ["XIB:XI:XIE", "YIB:YI:YIE"]
 flags = ["-mm", "-3", "-fpi87", "-fp3", "-ei", "-s", "-zl", "-zq", "-bt=dos", "-dLLRM_WATCOM_ABI"]
 cdecl = "cdecl16"
 registers = "watcall16"

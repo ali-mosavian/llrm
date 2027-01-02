@@ -274,7 +274,7 @@ fn through_the_pipeline(body: &str) -> String {
     );
     let mut module = parsed(&text);
     Program::lend(&mut module, std::rc::Rc::new(llrm_x86_m16::Dos::default()), |program| {
-        program.exports.entries.insert("main".to_owned());
+        crate::testing::entered(program, "main");
         crate::pipeline::applied(program, &crate::pipeline::Applied::default())
     })
     .and_then(|done| done)

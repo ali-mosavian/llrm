@@ -39,7 +39,7 @@ fn pipeline_runs(
             |program: &mut llrm_mir::program::Program| {
                 // Without an entry nothing is reachable, and no stage of the
                 // interprocedural step has a body to rerun.
-                program.exports.entries.insert("top".to_owned());
+                crate::testing::entered(program, "top");
                 crate::pipeline::applied(program, applied)
             },
         )
@@ -229,7 +229,7 @@ fn test_the_walks_promotion_mark_does_not_reach_the_printed_module() {
         &mut module,
         std::rc::Rc::new(llrm_x86_m16::Dos::pin_tuned()),
         |program: &mut llrm_mir::program::Program| {
-            program.exports.entries.insert("top".to_owned());
+            crate::testing::entered(program, "top");
             crate::pipeline::applied(
                 program,
                 &crate::pipeline::Applied { options: crate::pipeline::Options::speed(), ..Default::default() },
@@ -1078,7 +1078,7 @@ out:
         &mut module,
         std::rc::Rc::new(llrm_x86_m16::Dos::pin_tuned()),
         |program: &mut llrm_mir::program::Program| {
-            program.exports.entries.insert("outer".to_owned());
+            crate::testing::entered(program, "outer");
             let mut walk = crate::walk::Walk {
                 promote_rate: None,
                 rerun_unchanged: true,
@@ -4319,7 +4319,7 @@ b0:
         &mut module,
         std::rc::Rc::new(llrm_x86_m16::Dos { inline_levels: levels, ..llrm_x86_m16::Dos::pin_tuned() }),
         |program: &mut llrm_mir::program::Program| {
-            program.exports.entries.insert("top".to_owned());
+            crate::testing::entered(program, "top");
             crate::pipeline::applied(program, &applied)
         },
     )

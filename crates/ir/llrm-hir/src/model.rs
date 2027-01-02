@@ -864,6 +864,11 @@ pub struct Debug {
 }
 
 impl Function {
+    /// The name it links by.
+    pub fn linked(&self) -> &str {
+        self.symbol.as_deref().unwrap_or(&self.name)
+    }
+
     /// Python's seven-required-field construction with every default.
     pub fn new(
         id: i64,
@@ -977,13 +982,17 @@ pub struct Module {
     /// Each source line's BASIC line number, where a statement table
     /// reports one: (line, number).
     pub line_numbers: Vec<(i64, i64)>,
-    /// Symbols a linker is asked for though nothing names them, so that it
-    /// pulls in the library module that defines them: a start-up, an
-    /// argument parser.
-    pub requests: Vec<String>,
 }
 
 impl Module {
+    /// The name `name` links by, a function's or not.
+    pub fn linked<'a>(
+        &'a self,
+        name: &'a str,
+    ) -> &'a str {
+        self.functions.iter().find(|one| one.name == name).map_or(name, Function::linked)
+    }
+
     pub fn new(
         id: i64,
         name: &str,
@@ -1001,7 +1010,6 @@ impl Module {
             facts: Vec::new(),
             debug: None,
             line_numbers: Vec::new(),
-            requests: Vec::new(),
         }
     }
 
@@ -1252,13 +1260,6 @@ pub struct Program {
     /// The registers, by their 16-bit whole, a call keeps where no runtime
     /// contract says otherwise: the calling convention's.
     pub preserved: Vec<String>,
-    /// The segment of the constants the compiler makes; None: the default
-    /// data segment.
-    pub constant_segment: Option<String>,
-    /// Segments a linker lays out between two markers, as `BEGIN:MIDDLE:END`
-    /// (`XIB:XI:XIE`): a module with a MIDDLE declares the markers around it,
-    /// so that whichever object the linker meets first, they bracket it.
-    pub bracketed_segments: Vec<String>,
     /// Each procedure compares SP with the runtime's limit on entry: where
     /// `-fsanitize=stack` asks, never otherwise.
     pub stack_check: Option<StackCheck>,
@@ -1286,8 +1287,6 @@ impl Program {
             promises: RuntimePromises::default(),
             entries: Vec::new(),
             preserved: Vec::new(),
-            constant_segment: None,
-            bracketed_segments: Vec::new(),
             stack_check: None,
         }
     }

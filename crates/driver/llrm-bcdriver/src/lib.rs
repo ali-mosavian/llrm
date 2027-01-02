@@ -17,7 +17,6 @@ use llrm_codegen::abi::machine::Machine;
 use llrm_codegen::driver::basic;
 use llrm_codegen::hir::model::RuntimeProfile;
 use llrm_mir::GlobalId;
-use llrm_mir::program::SegmentLayout;
 use llrm_omf::module::{self as found_module, Family};
 use llrm_omf::omf::{self, Record};
 
@@ -47,11 +46,11 @@ pub fn program(program: &Program) -> Result<Vec<Vec<u8>>, String> {
         let found = found_module::of(&records).ok_or_else(|| format!("{name}: the module has no code segment"))?;
         parsed.push((name, records, found));
     }
-    let segments = llrm_bcobj::segments(program.machine, parsed.iter().map(|(_, _, found)| found));
+    let group = llrm_bcobj::data_group(parsed.iter().map(|(_, _, found)| found));
     parsed
         .iter()
         .map(|(name, records, found)| {
-            recompiled(records, found, &segments, program.machine, name).map_err(|why| format!("{name}: {why}"))
+            recompiled(records, found, &group, program.machine, name).map_err(|why| format!("{name}: {why}"))
         })
         .collect()
 }
@@ -73,18 +72,18 @@ fn on(cpu: &str) -> Machine {
     Machine { cpu: cpu.to_owned(), ..llrm_driver::m16_machine() }
 }
 
-/// One module of a program whose segments `layout` lays out, compiled again.
+/// One module of a program whose DGROUP is `group`, compiled again.
 fn recompiled(
     records: &[Rc<Record>],
     found: &found_module::Module,
-    layout: &SegmentLayout,
+    group: &llrm_bcobj::DataGroup,
     machine: &Machine,
     name: &str,
 ) -> Result<Vec<u8>, String> {
     let segments = omf::segments(records);
     let records = records.to_vec();
     let llrm_bcobj::Raised { module, runtime, placement, .. } =
-        llrm_bcobj::raise_in(found, machine, layout).map_err(|refusal| refusal.to_string())?;
+        llrm_bcobj::raise_in(found, machine, group).map_err(|refusal| refusal.to_string())?;
     let (code_segment, code, _) = omf::code_segment(&records).ok_or("the module has no code segment")?;
     let named = |id: GlobalId| module.global(id).name.owned().ok_or("an unnamed global");
     let mut symbols = BTreeMap::new();
@@ -122,7 +121,7 @@ fn recompiled(
         Family::Vbdos => RuntimeProfile::Vbdos,
         other => return Err(format!("a {other:?} object")),
     };
-    basic::lifted(module, runtime, &object, family, layout, &llrm_driver::m16_options(machine.clone()), name)
+    basic::lifted(module, runtime, &object, family, &llrm_driver::m16_options(machine.clone()), name)
 }
 
 /// Each data segment the object had, in its order, holding its objects in

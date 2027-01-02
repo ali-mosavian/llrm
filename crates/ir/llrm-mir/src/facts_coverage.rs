@@ -264,3 +264,23 @@ fn every_fact_is_shown_end_to_end_or_says_whose_reader_waits() {
     );
     assert_eq!(wrong, Vec::<String>::new());
 }
+
+/// A module compiled with `-fsanitize=stack` did not read back: no list of the
+/// parser's had `stackcheck`.
+#[test]
+fn a_flag_stated_of_a_routine_or_a_pointer_reads_back() {
+    use crate::facts::Kind;
+    for (key, _) in COVERAGE {
+        let kinds = Fact::flag(key).map_or(&[][..], Fact::kinds);
+        for (kind, text) in [
+            (Kind::Callable, format!("declare void @f() {key}\n")),
+            (Kind::Param, format!("declare void @f(ptr {key})\n")),
+            (Kind::Operand, format!("declare void @f(ptr {key})\n")),
+        ] {
+            if kinds.contains(&kind) {
+                let module = crate::parse::module(&text).unwrap_or_else(|error| panic!("{text}{error}"));
+                assert!(crate::print::module(&module).contains(key), "{text}");
+            }
+        }
+    }
+}

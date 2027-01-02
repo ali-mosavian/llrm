@@ -92,6 +92,64 @@ fn test_the_stack_base_is_the_one_start_links() {
     );
 }
 
+/// The link compiles a saved module in place of the source. What stood beside
+/// it was lost: the segment of `table`, the symbols of the functions, the
+/// registers a call keeps and the runtime's stack check.
+#[test]
+fn a_saved_module_compiles_to_the_object_its_source_does() {
+    use crate::compile::{assembled, finished, object, public};
+    use crate::test_nib_frontend as nib;
+
+    let source = "huge var table: i32[30000] = [0] * 30000\nvar near: i16[4] = [1, 2, 3, 4]\n\n\
+        @noipa\nfn down(n: i16) -> i16:\n    if n == 0:\n        return near[1]\n    return n - down(n - 1)\n\n\
+        @export(\"cdecl16\")\nfn fill(n: i16) -> i16:\n    for i in 0..30000:\n        table[i] = i32(i) + 5\n    \
+        return down(n) + i16(table[n])\n\nfn main() -> i16:\n    print(fill(3))\n    return 0\n";
+    let directory = tempfile::tempdir().unwrap();
+    let path = nib::written(&directory, "saved.nib", source);
+    let mut program = nib::parsed(&path);
+    program.stack_check = Some(crate::real_mode().os.stack);
+    let os = crate::real_mode().os;
+    for options in [nib::level("Os"), nib::O2()] {
+        let named = public(&program, Some("main")).unwrap();
+        let (emitted, _) = llrm_codegen::driver::emitted(&named, &options).unwrap();
+        let saved = llrm_mir::parse::module(&llrm_mir::print::module(&emitted.modules[0])).expect("reads back");
+        let resumed = llrm_codegen::driver::resumed(vec![saved], &options).unwrap();
+        let bytes = |module| {
+            let layout = llrm_codegen::backend::objbuild::CodeLayout::OneSegment;
+            let objects = llrm_target::Target::objects(&llrm_x86_m16::M16);
+            object(&module, &path, layout, llrm_target::object::Format::Omf, objects).unwrap()
+        };
+        let direct = assembled(&program, "main", &options, &os).unwrap();
+        let text = llrm_codegen::backend::masm::text(&direct).unwrap();
+        for name in ["saved_table_HUGE", "$var_table", "_down", "fill", os.stack.handler.as_str()] {
+            assert!(text.contains(name), "premise: the listing names {name}\n{text}");
+        }
+        let through = finished(resumed, &named.modules[0].name, &options, &os).unwrap();
+        assert_eq!(llrm_codegen::backend::masm::text(&through).unwrap(), text);
+        let (direct, through) = (bytes(direct), bytes(through));
+        assert!(direct == through, "{} and {} bytes", direct.len(), through.len());
+    }
+}
+
+/// `-fno-inline=` names a function as the source does; the module names it
+/// `_half`, as the object does.
+#[test]
+fn a_function_kept_from_inlining_is_named_as_its_source_names_it() {
+    use crate::test_nib_frontend as nib;
+
+    let source = "fn half(n: i16) -> i16:\n    return n // 2\n\n@export(\"cdecl16\")\nfn twice(n: i16) -> i16:\n    \
+        return half(n) + 1\n\nfn main() -> i16:\n    return twice(3)\n";
+    let directory = tempfile::tempdir().unwrap();
+    let program = nib::parsed(&nib::written(&directory, "kept.nib", source));
+    let inlined = nib::O2();
+    let mut kept = nib::O2();
+    kept.no_inline = vec!["half".to_owned()];
+    assert!(!nib::listing(&program, "main", &inlined).contains("_half proc"), "premise: -O2 inlines it");
+    assert!(nib::listing(&program, "main", &kept).contains("_half proc"));
+    kept.no_inline = vec!["third".to_owned()];
+    assert!(crate::compile::assembled(&program, "main", &kept, &crate::real_mode().os).is_err());
+}
+
 /// The listing's innermost loops, each as the lines from the label a later
 /// jump goes back to through that jump, any with no call in them.
 fn _innermost_loops(function: &str) -> Vec<Vec<&str>> {

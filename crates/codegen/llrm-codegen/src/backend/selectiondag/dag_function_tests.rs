@@ -1775,7 +1775,6 @@ define cc 1000 void @f(i16 %a, i16 %b) {
     let module = crate::testing::module(ir).expect("parses");
     let abi = crate::abi::qb::HirAbi {
         runtime: crate::hir::model::RuntimeProfile::Qb45,
-        objects: Default::default(),
         preserved: Default::default(),
         stack_check: None,
         hosted: false,

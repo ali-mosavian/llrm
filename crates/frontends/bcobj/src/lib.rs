@@ -26,7 +26,7 @@ pub mod runtime;
 pub mod sites;
 pub mod tags;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub use llrm_hir::mir::RUNTIME;
 pub use llrm_omf as objectfile;
@@ -38,8 +38,6 @@ pub fn segment(spaces: &llrm_mir::spaces::Spaces) -> u32 {
     spaces.segment.expect("a BC object's target has selectors")
 }
 
-use llrm_mir::datalayout::DataLayout;
-use llrm_mir::program::SegmentLayout;
 use llrm_mir::{GlobalId, GlobalKind, Linkage, Module, Type};
 use llrm_target::machine::Machine;
 
@@ -103,16 +101,16 @@ pub fn raise(
     found: &found_module::Module,
     machine: &Machine,
 ) -> Result<Raised, Refusal> {
-    raise_in(found, machine, &segments(machine, [found]))
+    raise_in(found, machine, &data_group([found]))
 }
 
-/// `raise`, the module one of a program whose segments `segments` lays out.
+/// `raise`, the module one of a program whose DGROUP is `group`.
 pub fn raise_in(
     found: &found_module::Module,
     machine: &Machine,
-    segments: &SegmentLayout,
+    group: &DataGroup,
 ) -> Result<Raised, Refusal> {
-    let raised = raise_each_in(found, machine, segments)?;
+    let raised = raise_each_in(found, machine, group)?;
     let refused = raised.refusals().next();
     match refused {
         Some(refusal) => Err(refusal),
@@ -120,25 +118,29 @@ pub fn raise_in(
     }
 }
 
-/// The segments of the program `modules` are, as LINK lays them out: DGROUP
-/// what any module's GRPDEF puts there, COMMON what any combines so, by
-/// name; BC's code runs with SS = DS.
-pub fn segments<'m>(
-    machine: &Machine,
-    modules: impl IntoIterator<Item = &'m found_module::Module>,
-) -> SegmentLayout {
-    let mut layout = SegmentLayout::of(&DataLayout::parse(&machine.layout().datalayout).expect("the target's layout"));
+/// DGROUP as LINK builds it, by segment name: its members, and those of
+/// them that are COMMON.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct DataGroup {
+    pub members: Vec<String>,
+    pub common: BTreeSet<String>,
+}
+
+/// The DGROUP of the program `modules` are: what any module's GRPDEF puts
+/// there, COMMON what any combines so.
+pub fn data_group<'m>(modules: impl IntoIterator<Item = &'m found_module::Module>) -> DataGroup {
+    let mut group = DataGroup::default();
     for found in modules {
         let named = omf::segments(&found.records);
         let name = |index: &i64| named.get(*index as usize).cloned().flatten().map(|(name, _)| name);
         for member in found.dgroup.members.iter().filter_map(name) {
-            if !layout.data_group.members.contains(&member) {
-                layout.data_group.members.push(member);
+            if !group.members.contains(&member) {
+                group.members.push(member);
             }
         }
-        layout.data_group.common.extend(found.dgroup.shared.iter().filter_map(name));
+        group.common.extend(found.dgroup.shared.iter().filter_map(name));
     }
-    layout
+    group
 }
 
 /// The bytes below BP the runtime's frame header takes.
@@ -170,15 +172,14 @@ pub fn raise_each(
     found: &found_module::Module,
     machine: &Machine,
 ) -> Result<Raised, Refusal> {
-    raise_each_in(found, machine, &segments(machine, [found]))
+    raise_each_in(found, machine, &data_group([found]))
 }
 
-/// `raise_each`, the module one of a program whose segments `segments`
-/// lays out.
+/// `raise_each`, the module one of a program whose DGROUP is `group`.
 pub fn raise_each_in(
     found: &found_module::Module,
     machine: &Machine,
-    segments: &SegmentLayout,
+    group: &DataGroup,
 ) -> Result<Raised, Refusal> {
     let module_refusal = |reason: String| Refusal { function: MODULE.to_owned(), reason };
     let facts = Facts::new(found, machine).map_err(module_refusal)?;
@@ -258,7 +259,7 @@ pub fn raise_each_in(
         functions.push((index, name, global));
     }
     let objects =
-        Objects::build(&Carving::of(&facts, segments), found, &mut module, facts.spaces).map_err(module_refusal)?;
+        Objects::build(&Carving::of(&facts, group), found, &mut module, facts.spaces).map_err(module_refusal)?;
     let interfaces = runtime::interfaces(&facts);
     let callees = runtime::declare(&facts, &mut module, &interfaces);
     intrinsics.extend(access::declare(&facts, &mut module).map(|one| (access::declared(), one)));
