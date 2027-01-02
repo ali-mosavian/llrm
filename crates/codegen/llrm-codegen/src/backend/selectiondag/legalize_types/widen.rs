@@ -436,6 +436,21 @@ impl TypeLegalizer<'_> {
                 self.dag.get_node(ISD::InsertVectorElt, widen_vt, &[vector, element, index])
             }
             ISD::Load => self.widen_load(value).ok_or_else(|| unsupported("widen load"))?,
+            // `getCopyFromPartsVector`: the register is read as the widened
+            // vector it holds, a call's result among them
+            ISD::CopyFromReg => {
+                let mut values = self.dag.node(value).values.clone();
+                values[0] = widen_vt;
+                let mut ops = self.dag.node(value).ops.clone();
+                if let NodeData::PhysReg(reg) = self.dag.node(ops[1]).data {
+                    ops[1] = self.dag.get_phys_register(widen_vt, reg);
+                }
+                let wide = self.dag.get_node_multi(ISD::CopyFromReg, &values, &ops);
+                for res in 1..values.len() as u8 {
+                    self.replace_value_with(SDValue { node: value.node, res }, SDValue { node: wide.node, res });
+                }
+                wide
+            }
             // `WidenVecRes_BinaryCanTrap`: the undefined lanes of a division
             // would trap, so only the original lanes are divided: each as a
             // scalar (no target has a vector divide for the pin's chunks to
@@ -887,6 +902,14 @@ impl TypeLegalizer<'_> {
                     let flags = self.dag.node(node).flags;
                     self.dag.get_node_flags(op, self.dag.value_type(node), &[padded], flags)
                 }
+            }
+            // `getCopyToPartsVector`: the register holds the widened vector,
+            // the value its low lanes
+            ISD::CopyToReg if at == 2 => {
+                let mut ops = self.dag.node(node).ops.clone();
+                ops[2] = self.widened_vector(ops[2]);
+                let updated = self.dag.update_node_operands(n, &ops);
+                SDValue { node: updated, res: 0 }
             }
             _ => return Err(unsupported("widen operand")),
         };
