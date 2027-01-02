@@ -655,6 +655,29 @@ pub trait CombineHooks {
         false
     }
 
+    /// Whether the average `op` of two values, of the type `vt` the target has
+    /// no node for, is made of the narrow values' bits (`expandAVG`) and not
+    /// left the halved sum it is in the source.
+    ///
+    /// DEVIATE AVG-SUM (owner 6502, exit 2027-03-31): the pin always forms
+    /// the node, and `expandAVG` makes it of the bits, or of a sum twice as
+    /// wide where that type is legal and truncates free. A target answers false
+    /// where the plain sum is smaller: its carry shifts back in, or a wider
+    /// register holds it. An unsigned average rounded down,
+    /// 2026-12-29, the pin's form against this: x86-32 -Os 20/18 B and -O2
+    /// 19/18, m68k bytes and words 24/18 B, z80 words 19/12 instructions, 6502
+    /// words +5 B of object, wasm32 +3 B. No program of `tests/run/c` before
+    /// `averages.c`, nor of QB, differs.
+    /// Exit: each target selects the node as an add and a rotate through
+    /// the carry, as the 6502 does at 8 bits.
+    fn averages_by_bits(
+        &self,
+        _op: ISD,
+        _vt: EVT,
+    ) -> bool {
+        true
+    }
+
     /// `isTruncateFree(wide, narrow) && isZExtFree(narrow, wide)`: the casts
     /// `ShrinkDemandedOp` and the shift narrowings of `SimplifyDemandedBits`
     /// need to run an operation at the narrower type. X86 has them only from
@@ -1391,6 +1414,7 @@ impl<'a, H: CombineHooks> DagCombiner<'a, H> {
             ISD::SMin | ISD::SMax | ISD::UMin | ISD::UMax => {
                 self.visit_iminmax(node).or_else(|| self.simplify_demanded(node))
             }
+            ISD::AvgFloorS | ISD::AvgFloorU | ISD::AvgCeilS | ISD::AvgCeilU => self.visit_avg(node),
             ISD::BitReverse => self.visit_bitreverse(node),
             ISD::SDiv => self.visit_sdiv(node),
             ISD::UDiv => self.visit_udiv(node).or_else(|| self.simplify_demanded(node)),

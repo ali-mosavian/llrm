@@ -1,6 +1,7 @@
 //! A byte stepped in its frame cell leaves the register it went through
 //! stale: nothing may read the register afterwards.
 
+use llrm_support::hash::HashMap;
 use llrm_z80::compile::text;
 use llrm_z80::driver::{Level, Request};
 
@@ -54,4 +55,51 @@ fn a_byte_stepped_in_its_cell_is_not_read_from_the_register() {
             assert!(!reads_a, "`{next}` reads a after `{line}` left it stale:\n{asm}");
         }
     }
+}
+
+/// The average of two longs by their bits (`expandAVG`): the reload of `a`'s
+/// high word before the `and` was dropped, as `de` held it since the one before
+/// the `xor`, and that one was folded into the `xor` (`xor a, -4(iy)`) for
+/// having one reader. `de` was never loaded, and 32 of the 162 signed
+/// averages of `tests/run/c/averages.c` were wrong.
+#[test]
+fn a_reload_a_later_instruction_relies_on_is_not_folded_away() {
+    let ir = r#"target datalayout = "e-p:16:8-i16:8-i32:8-i64:8-f32:8-f64:8-a:8-n8:16-S8"
+define i32 @f(i32 %a, i32 %b) optsize {
+  %x = sext i32 %a to i64
+  %y = sext i32 %b to i64
+  %s = add nsw i64 %y, %x
+  %h = lshr i64 %s, 1
+  %r = trunc i64 %h to i32
+  ret i32 %r
+}
+"#;
+    let asm = text(ir, "f", 0, &Request::new(Level::Os)).expect("compiles");
+    // the frame cell each register was last loaded from
+    let mut held: HashMap<&str, &str> = HashMap::default();
+    let (mut differ, mut common) = (Vec::new(), Vec::new());
+    for line in asm.lines().map(str::trim) {
+        let Some((name, operands)) = line.split_once(' ') else { continue };
+        match (name, operands.split_once(", ")) {
+            ("ld", Some((to, from))) if from.ends_with(')') => _ = held.insert(to, from),
+            ("ld", Some((to, _))) => _ = held.remove(to),
+            ("pop", _) => held.retain(|register, _| !operands.contains(*register)),
+            ("xor", Some((_, value))) => differ.extend(cell_of(&held, value)),
+            ("and", Some((_, value))) => common.extend(cell_of(&held, value)),
+            _ => {}
+        }
+    }
+    assert!(!differ.is_empty(), "no `xor` reads a frame cell:\n{asm}");
+    for cell in differ {
+        assert!(common.contains(&cell), "the `and` of {cell}'s byte does not read it:\n{asm}");
+    }
+}
+
+/// The frame cell an operand's byte is from: itself, or the one its register
+/// holds.
+fn cell_of<'a>(
+    held: &HashMap<&str, &'a str>,
+    operand: &'a str,
+) -> Option<&'a str> {
+    if operand.ends_with(')') { Some(operand) } else { held.get(operand).copied() }
 }

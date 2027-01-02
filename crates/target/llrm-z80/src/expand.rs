@@ -2074,25 +2074,30 @@ impl Printer<'_> {
     /// cell as its operand (`sub a, d(ix)`) and the reload goes. The same for a
     /// `RELOAD16` and the `and`/`or`/`xor` of words that reads the pair, byte
     /// by byte.
+    ///
+    /// Nothing else reads the register, whatever value the allocator put there:
+    /// a reload `remove_redundant_slot_accesses` dropped leaves its readers to
+    /// the register this one loads.
     fn reload_is_operand(
         &self,
         reload: &Inst,
         rest: &[Inst],
     ) -> bool {
-        let (Some(Operand::Def(Reg::Virt(loaded))), Some(next)) = (reload.operands.first(), rest.first()) else {
+        let (Some(Operand::Def(loaded)), Some((next, tail))) = (reload.operands.first(), rest.split_first()) else {
             return false;
         };
+        let register = self.physical(*loaded);
+        let holds = |operand: Option<&Operand>, kept: fn(&Operand) -> Option<Reg>| {
+            operand.and_then(kept).is_some_and(|reg| self.physical(reg) == register)
+        };
+        let read = |operand: &Operand| if let Operand::Use(reg) = operand { Some(*reg) } else { None };
+        let made = |operand: &Operand| if let Operand::Def(reg) = operand { Some(*reg) } else { None };
         matches!(
             next.kind,
             Kind::Op("ADD8r" | "SUB8r" | "AND8r" | "OR8r" | "XOR8r" | "CP8r" | "AND16" | "OR16" | "XOR16")
-        ) && matches!(
-            next.operands.get(2),
-            Some(Operand::Use(Reg::Virt(v))) if v == loaded
-        ) && self.reads.get(loaded) == Some(&1)
-            && !matches!(
-                next.operands.get(1),
-                Some(Operand::Use(Reg::Virt(v))) if v == loaded
-            )
+        ) && holds(next.operands.get(2), read)
+            && !holds(next.operands.get(1), read)
+            && (holds(next.operands.first(), made) || self.byte_unused_after_taking(register, tail, 1))
     }
 
     /// `d(ix)` for byte `extra` of frame object `index`.

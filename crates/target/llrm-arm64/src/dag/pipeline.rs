@@ -465,6 +465,14 @@ impl CombineHooks for Aarch64Lowering {
 }
 
 impl LegalizeHooks for Aarch64Lowering {
+    fn is_truncate_free(
+        &self,
+        from: EVT,
+        to: EVT,
+    ) -> bool {
+        CombineHooks::is_truncate_free(self, from, to)
+    }
+
     fn stack_pointer(&self) -> Option<(llrm_lir::registers::RegId, u64)> {
         Some((crate::reg::SP, 16))
     }

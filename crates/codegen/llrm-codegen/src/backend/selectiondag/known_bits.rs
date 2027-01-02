@@ -613,6 +613,10 @@ fn walk(
         ISD::SRem => binary(operand(0), operand(1), Bits::srem),
         ISD::SMax => binary(operand(0), operand(1), Bits::smax),
         ISD::SMin => binary(operand(0), operand(1), Bits::smin),
+        ISD::AvgFloorS => binary(operand(0), operand(1), Bits::avg_floor_s),
+        ISD::AvgFloorU => binary(operand(0), operand(1), Bits::avg_floor_u),
+        ISD::AvgCeilS => binary(operand(0), operand(1), Bits::avg_ceil_s),
+        ISD::AvgCeilU => binary(operand(0), operand(1), Bits::avg_ceil_u),
         ISD::BSwap | ISD::BitReverse => {
             let inner = operand(0);
             let flip = |v: u128| {
@@ -638,6 +642,30 @@ pub fn masked_value_is_zero(
     bits: u128,
 ) -> bool {
     known_bits(dag, value).zero & bits == bits
+}
+
+/// `willNotOverflowAdd`: `computeOverflowForSignedAdd` or
+/// `computeOverflowForUnsignedAdd` says never.
+pub fn will_not_overflow_add(
+    dag: &SelectionDAG,
+    signed: bool,
+    lhs: SDValue,
+    rhs: SDValue,
+) -> bool {
+    if dag.constant(rhs) == Some(0) {
+        return true;
+    }
+    if signed {
+        return num_sign_bits(dag, lhs) > 1 && num_sign_bits(dag, rhs) > 1;
+    }
+    let largest = |value| known_bits(dag, value).max_value();
+    let (left, right) = (largest(lhs), largest(rhs));
+    // mulhi + 1 never overflow
+    let high_product = |value: SDValue| dag.opcode(value) == ISD::UMulLoHi && value.res == 1;
+    if (high_product(lhs) && right < 2) || (high_product(rhs) && left < 2) {
+        return true;
+    }
+    left.checked_add(right).is_some_and(|sum| sum <= mask(scalar_bits(dag.value_type(lhs))))
 }
 
 /// `ComputeNumSignBits`, from the sign extension and the known bits.
@@ -777,7 +805,7 @@ fn num_sign_bits_at(
             let (left, right) = (signs(2), signs(3));
             return if left == 1 { 1 } else { left.min(right) };
         }
-        ISD::UMin | ISD::UMax => {
+        ISD::UMin | ISD::UMax | ISD::AvgFloorS | ISD::AvgCeilS => {
             let left = signs(0);
             return if left == 1 { 1 } else { left.min(signs(1)) };
         }

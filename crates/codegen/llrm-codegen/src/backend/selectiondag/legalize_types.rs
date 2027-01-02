@@ -40,7 +40,6 @@
 use llrm_mir::datalayout::F80Image;
 use llrm_mir::hash::HashSet;
 use llrm_sdag::actions::Action;
-use llrm_sdag::lowering::ShiftAmount;
 use llrm_support::hash::HashMap;
 
 use super::actions::TargetLowering;
@@ -136,11 +135,7 @@ impl<'a> TypeLegalizer<'a> {
         &self,
         vt: EVT,
     ) -> EVT {
-        match self.tli.types.shift_amount() {
-            ShiftAmount::I8 => EVT::I8,
-            ShiftAmount::ByValue => vt,
-            ShiftAmount::Fixed(fixed) => EVT::Simple(fixed),
-        }
+        self.tli.types.shift_amount_type(vt)
     }
 
     pub fn new(
@@ -1351,11 +1346,19 @@ impl<'a> TypeLegalizer<'a> {
                 let wide = self.dag.value_type(lhs);
                 self.dag.get_node(op, wide, &[lhs, rhs])
             }
-            op @ (ISD::SDiv | ISD::SRem | ISD::UDiv | ISD::URem) => {
-                // `PromoteIntRes_SDIV/UDIV`: both operands extended in the
-                // register, signed for a signed divide, zero
-                // for an unsigned one.
-                let signed = matches!(op, ISD::SDiv | ISD::SRem);
+            op @ (ISD::SDiv
+            | ISD::SRem
+            | ISD::UDiv
+            | ISD::URem
+            | ISD::AvgFloorS
+            | ISD::AvgCeilS
+            | ISD::AvgFloorU
+            | ISD::AvgCeilU) => {
+                // `PromoteIntRes_SExtIntBinOp` and
+                // `PromoteIntRes_ZExtIntBinOp`: both operands
+                // extended in the register, signed for a signed
+                // operation, zero for an unsigned one.
+                let signed = matches!(op, ISD::SDiv | ISD::SRem | ISD::AvgFloorS | ISD::AvgCeilS);
                 let mut extended = Vec::with_capacity(2);
                 for at in 0..2 {
                     let operand = self.dag.operand(value, at);
@@ -2668,6 +2671,13 @@ impl<'a> TypeLegalizer<'a> {
             ISD::SAddSat | ISD::UAddSat | ISD::SSubSat | ISD::USubSat => {
                 // `ExpandIntRes_ADDSUBSAT`.
                 let expanded = super::expand_sat::expand_add_sub_sat(self.dag, self.tli, value);
+                self.split_integer(expanded, half)
+            }
+            ISD::AvgFloorS | ISD::AvgFloorU | ISD::AvgCeilS | ISD::AvgCeilU => {
+                // `ExpandIntRes_AVG`.
+                let hooks = self.hooks.as_deref();
+                let free = |from, to| hooks.is_some_and(|hooks| hooks.is_truncate_free(from, to));
+                let expanded = super::expand_avg::expand_avg(self.dag, self.tli, free, value);
                 self.split_integer(expanded, half)
             }
             ISD::UMulO => self.expand_umulo(value, half),
