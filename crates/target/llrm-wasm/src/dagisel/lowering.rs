@@ -109,6 +109,8 @@ pub fn target_lowering(
     set(&[FrameIndex], &words, Action::Custom);
     set(&[BrCC, SelectCC], &words, Action::Expand);
     // No floating-point truncating stores (WebAssemblyISelLowering.cpp#L405).
+    // No floating-point extending loads (WebAssemblyISelLowering.cpp#L404).
+    tl.set_load_ext_action(LoadExt::ExtLoad, MVT::F64, MVT::F32, Action::Expand);
     tl.set_trunc_store_action(MVT::F64, MVT::F32, Action::Expand);
     for vt in [MVT::I1, MVT::I8, MVT::I16, MVT::I32, MVT::I64] {
         for ext in [LoadExt::ExtLoad, LoadExt::ZExtLoad, LoadExt::SExtLoad] {
