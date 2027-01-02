@@ -633,6 +633,16 @@ impl CombineHooks for X86Lowering<'_> {
         self.sext_load
     }
 
+    /// DEVIATE AVG-SUM: `add`, `adc 0` and a double shift are two instructions
+    /// fewer.
+    fn averages_by_bits(
+        &self,
+        op: ISD,
+        vt: EVT,
+    ) -> bool {
+        (op, vt) != (ISD::AvgFloorU, EVT::I32)
+    }
+
     /// `X86TargetLowering::isTruncateFree` (any narrowing of integers) and
     /// `isZExtFree` (i32 to i64 on x86-64).
     fn free_narrowing(
@@ -1073,6 +1083,14 @@ fn is_desirable_to_promote_op(
 }
 
 impl Hooks for X86Lowering<'_> {
+    fn is_truncate_free(
+        &self,
+        from: EVT,
+        to: EVT,
+    ) -> bool {
+        CombineHooks::is_truncate_free(self, from, to)
+    }
+
     fn calls_by_native_convention(&self) -> bool {
         true
     }

@@ -337,6 +337,16 @@ impl CombineHooks for Z80Combines {
         false
     }
 
+    /// DEVIATE AVG-SUM: `add hl` leaves the carry to shift in, but a sign to
+    /// extend costs more than the bits.
+    fn averages_by_bits(
+        &self,
+        op: ISD,
+        _vt: EVT,
+    ) -> bool {
+        matches!(op, ISD::AvgFloorS | ISD::AvgCeilS)
+    }
+
     /// `isTruncateFree` and `isZExtFree` for a pair or a long and its low
     /// byte or word: the narrow value is a lane of the wide one, and an
     /// any-extension leaves the high lanes unwritten. `ShrinkDemandedOp` then

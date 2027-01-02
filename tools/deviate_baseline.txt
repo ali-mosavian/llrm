@@ -401,8 +401,6 @@ SD534
 SD541 until 2027-01-31 owner m64
 SD544 until 2027-01-31 owner w9
 SD549
-SD600 until 2027-01-31 owner 6502
-SD601 until 2027-01-31 owner 6502
 SF1
 SF2
 SHL2

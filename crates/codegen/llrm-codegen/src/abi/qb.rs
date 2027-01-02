@@ -10,6 +10,7 @@ use llrm_lir::registers::RegId;
 
 use crate::abi::runtime::{self, Contract, Control};
 use crate::backend::assemble::Registers;
+use crate::hir::mir::family::Family;
 use crate::hir::model;
 use crate::support::hash::IndexMap;
 use crate::support::pyrepr::{self};
@@ -451,12 +452,10 @@ pub(crate) fn ordinary(
 }
 
 /// The ABI of the MIR a HIR program emits: a runtime routine linked by its
-/// own name and called by its contract, any other function by its
-/// frontend's object name.
+/// own name and called by its contract, any other function by the name the
+/// module gives it.
 pub struct HirAbi {
     pub runtime: model::RuntimeProfile,
-    /// Each function's object name, where it is not its HIR name.
-    pub objects: std::collections::BTreeMap<String, String>,
     /// The registers a call no runtime contract describes keeps.
     pub preserved: BTreeSet<runtime::Reg>,
     /// The runtime's stack limit and overflow handler, where the program checks
@@ -467,15 +466,15 @@ pub struct HirAbi {
 }
 
 impl HirAbi {
-    /// `program`'s calls: its runtime's, and its own by their symbols.
-    pub fn of(program: &model::Program) -> Result<Self, String> {
-        let functions = program.modules.iter().flat_map(|module| &module.functions);
+    /// The calls of `module`, which states its runtime and names each function
+    /// as the object does.
+    pub fn of(module: &llrm_mir::Module) -> Result<Self, String> {
+        let Family { runtime, hosted, preserved, stack_check } = Family::stated(module)?;
         Ok(Self {
-            runtime: program.runtime,
-            objects: functions.filter_map(|one| Some((one.name.clone(), one.symbol.clone()?))).collect(),
-            preserved: program.preserved.iter().map(|one| runtime::Reg::from_value(one)).collect::<Result<_, _>>()?,
-            stack_check: program.stack_check.clone(),
-            hosted: program.promises.hosted,
+            runtime,
+            preserved: preserved.iter().map(|one| runtime::Reg::from_value(one)).collect::<Result<_, _>>()?,
+            stack_check,
+            hosted,
         })
     }
 }
@@ -568,10 +567,7 @@ impl crate::backend::assemble::Abi for HirAbi {
         &self,
         name: &str,
     ) -> String {
-        match name.strip_prefix(crate::hir::mir::RUNTIME) {
-            Some(routine) => routine.to_owned(),
-            None => self.objects.get(name).cloned().unwrap_or_else(|| name.to_owned()),
-        }
+        name.strip_prefix(crate::hir::mir::RUNTIME).unwrap_or(name).to_owned()
     }
 }
 

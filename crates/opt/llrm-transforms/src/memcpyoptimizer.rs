@@ -478,16 +478,16 @@ fn try_merging_into_memset(
             // The memset goes before the first store of the gap, which then
             // overwrites what it cleared there: its pointer is made before.
             let first = found.first().map_or(after, |hole| hole.2);
-            let mut made_after_start = std::collections::BTreeSet::new();
-            let mut cursor = function.next_in_block(start);
-            while let Some(inst) = cursor.filter(|&inst| inst != first) {
-                made_after_start.insert(inst);
+            let mut made_from_first = std::collections::BTreeSet::new();
+            let mut cursor = Some(first);
+            while let Some(inst) = cursor {
+                made_from_first.insert(inst);
                 cursor = function.next_in_block(inst);
             }
             let ready = |range: &Range| {
                 !matches!(
                     range.start_ptr,
-                    Operand::Value(value) if matches!( function.value(value).def, llrm_mir::module::ValueDef::Instruction(def) if made_after_start.contains(&def))
+                    Operand::Value(value) if matches!( function.value(value).def, llrm_mir::module::ValueDef::Instruction(def) if made_from_first.contains(&def))
                 )
             };
             if !one.is_empty() && one.iter().all(ready) {

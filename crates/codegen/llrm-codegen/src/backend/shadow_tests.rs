@@ -15,7 +15,6 @@ entry:
 fn qb() -> HirAbi {
     HirAbi {
         runtime: crate::hir::model::RuntimeProfile::Qb45,
-        objects: Default::default(),
         preserved: Default::default(),
         stack_check: None,
         hosted: false,

@@ -9,6 +9,8 @@ const PROGRAM: &str = "@table = global [2 x i16] [i16 1, i16 2]
 @unused = global i16 7
 @kept = global i16 9
 @local = internal global i16 5
+!llrm.kept = !{!0}
+!0 = !{ptr @kept}
 declare i16 @outside()
 
 define i16 @helper() {
@@ -33,7 +35,6 @@ b:
 
 fn swept(dce: bool) -> String {
     let mut program = Program::new(vec![parsed(PROGRAM)], std::rc::Rc::new(llrm_mir::target::Neutral)).unwrap();
-    program.exports.kept = ["kept".to_owned()].into();
     let mut manager = PassManager::default();
     manager.verify_each = true;
     manager.add_program(Internalize::new(["main".to_owned()]));

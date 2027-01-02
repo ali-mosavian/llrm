@@ -104,6 +104,19 @@ fn a_quadword_push_of_a_constant() {
     assert_eq!(bytes(&push(0x1234)), [0x68, 0x34, 0x12, 0x00, 0x00]);
 }
 
+/// xz's `delta_decode`, `lzma_code` and `simple_code` were refused: an argument
+/// passed on the stack from memory was a `push` with no encoding.
+#[test]
+fn a_quadword_push_of_memory() {
+    // pushq 0x58(%rbp); pushq 0x20(%rax)
+    let at = |base, offset| {
+        let cell = ir::Mem { through: base, offset, ..ir::Mem::new(None, 8) };
+        sem(Operation::Push, Some("push"), vec![], vec![Loc::Mem(cell)], None, false)
+    };
+    assert_eq!(bytes(&at(RegId::RBP, 0x58)), [0xff, 0x75, 0x58]);
+    assert_eq!(bytes(&at(RegId::RAX, 0x20)), [0xff, 0x70, 0x20]);
+}
+
 #[test]
 fn a_conditional_move_names_its_condition() {
     // cmovl %ecx,%eax; cmovne %rdx,%rax; cmovae %r9,%r8

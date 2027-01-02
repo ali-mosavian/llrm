@@ -32,7 +32,7 @@
 //! ([L5432](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/SelectionDAG/LegalizeDAG.cpp#L5432)).
 
 use llrm_mir::hash::HashSet;
-use llrm_sdag::lowering::{ShiftAmount, TypeAction};
+use llrm_sdag::lowering::TypeAction;
 
 use super::actions::{Action, TargetLowering};
 use super::dag::{MemBase, MemInfo, NodeData, SDNodeFlags, SDValue, SelectionDAG};
@@ -134,6 +134,17 @@ pub trait Hooks {
         _signed: bool,
     ) -> Option<Vec<SDValue>> {
         None
+    }
+
+    /// `TLI.isTruncateFree(from, to)`, as [`CombineHooks`] answers it.
+    ///
+    /// [`CombineHooks`]: super::dag_combiner::CombineHooks::is_truncate_free
+    fn is_truncate_free(
+        &self,
+        _from: EVT,
+        _to: EVT,
+    ) -> bool {
+        false
     }
 
     /// `DataLayout::isLittleEndian`: which half of a split argument or result
@@ -345,11 +356,7 @@ impl<'a, H: Hooks> DagLegalizer<'a, H> {
             return n;
         }
         let amount = self.dag.operand(at, amount_at);
-        let want = match self.tli.types.shift_amount() {
-            ShiftAmount::I8 => EVT::I8,
-            ShiftAmount::ByValue => self.dag.value_type(at),
-            ShiftAmount::Fixed(vt) => EVT::Simple(vt),
-        };
+        let want = self.tli.types.shift_amount_type(self.dag.value_type(at));
         if !self.dag.value_type(amount).is_integer() || self.dag.value_type(amount) == want {
             return n;
         }
@@ -2084,6 +2091,11 @@ impl<'a, H: Hooks> DagLegalizer<'a, H> {
             ISD::SMax | ISD::SMin | ISD::UMax | ISD::UMin => Some(vec![self.expand_min_max(node)]),
             ISD::SAddSat | ISD::UAddSat | ISD::SSubSat | ISD::USubSat => {
                 Some(vec![super::expand_sat::expand_add_sub_sat(self.dag, self.tli, node)])
+            }
+            ISD::AvgFloorS | ISD::AvgFloorU | ISD::AvgCeilS | ISD::AvgCeilU => {
+                let hooks = &*self.hooks;
+                let free = |from, to| hooks.is_truncate_free(from, to);
+                Some(vec![super::expand_avg::expand_avg(self.dag, self.tli, free, node)])
             }
             ISD::UAddO | ISD::USubO => Some(super::expand_overflow::expand_uaddsubo(self.dag, self.tli, node)),
             ISD::UAddOCarry | ISD::USubOCarry => {

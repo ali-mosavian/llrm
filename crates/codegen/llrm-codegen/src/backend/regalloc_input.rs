@@ -129,7 +129,6 @@ pub fn before_phase_skipping<'a>(
     let clobbered = [Hard::Ax, Hard::Bx, Hard::Cx, Hard::Dx, Hard::Es, Hard::Flags];
     let abi = crate::abi::qb::HirAbi {
         runtime: crate::hir::model::RuntimeProfile::Freestanding,
-        objects: Default::default(),
         preserved: match calls {
             Calls::C => EVERY.iter().copied().filter(|one| !clobbered.contains(one)).collect(),
             Calls::Everything => Default::default(),

@@ -17,29 +17,42 @@ use std::process::Command;
 
 #[test]
 fn vectors_cross_between_our_functions_and_the_pins_in_every_pairing() {
-    cross("vector_abi");
+    cross("vector_abi", "c");
 }
 
 #[test]
 fn vectors_in_a_variable_argument_list_cross_in_every_pairing() {
-    cross("vector_abi_variadic");
+    cross("vector_abi_variadic", "c");
 }
 
 #[test]
 fn vectors_beside_aggregates_cross_in_every_pairing() {
-    cross("vector_abi_struct");
+    cross("vector_abi_struct", "c");
 }
 
-/// `name`_callee.c and `name`_main.c, built by ours and by the pin's clang in
-/// every pairing at -O0 to -O3; the program prints `name`.out.
-fn cross(name: &str) {
+/// Vectors narrower than a register, which C cannot pass: a register read or
+/// written as one was refused ("a <8 x i8> value").
+#[test]
+fn narrow_vectors_cross_in_every_pairing() {
+    cross("vector_abi_narrow", "ll");
+}
+
+/// `name`_callee and `name`_main of `kind` (`c` or `ll`), built by ours and by
+/// the pin's clang in every pairing at -O0 to -O3; the program prints
+/// `name`.out.
+fn cross(
+    name: &str,
+    kind: &str,
+) {
     let llc = tools::llc();
     let clang = tools::require("LLRM_PIN_CLANG").expect("the pin's clang");
     let dir = scratch::dir(name);
     let tests = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/c");
     let expected = std::fs::read_to_string(tests.join(format!("{name}.out"))).unwrap();
     let compile = |ours: bool, level: &str, source: &str, object: &Path| {
-        let run = if ours {
+        let run = if ours && kind == "ll" {
+            Command::new(&llc).args(["-m64", level, "-o"]).arg(object).arg(tests.join(source)).output().unwrap()
+        } else if ours {
             tools::cc("x86_64-linux")
                 .env("LLRM_LLC", &llc)
                 .args(["-m64", "-fno-pic", level, "-w", "-c", "-o"])
@@ -65,8 +78,8 @@ fn cross(name: &str) {
     for level in ["-O0", "-O1", "-O2", "-O3"] {
         for (callee_ours, main_ours) in [(true, false), (false, true), (true, true)] {
             let (callee, main) = (dir.join("callee.o"), dir.join("main.o"));
-            compile(callee_ours, level, &format!("{name}_callee.c"), &callee);
-            compile(main_ours, level, &format!("{name}_main.c"), &main);
+            compile(callee_ours, level, &format!("{name}_callee.{kind}"), &callee);
+            compile(main_ours, level, &format!("{name}_main.{kind}"), &main);
             let exe = dir.join("a.out");
             let link = Command::new("cc")
                 .args(["-static", "-no-pie", "-o"])

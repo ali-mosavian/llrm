@@ -54,7 +54,7 @@ fn keeps_verifying_and_computing_the_same(
     let before = entry.map(|_| interpret::run(&module, "main", Vec::new(), FUEL));
     // @main is run below, so it is the program's entry, internal or not.
     let entered = |program: &mut Program| {
-        program.exports.entries.insert("main".to_owned());
+        crate::testing::entered(program, "main");
         pipeline::applied(program, &applied)
     };
     Program::lend(&mut module, std::rc::Rc::new(llrm_x86_m16::Dos::pin_tuned()), entered)
@@ -192,7 +192,7 @@ b2:
         llrm_analysis::testing::DOS
     ));
     Program::lend(&mut module, std::rc::Rc::new(llrm_x86_m16::Dos::pin_tuned()), |program| {
-        program.exports.entries.insert("main".to_owned());
+        crate::testing::entered(program, "main");
         pipeline::applied(program, &Applied::default())
     })
     .and_then(|done| done)
@@ -292,7 +292,7 @@ b4:
         llrm_analysis::testing::DOS
     ));
     Program::lend(&mut module, std::rc::Rc::new(llrm_x86_m16::Dos::pin_tuned()), |program| {
-        program.exports.entries.insert("main".to_owned());
+        crate::testing::entered(program, "main");
         pipeline::applied(program, &Applied::default())
     })
     .and_then(|done| done)
@@ -582,7 +582,7 @@ b3:
         ..Applied::default()
     };
     Program::lend(&mut module, std::rc::Rc::new(llrm_x86_m16::Dos::pin_tuned()), |program| {
-        program.exports.entries.insert("f".to_owned());
+        crate::testing::entered(program, "f");
         pipeline::applied(program, &applied)
     })
     .and_then(|done| done)
@@ -616,7 +616,7 @@ b:
         let options = pipeline::Options { inline: crate::inline::Threshold::none(), ..options };
         let applied = Applied { options, ..Applied::default() };
         let entered = |program: &mut Program| {
-            program.exports.entries.insert("main".to_owned());
+            crate::testing::entered(program, "main");
             pipeline::applied(program, &applied)
         };
         Program::lend(&mut module, std::rc::Rc::new(llrm_x86_m16::Dos::pin_tuned()), entered)
@@ -657,7 +657,7 @@ done:
         let applied = Applied { options, ..Applied::default() };
         llrm_mir::passes::trace_recomputes(true);
         let entered = |program: &mut Program| {
-            program.exports.entries.insert("f".to_owned());
+            crate::testing::entered(program, "f");
             pipeline::applied(program, &applied)
         };
         Program::lend(&mut module, std::rc::Rc::new(llrm_x86_m16::Dos::pin_tuned()), entered)
@@ -714,7 +714,7 @@ fn pipelined(
     let applied = Applied { options, ..Applied::default() };
     llrm_mir::passes::trace_recomputes(true);
     let entered = |program: &mut Program| {
-        program.exports.entries.insert("main".to_owned());
+        crate::testing::entered(program, "main");
         pipeline::applied(program, &applied)
     };
     Program::lend(&mut module, std::rc::Rc::new(llrm_x86_m16::Dos::pin_tuned()), entered)
@@ -1466,7 +1466,7 @@ fn test_llvm_order_keeps_a_loop_computing_the_same() {
     let before = interpret::run(&module, "f", vec![interpret::Val::Int { bits: 6, width: 16 }], FUEL);
     let applied = Applied { options: pipeline::Options { ..Default::default() }, ..Applied::default() };
     Program::lend(&mut module, std::rc::Rc::new(llrm_x86_m16::Dos::pin_tuned()), |program: &mut Program| {
-        program.exports.entries.insert("f".to_owned());
+        crate::testing::entered(program, "f");
         pipeline::applied(program, &applied)
     })
     .and_then(|done| done)
@@ -1485,7 +1485,7 @@ fn test_a_switched_off_pass_does_not_fail_the_slot_check() {
     let mut module = llrm_analysis::testing::parsed(text);
     let applied = Applied { options: pipeline::Options { unroll: false, ..Default::default() }, ..Applied::default() };
     Program::lend(&mut module, std::rc::Rc::new(llrm_x86_m16::Dos::pin_tuned()), |program: &mut Program| {
-        program.exports.entries.insert("f".to_owned());
+        crate::testing::entered(program, "f");
         pipeline::applied(program, &applied)
     })
     .and_then(|done| done)
@@ -2573,7 +2573,7 @@ declare cc 1005 i16 @"_report@3"(i32) addrspace(1)
     ));
     let applied = Applied { options: pipeline::Options::default(), ..Applied::default() };
     Program::lend(&mut module, std::rc::Rc::new(llrm_x86_m16::Dos::pin_tuned()), |program| {
-        program.exports.entries.insert("_main".to_owned());
+        crate::testing::entered(program, "_main");
         pipeline::applied(program, &applied)
     })
     .and_then(|done| done)
@@ -2671,7 +2671,7 @@ b3:
         llrm_analysis::testing::DOS
     ));
     Program::lend(&mut module, std::rc::Rc::new(llrm_x86_m16::Dos::pin_tuned()), |program| {
-        program.exports.entries.insert("f".to_owned());
+        crate::testing::entered(program, "f");
         pipeline::applied(program, &Applied::default())
     })
     .and_then(|done| done)
@@ -2687,7 +2687,7 @@ fn four_trips_under(options: pipeline::Options) -> bool {
     let mut module = llrm_analysis::testing::parsed(text);
     let applied = Applied { options: pipeline::Options { ..options }, ..Applied::default() };
     Program::lend(&mut module, std::rc::Rc::new(llrm_x86_m16::Dos::pin_tuned()), |program: &mut Program| {
-        program.exports.entries.insert("f".to_owned());
+        crate::testing::entered(program, "f");
         pipeline::applied(program, &applied)
     })
     .and_then(|done| done)
@@ -2753,7 +2753,7 @@ x:
     let mut module = llrm_analysis::testing::parsed(text);
     let applied = Applied { options, ..Applied::default() };
     Program::lend(&mut module, std::rc::Rc::new(llrm_x86_m16::Dos::pin_tuned()), |program: &mut Program| {
-        program.exports.entries.insert("f".to_owned());
+        crate::testing::entered(program, "f");
         pipeline::applied(program, &applied)
     })
     .and_then(|done| done)
@@ -2779,7 +2779,7 @@ fn rotated_under(options: pipeline::Options) -> bool {
     let mut module = llrm_analysis::testing::parsed(text);
     let applied = Applied { options: pipeline::Options { ..options }, ..Applied::default() };
     Program::lend(&mut module, std::rc::Rc::new(llrm_x86_m16::Dos::pin_tuned()), |program: &mut Program| {
-        program.exports.entries.insert("f".to_owned());
+        crate::testing::entered(program, "f");
         pipeline::applied(program, &applied)
     })
     .and_then(|done| done)
@@ -2837,7 +2837,7 @@ b2:
         llrm_analysis::testing::DOS
     ));
     Program::lend(&mut module, std::rc::Rc::new(llrm_x86_m16::Dos::pin_tuned()), |program| {
-        program.exports.entries.insert("f".to_owned());
+        crate::testing::entered(program, "f");
         pipeline::applied(program, &Applied::default())
     })
     .and_then(|done| done)
@@ -2894,7 +2894,7 @@ b2:
         llrm_analysis::testing::DOS
     ));
     Program::lend(&mut module, std::rc::Rc::new(llrm_x86_m16::Dos::pin_tuned()), |program| {
-        program.exports.entries.insert("f".to_owned());
+        crate::testing::entered(program, "f");
         pipeline::applied(program, &Applied::default())
     })
     .and_then(|done| done)
@@ -2976,7 +2976,7 @@ b:
         let mut module = crate::testing::parsed(text);
         let applied = Applied { options, ..Applied::default() };
         let entered = |program: &mut Program| {
-            program.exports.entries.insert("main".to_owned());
+            crate::testing::entered(program, "main");
             pipeline::applied(program, &applied)
         };
         Program::lend(&mut module, std::rc::Rc::new(llrm_x86_m16::Dos::pin_tuned()), entered)
@@ -3250,7 +3250,7 @@ b:
         let mut module = crate::testing::parsed(text);
         let applied = Applied { options, ..Applied::default() };
         let entered = |program: &mut Program| {
-            program.exports.entries.insert("f".to_owned());
+            crate::testing::entered(program, "f");
             pipeline::applied(program, &applied)
         };
         Program::lend(&mut module, std::rc::Rc::new(llrm_x86_m16::Dos::pin_tuned()), entered)
@@ -3279,7 +3279,7 @@ b:
         let mut module = crate::testing::parsed(text);
         let applied = Applied { options, ..Applied::default() };
         let entered = |program: &mut Program| {
-            program.exports.entries.insert("f".to_owned());
+            crate::testing::entered(program, "f");
             pipeline::applied(program, &applied)
         };
         Program::lend(&mut module, std::rc::Rc::new(llrm_x86_m16::Dos::pin_tuned()), entered)
@@ -3311,7 +3311,7 @@ b:
         let mut module = crate::testing::parsed(text);
         let applied = Applied { options, ..Applied::default() };
         let entered = |program: &mut Program| {
-            program.exports.entries.insert("f".to_owned());
+            crate::testing::entered(program, "f");
             pipeline::applied(program, &applied)
         };
         Program::lend(&mut module, std::rc::Rc::new(llrm_x86_m16::Dos::pin_tuned()), entered)
@@ -3342,7 +3342,7 @@ b:
         let mut module = crate::testing::parsed(text);
         let applied = Applied { options, ..Applied::default() };
         let entered = |program: &mut Program| {
-            program.exports.entries.insert("f".to_owned());
+            crate::testing::entered(program, "f");
             pipeline::applied(program, &applied)
         };
         Program::lend(&mut module, std::rc::Rc::new(llrm_x86_m16::Dos::pin_tuned()), entered)

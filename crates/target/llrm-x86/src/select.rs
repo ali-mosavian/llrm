@@ -1365,7 +1365,7 @@ pub fn push_mem(
     at: At,
 ) -> Option<Emitted> {
     let built = operand_of(cell, at.bits);
-    if built.is_none() || ![2, 4].contains(&cell.width) {
+    if built.is_none() || !memory_widths(at).contains(&cell.width) {
         return None;
     }
     let code = code_of!("PUSH_RM", cell.width * 8)?;

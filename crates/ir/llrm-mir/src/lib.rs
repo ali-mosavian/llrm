@@ -80,6 +80,7 @@ pub mod shufflemask;
 pub mod simplify;
 pub mod spaces;
 pub mod splice;
+pub mod stated;
 pub mod structors;
 pub mod target;
 pub mod tbaa;

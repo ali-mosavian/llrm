@@ -28,6 +28,7 @@ use llrm_codegen::backend::selectiondag::dag_combiner::{CombineHooks, CombineLev
 use llrm_codegen::backend::selectiondag::dag_select::do_instruction_selection_with;
 use llrm_codegen::backend::selectiondag::dagisel_adapter::{DagisAdapter, PinRegisters};
 use llrm_codegen::backend::selectiondag::function_lowering::FunctionLoweringInfo;
+use llrm_codegen::backend::selectiondag::isd::ISD;
 use llrm_codegen::backend::selectiondag::legalize_dag::DagLegalizer;
 use llrm_codegen::backend::selectiondag::legalize_types::TypeLegalizer;
 use llrm_codegen::backend::selectiondag::live_out;
@@ -155,6 +156,16 @@ impl CombineHooks for WasmCombines {
     /// zero.
     fn sext_setcc_as_select(&self) -> bool {
         false
+    }
+
+    /// DEVIATE AVG-SUM: an `i64` holds the sum of two `i32`, one instruction
+    /// and 3 B less than the bits; rounded up, the bits are no larger.
+    fn averages_by_bits(
+        &self,
+        op: ISD,
+        vt: EVT,
+    ) -> bool {
+        vt != EVT::I32 || !matches!(op, ISD::AvgFloorS | ISD::AvgFloorU)
     }
 
     /// `convertSetCCLogicToBitwiseLogic`: WebAssembly keeps the pin's default

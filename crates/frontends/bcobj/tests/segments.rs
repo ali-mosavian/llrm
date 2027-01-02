@@ -20,21 +20,18 @@ fn the_carving_follows_the_program_s_data_group() {
     let named = omf::segments(&found.records);
     let index =
         named.iter().position(|one| one.as_ref().is_some_and(|(name, _)| name == "BC_CN")).expect("BC_CN") as i64;
-    let mut layout = llrm_bcobj::segments(&llrm_x86_m16::machine::BUILT_IN, [&found]);
-    assert!(Carving::of(&facts, &layout).dgroup.contains(&index));
-    layout.data_group.members.retain(|one| one != "BC_CN");
-    assert!(!Carving::of(&facts, &layout).dgroup.contains(&index));
+    let mut group = llrm_bcobj::data_group([&found]);
+    assert!(Carving::of(&facts, &group).dgroup.contains(&index));
+    group.members.retain(|one| one != "BC_CN");
+    assert!(!Carving::of(&facts, &group).dgroup.contains(&index));
 }
 
 /// Every module's GRPDEF adds to the program's DGROUP.
 #[test]
 fn the_data_group_is_every_module_s() {
     let (quick, visual) = (loaded("arith-q-o.obj"), loaded("arith-v-g3.obj"));
-    let both = llrm_bcobj::segments(&llrm_x86_m16::machine::BUILT_IN, [&quick, &visual]);
-    for one in [
-        llrm_bcobj::segments(&llrm_x86_m16::machine::BUILT_IN, [&quick]),
-        llrm_bcobj::segments(&llrm_x86_m16::machine::BUILT_IN, [&visual]),
-    ] {
-        assert!(one.data_group.members.iter().all(|member| both.data_group.members.contains(member)));
+    let both = llrm_bcobj::data_group([&quick, &visual]);
+    for one in [llrm_bcobj::data_group([&quick]), llrm_bcobj::data_group([&visual])] {
+        assert!(one.members.iter().all(|member| both.members.contains(member)));
     }
 }

@@ -248,7 +248,7 @@ impl llrm_mir::target::Machine for Expanding {
 fn a_target_that_expands_its_indirectbr_does_so_before_lsr_and_codegenprepare() {
     let mut module = parsed(&dispatch(INDIRECT, SKIP));
     let stages = llrm_mir::program::Program::lend(&mut module, std::rc::Rc::new(Expanding), |program| {
-        program.exports.entries.insert("f".to_owned());
+        crate::testing::entered(program, "f");
         crate::pipeline::recorded(program, &crate::pipeline::Applied::default())
     })
     .and_then(|done| done)

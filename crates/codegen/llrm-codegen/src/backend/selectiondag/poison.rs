@@ -508,6 +508,14 @@ fn valid_maximum_shift_amount(
     (largest < width).then_some(largest)
 }
 
+/// `isKnownNeverZero(Op)`.
+pub(super) fn is_known_never_zero(
+    dag: &SelectionDAG,
+    op: SDValue,
+) -> bool {
+    known_never_zero(dag, op, Lanes::all(dag, op), 0)
+}
+
 /// `isKnownNeverZero(Op, DemandedElts, Depth)`. `lanes` is `None` for a vector
 /// of more lanes than a mask holds.
 pub(super) fn known_never_zero(

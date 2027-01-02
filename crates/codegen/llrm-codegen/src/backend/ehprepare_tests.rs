@@ -173,7 +173,6 @@ fn the_pad_is_selected_last_and_the_landing_is_its_own_procedure() {
     prepared(&mut module, &llrm_x86_m16::layout()).expect("prepared");
     let abi = crate::abi::qb::HirAbi {
         runtime: crate::hir::model::RuntimeProfile::Qb45,
-        objects: Default::default(),
         preserved: Default::default(),
         stack_check: None,
         hosted: false,

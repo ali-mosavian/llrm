@@ -128,7 +128,9 @@ pub(super) fn host_module(
     if program.modules.len() != 1 {
         return Err(fail("one object represents exactly one QB module".into()));
     }
-    let program = _positional_data(&program)?;
+    let mut program = _positional_data(&program)?;
+    // COMMON is a segment of DOS's memory layout: here it is data like any.
+    program.modules.iter_mut().flat_map(|one| &mut one.data).for_each(|one| one.segment = None);
     let (mut mir, _) = llrm_codegen::driver::emitted(&program, codegen).map_err(fail)?;
     llrm_codegen::driver::optimized(&mut mir, codegen).map_err(fail)?;
     let mut read_data = Vec::new();

@@ -7,7 +7,7 @@ use llrm_hir::model::{
 };
 use llrm_x86_m16::machine::BUILT_IN;
 
-use super::{Options, compiled};
+use super::{Options, compiled, emitted};
 use crate::abi::machine::Machine;
 use crate::backend::masm;
 
@@ -85,7 +85,8 @@ fn frame_by(
 ) -> i64 {
     let machine = Machine { cpu: "486".to_owned(), ..BUILT_IN.clone() };
     let options = Options { isel, ..Options::m16(machine) };
-    let built = compiled(&program(markers), &options).expect("compiles");
+    let (emitted, _) = emitted(&program(markers), &options).expect("emits");
+    let built = compiled(emitted, &["m"], &options).expect("compiles");
     let text = masm::text(&built[0]).expect("prints");
     text.lines().find_map(|line| line.trim().strip_prefix("sub sp, ")?.parse().ok()).unwrap_or(0)
 }

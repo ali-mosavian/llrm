@@ -239,7 +239,7 @@ fn the_pipeline_makes_the_table_call_a_switch() {
         ..Default::default()
     };
     llrm_mir::program::Program::lend(&mut module, std::rc::Rc::new(llrm_x86_m16::Dos::default()), |program| {
-        program.exports.entries.insert("main".to_owned());
+        crate::testing::entered(program, "main");
         crate::pipeline::applied(program, &applied)
     })
     .and_then(|done| done)

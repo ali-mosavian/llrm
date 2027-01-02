@@ -1,6 +1,7 @@
 # linked image bytes ceilings; written by tools/byte_ratchet.py --update
 program	O1	O2	O3	Os
 arg_registers_abi	3113	3234	3234	2659
+averages	3448	3448	3448	3205
 bit_setclear	141	141	141	141
 bit_test	212	212	212	183
 bitcount_u64	3454	3524	3524	3169

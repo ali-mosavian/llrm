@@ -9,6 +9,10 @@ use crate::testing::{parsed, printed};
 const DEAD: &str = "@table = internal global [2 x i16] [i16 1, i16 2]
 @unused = internal global i16 7
 @kept = internal global i16 9
+!llrm.entries = !{!0}
+!llrm.kept = !{!1}
+!0 = !{ptr @entered}
+!1 = !{ptr @kept}
 declare i16 @outside()
 
 define internal i16 @helper() {
@@ -45,8 +49,6 @@ fn swept_by(
     sweeps: &[GlobalDce],
 ) -> Module {
     let mut program = Program::new(vec![parsed(text)], std::rc::Rc::new(llrm_mir::target::Neutral)).unwrap();
-    program.exports.entries = ["entered".to_owned()].into();
-    program.exports.kept = ["kept".to_owned()].into();
     let mut manager = PassManager::default();
     manager.verify_each = true;
     for &one in sweeps {

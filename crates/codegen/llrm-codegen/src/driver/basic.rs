@@ -11,8 +11,7 @@ use std::sync::Arc;
 use llrm_lir::registers::RegId;
 use llrm_lir::registers::Regs;
 use llrm_mir::facts::Fact;
-use llrm_mir::program::SegmentLayout;
-use llrm_mir::{GlobalId, GlobalKind, Module};
+use llrm_mir::{GlobalId, GlobalKind, Module, stated};
 use llrm_object::Role;
 use llrm_support::debug::timed;
 
@@ -951,32 +950,28 @@ pub fn compiled(
 
 /// A lifter's `module` compiled into the BASIC module object `object` lays
 /// out, the object file `name`: linked against `runtime`, a module of
-/// declarations alone, in a program whose segments `segments` lays out,
-/// what the layout places kept, optimized, assembled.
-#[allow(clippy::too_many_arguments)]
+/// declarations alone, what the layout places kept, optimized, assembled.
 pub fn lifted(
-    module: Module,
+    mut module: Module,
     runtime: Module,
     object: &Object,
     family: model::RuntimeProfile,
-    segments: &SegmentLayout,
     options: &Options,
     name: &str,
 ) -> Result<Vec<u8>, String> {
     let target = std::rc::Rc::new(crate::abi::qb::LoweredTarget::of(options.cpu()?, object_abi(object, family)));
-    let mut program = super::linked(vec![module], runtime, target)?;
-    program.segments = segments.clone();
     let placed = object
         .segments
         .iter()
         .flat_map(|one| &one.items)
-        .filter_map(
-            |item| match item {
-                Item::Global { name, .. } => Some(name.clone()),
-                Item::Datum(_) | Item::Object(_) => None,
-            },
-        );
-    program.exports.kept = placed.collect();
+        .filter_map(|item| match item {
+            Item::Global { name, .. } => module.named(name).map(|id| vec![id]),
+            Item::Datum(_) | Item::Object(_) => None,
+        })
+        .collect::<Vec<_>>();
+    stated::state(&mut module, stated::KEPT, placed);
+    super::no_inlined(std::slice::from_mut(&mut module), &options.no_inline)?;
+    let mut program = super::linked(vec![module], runtime, target)?;
     super::optimized(&mut program, options)?;
     self::object(&program.modules[0], object, family, options, name)
 }
@@ -993,19 +988,12 @@ pub fn object(
     written_basic(&assembled(module, object, runtime, options)?, object.header.clone(), name, options.arch.objects())
 }
 
-/// The calls of the BASIC module object `object` lays out: its runtime's,
-/// and its own by their symbols.
+/// The calls of the BASIC module object `object` lays out.
 fn object_abi(
     object: &Object,
     runtime: model::RuntimeProfile,
 ) -> HirAbi {
-    HirAbi {
-        runtime,
-        objects: object.symbols.clone(),
-        preserved: BTreeSet::new(),
-        stack_check: object.stack_check.clone(),
-        hosted: object.hosted,
-    }
+    HirAbi { runtime, preserved: BTreeSet::new(), stack_check: object.stack_check.clone(), hosted: object.hosted }
 }
 
 /// `module` selected and assembled as a BASIC module: the main body first,
@@ -1018,7 +1006,8 @@ pub fn assembled(
     options: &Options,
 ) -> Result<masm::Module, String> {
     let abi = object_abi(object, runtime);
-    let mut names = globals::names(module, &options.arch.layout().spaces.roles, &|name| abi.linked(name))?;
+    let linked = |name: &str| object.symbols.get(name).cloned().unwrap_or_else(|| abi.linked(name));
+    let mut names = globals::names(module, &options.arch.layout().spaces.roles, &linked)?;
     // A symbol the frontend states stands as it is, BASIC's type suffix and
     // all.
     for (at, global) in module.globals.iter().enumerate() {

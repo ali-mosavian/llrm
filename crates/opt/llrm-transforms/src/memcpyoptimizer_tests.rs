@@ -3,7 +3,7 @@
 use llrm_analysis::testing::DOS;
 
 use super::MemCpyOptimizer;
-use crate::testing::{managed, parsed, results};
+use crate::testing::{Tuned, managed, managed_on, parsed, results};
 
 /// `text` through the pass: its printed form, run as before on `inputs`.
 fn merged(
@@ -178,4 +178,37 @@ fn two_double_zeros_are_one_memset_and_negative_zero_is_not() {
     assert!(after.contains("i8 0, i16 16, i1 false"), "{after}");
     let after = merged(&doubles("-0.0"), &[&[7]]);
     assert!(!after.contains("llvm.memset"), "{after}");
+}
+
+/// xz's `stream_encode_mt` at x86-64 -Os: two memsets joined across a gap were
+/// put before an earlier store of the same object, above their own pointer, and
+/// llc refused it ("value with no register").
+#[test]
+fn memsets_are_not_joined_above_their_pointer() {
+    let text = format!(
+        "{DOS}@a = global [128 x i8] zeroinitializer
+declare void @llvm.memset.p0.i16(ptr, i8, i16, i1)
+
+define i16 @f(i16 %x) optsize {{
+b0:
+  store i8 0, ptr @a
+  %h = getelementptr i8, ptr @a, i16 32
+  store i16 %x, ptr %h
+  %b = getelementptr i8, ptr @a, i16 48
+  call void @llvm.memset.p0.i16(ptr %b, i8 0, i16 24, i1 false)
+  %c = getelementptr i8, ptr @a, i16 72
+  store i64 1, ptr %c
+  %d = getelementptr i8, ptr @a, i16 80
+  call void @llvm.memset.p0.i16(ptr %d, i8 0, i16 24, i1 false)
+  %r = load i16, ptr %h
+  ret i16 %r
+}}
+"
+    );
+    let before = parsed(&text);
+    let mut module = before.clone();
+    let machine = Tuned { joins_memsets_across_gaps: true, ..Tuned::default() };
+    let after = managed_on(&mut module, MemCpyOptimizer, machine);
+    assert_eq!(llrm_mir::verify::verify(&module), Vec::<String>::new(), "{after}");
+    assert_eq!(results(&module, &[&[7]]), results(&before, &[&[7]]), "{after}");
 }

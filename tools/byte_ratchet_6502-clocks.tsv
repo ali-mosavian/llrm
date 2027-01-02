@@ -1,6 +1,7 @@
 # sim65 clocks ceilings; written by tools/byte_ratchet.py --update
 program	O1	O2	O3	Os
 arg_registers_abi	20179	14122	14122	18567
+averages	339843	339843	339843	428925
 bit_setclear	948	948	948	948
 bit_test	1585	1585	1585	2547
 bitcount_u64	53825	53590	53590	64390
