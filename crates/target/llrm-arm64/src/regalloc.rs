@@ -336,7 +336,7 @@ pub(crate) fn wide_registers(function: &MFunc) -> HashSet<Reg> {
             | Op::I(Inst::VectorIntUnary { rd, rn, .. }) => {
                 wide.extend([Reg::Fpr(*rd), Reg::Fpr(*rn)]);
             }
-            Op::I(Inst::VectorLongShift { rd, rn, high, .. }) => {
+            Op::I(Inst::VectorLongShift { rd, rn, high, .. } | Inst::VectorFpWiden { rd, rn, high, .. }) => {
                 wide.insert(Reg::Fpr(*rd));
                 if *high {
                     wide.insert(Reg::Fpr(*rn));

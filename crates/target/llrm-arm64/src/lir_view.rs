@@ -5,6 +5,7 @@
 
 use std::sync::{Mutex, OnceLock};
 
+use llrm_codegen::processimpdefs::IMPLICIT_DEF;
 use llrm_lir::registers::{RegId, Regs};
 use llrm_spike_mf::mfunc::{Block, Inst as LirInst, Kind, MFunction, Operand, Reg as LirReg};
 use llrm_spike_mf::regalloc::{Assignment, Target as AllocTarget};
@@ -341,6 +342,7 @@ fn view_with(
                     false,
                     false,
                 ),
+                Op::ImplicitDef { .. } => (Kind::Op(IMPLICIT_DEF), false, false, false),
                 Op::FrameAddress { .. } => (Kind::Op("FrameAddress"), false, false, false),
                 Op::JumpTable { .. } => (Kind::Op("JumpTable"), true, true, false),
                 Op::IndirectJump { .. } => (Kind::Op("IndirectJump"), true, true, false),
@@ -436,9 +438,9 @@ fn view_with(
                     Op::Imm { .. }
                         | Op::FrameAddress { .. }
                         | Op::I(Inst::FpMoveImm { .. } | Inst::Adr { .. })
-                        // `MOVIv2d_ns`:
+                        // `MOVIv2d_ns`, `FMOVv2f64_ns`:
                         // `isReMaterializable`, `isAsCheapAsAMove`.
-                        | Op::I(Inst::VectorFill { fill: Fill::Zero | Fill::Mask(_), .. })
+                        | Op::I(Inst::VectorFill { fill: Fill::Zero | Fill::Mask(_) | Fill::Float(..), .. })
                         | Op::I(Inst::MoveWide { op: Wide::Zero | Wide::Not, .. })
                 );
             inst.invariant_load = matches!(

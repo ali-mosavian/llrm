@@ -724,7 +724,7 @@ pub fn lower(
                 },
                 Op::Imm { dst, bits, value } => emitter.insts.extend(crate::expand_imm::mov_imm(*value, *bits, *dst)),
                 Op::Phi { .. } => return Err("a phi after phi elimination".into()),
-                Op::Unreachable => {}
+                Op::ImplicitDef { .. } | Op::Unreachable => {}
                 Op::DbgValue { variable, reg } => {
                     let reg = match reg {
                         Some(Reg::Gpr(gpr)) => Some(*gpr),

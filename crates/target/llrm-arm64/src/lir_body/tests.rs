@@ -13,8 +13,8 @@ use crate::mc::inst::{
     FpUnary, Logic, Memory, Mul3, Permute, Rounding, Select, Unary, Wide,
 };
 use crate::mc::inst::{
-    Addr, Arrangement, Gpr, ImmShape, MulAcc, NarrowLane, VectorFma, VectorFpOp, VectorFpUnary, VectorIntUnary,
-    VectorLongOp, VectorOp, VectorReduce, VectorShift,
+    Addr, Arrangement, Gpr, ImmShape, MulAcc, NarrowLane, Narrowing, VectorFma, VectorFpOp, VectorFpUnary,
+    VectorIntUnary, VectorLongOp, VectorOp, VectorReduce, VectorShift,
 };
 use crate::mfunc::Callee;
 
@@ -308,7 +308,11 @@ pub(super) fn instructions() -> Vec<Inst> {
     out.push(Inst::VectorMulLane { rd: v(0), rn: v(1), rm: v(2), index: 1 });
     out.push(Inst::VectorDupScalar { lanes: Arrangement::D2, rd: v(0), rn: v(1), index: 1 });
     for (high, wide) in [(false, Arrangement::H8), (true, Arrangement::S4), (false, Arrangement::D2)] {
-        out.push(Inst::VectorNarrow { high, shift: None, wide, rd: v(0), rn: v(1) });
+        out.push(Inst::VectorNarrow { high, by: Narrowing::Truncate, wide, rd: v(0), rn: v(1) });
+    }
+    for (high, wide) in [(false, Arrangement::D2), (true, Arrangement::D2)] {
+        out.push(Inst::VectorNarrow { high, by: Narrowing::Float, wide, rd: v(0), rn: v(1) });
+        out.push(Inst::VectorFpWiden { high, wide, rd: v(0), rn: v(1) });
     }
     for (high, lane) in [(false, NarrowLane::B), (true, NarrowLane::H), (false, NarrowLane::S)] {
         for op in [VectorLongOp::Umlal, VectorLongOp::Smlal] {
@@ -390,6 +394,9 @@ pub(super) fn instructions() -> Vec<Inst> {
         Fill::Imm { invert: true, shape: ImmShape::S4(16), imm8: 0xa5 },
         Fill::Imm { invert: false, shape: ImmShape::S4Msl(8), imm8: 3 },
         Fill::Mask(0b1010_0101),
+        Fill::Float(Arrangement::S2, 0x70),
+        Fill::Float(Arrangement::S4, 0xa5),
+        Fill::Float(Arrangement::D2, 0xf0),
     ] {
         out.push(Inst::VectorFill { rd: v(0), fill });
     }
@@ -470,6 +477,7 @@ fn variant(inst: &Inst) -> &'static str {
         Inst::ScalarFmulLane { .. } => "ScalarFmulLane",
         Inst::VectorMulLane { .. } => "VectorMulLane",
         Inst::VectorNarrow { .. } => "VectorNarrow",
+        Inst::VectorFpWiden { .. } => "VectorFpWiden",
         Inst::VectorPermute { .. } => "VectorPermute",
         Inst::VectorDupScalar { .. } => "VectorDupScalar",
         Inst::VectorReduce { .. } => "VectorReduce",
@@ -489,7 +497,7 @@ fn variant(inst: &Inst) -> &'static str {
 /// The variants after frame lowering, which the body is never made from.
 const AFTER_FRAME: [&str; 3] = ["Mark", "Label", "Cfi"];
 
-const ALL: [&str; 83] = [
+const ALL: [&str; 84] = [
     "Mark",
     "Label",
     "Cfi",
@@ -560,6 +568,7 @@ const ALL: [&str; 83] = [
     "ScalarFmulLane",
     "VectorMulLane",
     "VectorNarrow",
+    "VectorFpWiden",
     "VectorPermute",
     "VectorDupScalar",
     "VectorReduce",
@@ -666,6 +675,7 @@ fn every_pseudo_operation_round_trips() {
     let ops = vec![
         Op::Copy { dst: Reg::Gpr(g(0)), src: Reg::Gpr(Gpr(1)) },
         Op::Copy { dst: Reg::Fpr(v(0)), src: Reg::Fpr(Vreg(8)) },
+        Op::ImplicitDef { dst: v(0) },
         Op::Imm { dst: g(1), bits: 32, value: 0xdead_beef },
         Op::Imm { dst: g(1), bits: 64, value: u64::MAX },
         Op::Call {

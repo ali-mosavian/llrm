@@ -471,13 +471,18 @@ impl fmt::Display for Inst {
                 let s = lanes.suffix();
                 write!(out, "{name} v{}.{s}, v{}.{s}, v{}.{s}", rd.0, rn.0, rm.0)
             }
-            Inst::VectorNarrow { high, shift, wide, rd, rn } => {
+            Inst::VectorNarrow { high, by, wide, rd, rn } => {
                 let two = if *high { "2" } else { "" };
-                let (name, amount) = match shift {
-                    Some(amount) => ("shrn", format!(", #{amount}")),
-                    None => ("xtn", String::new()),
+                let (name, amount) = match by {
+                    Narrowing::Shift(amount) => ("shrn", format!(", #{amount}")),
+                    Narrowing::Truncate => ("xtn", String::new()),
+                    Narrowing::Float => ("fcvtn", String::new()),
                 };
                 write!(out, "{name}{two} v{}.{}, v{}.{}{amount}", rd.0, wide.narrowed(*high), rn.0, wide.suffix())
+            }
+            Inst::VectorFpWiden { high, wide, rd, rn } => {
+                let two = if *high { "2" } else { "" };
+                write!(out, "fcvtl{two} v{}.{}, v{}.{}", rd.0, wide.suffix(), rn.0, wide.narrowed(*high))
             }
             Inst::VectorFmulLane { lanes, rd, rn, rm, index } => {
                 let (suffix, lane) = (lanes.suffix(), lane_letter(*lanes));
@@ -578,6 +583,9 @@ impl fmt::Display for Inst {
                 Fill::Zero => write!(out, "movi.2d v{}, #0", rd.0),
                 Fill::Byte(byte) => write!(out, "movi.16b v{}, #{byte}", rd.0),
                 Fill::Byte8(byte) => write!(out, "movi.8b v{}, #{byte}", rd.0),
+                Fill::Float(lanes, imm8) => {
+                    write!(out, "fmov.{} v{}, #{}", lanes.suffix(), rd.0, fp_immediate_value(*imm8))
+                }
                 Fill::Dup(arrangement, source) => {
                     let width = if matches!(arrangement, Arrangement::D2) { Width::X } else { Width::W };
                     write!(out, "dup.{} v{}, {}", arrangement.suffix(), rd.0, gpr(*source, width, false))

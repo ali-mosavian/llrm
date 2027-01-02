@@ -20,6 +20,12 @@ pub enum Op {
         dst: Reg,
         src: Reg,
     },
+    /// `dst`, a float or vector register, holds no value in particular (LLVM's
+    /// `IMPLICIT_DEF`). No code: the shared `ProcessImplicitDefs` marks what
+    /// reads it undefined.
+    ImplicitDef {
+        dst: Vreg,
+    },
     /// `dst = value` in a `bits`-wide (32 or 64) register: `MOVi32imm` and
     /// `MOVi64imm`, expanded to the shortest `movz`/`movk`/`orr` sequence.
     Imm {
@@ -110,6 +116,7 @@ impl Op {
                 visit_reg(dst, Role::Def, f);
                 visit_reg(src, Role::Use, f);
             }
+            Op::ImplicitDef { dst } => f(RegRef::Fpr(dst), Role::Def),
             Op::Imm { dst, .. } | Op::FrameAddress { dst, .. } => f(RegRef::Gpr(dst), Role::Def),
             Op::JumpTable { dst, scratch, table, index, .. } => {
                 f(RegRef::Gpr(table), Role::Use);

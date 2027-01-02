@@ -36,7 +36,7 @@ use crate::mc::inst::{
     Logic, MemObject, MemOperand, Memory, Mul3, Rounding, Select, Shift, Target, Unary, Vreg, Width,
 };
 use crate::mc::inst::{
-    Arrangement, Atomic, Barrier, Fill, ImmShape, NarrowLane, Permute, SMOV_FORMS, VectorFma, VectorFpOp,
+    Arrangement, Atomic, Barrier, Fill, ImmShape, NarrowLane, Narrowing, Permute, SMOV_FORMS, VectorFma, VectorFpOp,
     VectorFpUnary, VectorIntUnary, VectorLongOp, VectorOp, VectorReduce, VectorShift,
 };
 use crate::mc::visit::Reg;
@@ -643,6 +643,9 @@ fn vector_fill(
         ("MOVID", [Operand::Imm(mask)]) => return Some(Ok(Fill::MaskD(*mask as u8))),
         _ => {}
     }
+    if let (Some(lanes), [Operand::Imm(imm8)]) = (Arrangement::of_float_fill(name), operands) {
+        return Some(Ok(Fill::Float(lanes, *imm8 as u8)));
+    }
     for (stem, invert) in [("MOVI", false), ("MVNI", true)] {
         let Some(lanes) = name.strip_prefix(stem) else { continue };
         let shaped = |make: fn(u8) -> ImmShape, bias: u64| match operands {
@@ -889,8 +892,8 @@ fn vector_inst(
             _ => wrong(),
         });
     }
-    // `XTNv8i16`: the narrowing move (the name is the arrangement of the narrow
-    // side).
+    // `XTNv8i16`: the narrowing move, `FCVTNv4i32` and `FCVTLv4i32`: the float
+    // conversions (the name is the arrangement of the narrow side).
     for (wide, high) in [
         (Arrangement::H8, false),
         (Arrangement::H8, true),
@@ -907,11 +910,19 @@ fn vector_inst(
             (Arrangement::D2, false) => "v2i32",
             _ => "v4i32",
         };
-        if is_name(name, &["XTN", narrow]) {
+        for (stem, by) in [("XTN", Narrowing::Truncate), ("FCVTN", Narrowing::Float)] {
+            if is_name(name, &[stem, narrow]) {
+                return Some(match operands {
+                    [Operand::Fpr(rn)] | [Operand::Fpr(_), Operand::Fpr(rn)] => {
+                        Ok(Inst::VectorNarrow { high, by, wide, rd, rn: *rn })
+                    }
+                    _ => wrong(),
+                });
+            }
+        }
+        if is_name(name, &["FCVTL", narrow]) {
             return Some(match operands {
-                [Operand::Fpr(rn)] | [Operand::Fpr(_), Operand::Fpr(rn)] => {
-                    Ok(Inst::VectorNarrow { high, shift: None, wide, rd, rn: *rn })
-                }
+                [Operand::Fpr(rn)] => Ok(Inst::VectorFpWiden { high, wide, rd, rn: *rn }),
                 _ => wrong(),
             });
         }
@@ -919,7 +930,7 @@ fn vector_inst(
             return Some(match operands {
                 [Operand::Fpr(rn), Operand::Imm(amount)]
                 | [Operand::Fpr(_), Operand::Fpr(rn), Operand::Imm(amount)] => {
-                    Ok(Inst::VectorNarrow { high, shift: Some(*amount as u8), wide, rd, rn: *rn })
+                    Ok(Inst::VectorNarrow { high, by: Narrowing::Shift(*amount as u8), wide, rd, rn: *rn })
                 }
                 _ => wrong(),
             });
@@ -2321,6 +2332,20 @@ impl Emitter<'_> {
         }
     }
 
+    /// Node `id`'s result, of type `ty`: a float register that holds no value.
+    fn undefined(
+        &mut self,
+        id: u32,
+        ty: EVT,
+    ) {
+        let dst = self.mf.fpr();
+        if is_quad(ty) {
+            self.mf.wide.push(Reg::Fpr(dst));
+        }
+        self.ops.push(Op::ImplicitDef { dst });
+        self.fvalues.insert((id, 0), dst);
+    }
+
     fn node(
         &mut self,
         id: u32,
@@ -2351,11 +2376,7 @@ impl Emitter<'_> {
             // `IMPLICIT_DEF`: a vector or float value nothing defines, a half
             // of a widened vector that is `undef`.
             ISD::Undef | ISD::Poison if in_float_file(node.values[0]) => {
-                let one = self.mf.fpr();
-                if is_quad(node.values[0]) {
-                    self.mf.wide.push(Reg::Fpr(one));
-                }
-                self.fvalues.insert((id, 0), one);
+                self.undefined(id, node.values[0]);
                 Ok(())
             }
             ISD::CopyFromReg if in_float_file(node.values[0]) => {
@@ -2875,11 +2896,7 @@ impl Emitter<'_> {
                     // A vector or float value nothing defines (the undefined
                     // half of a widened vector) is a float register.
                     ("IMPLICIT_DEF", []) if in_float_file(node.values[0]) => {
-                        let one = self.mf.fpr();
-                        if is_quad(node.values[0]) {
-                            self.mf.wide.push(Reg::Fpr(one));
-                        }
-                        self.fvalues.insert((id, 0), one);
+                        self.undefined(id, node.values[0]);
                         return Ok(());
                     }
                     ("IMPLICIT_DEF", []) => {
@@ -2999,6 +3016,26 @@ impl Emitter<'_> {
             }
             other => Err(format!("node {other:?} is not selected")),
         }
+    }
+}
+
+/// An `ImplicitDef` whose readers all took another register (`node`'s reuse of
+/// a defined operand) is no definition of anything.
+fn drop_unread_implicit_defs(function: &mut MFunc) {
+    let ops = || function.blocks.iter().flat_map(|block| &block.ops);
+    if !ops().any(|op| matches!(op, Op::ImplicitDef { .. })) {
+        return;
+    }
+    let mut read = rustc_hash::FxHashSet::default();
+    for op in ops() {
+        op.for_each_register(&mut |register, role| {
+            if role.reads() {
+                read.insert(register);
+            }
+        });
+    }
+    for block in &mut function.blocks {
+        block.ops.retain(|op| !matches!(op, Op::ImplicitDef { dst } if !read.contains(&Reg::Fpr(*dst))));
     }
 }
 
@@ -3238,6 +3275,7 @@ pub fn emit(
         }
     }
     emitter.mf.blocks.extend(joined);
+    drop_unread_implicit_defs(&mut emitter.mf);
     emitter.mf.pool = emitter.pool.take();
     emitter.mf.block_ids =
         emitter.mf.blocks.iter().zip(&first.layout).map(|(block, &id)| (block.label.clone(), id)).collect();

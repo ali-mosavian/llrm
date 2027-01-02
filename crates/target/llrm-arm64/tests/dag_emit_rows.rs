@@ -483,6 +483,30 @@ fn a_phi_input_that_is_poison_defines_its_register() {
     assert!(asm.contains("ret"), "{asm}");
 }
 
+/// A narrow load into lane 0 of an undefined vector read a register nothing
+/// defined: no other operand is a vector whose register it could take, and the
+/// verifier refused gorillas ("value#35 is read but never defined"). The pin
+/// loads the lane of an `IMPLICIT_DEF`.
+#[test]
+fn a_lane_loaded_into_an_undefined_vector_defines_its_register() {
+    for (vector, element, lane) in [("<2 x i16>", "i16", "h"), ("<2 x i8>", "i8", "b"), ("<4 x i8>", "i8", "b")] {
+        for nothing in ["poison", "undef"] {
+            let asm = full_greedy(&format!(
+                "{HEADER}define {vector} @f(ptr %p) {{\n  %x = load {element}, ptr %p\n  \
+                 %v = insertelement {vector} {nothing}, {element} %x, i64 0\n  ret {vector} %v\n}}\n"
+            ))
+            .expect("compiles");
+            let code: Vec<&str> =
+                asm.lines().filter(|line| line.starts_with('\t') && !line.starts_with("\t.")).map(str::trim).collect();
+            assert_eq!(
+                code,
+                [format!("ld1 {{ v0.{lane} }}[0], [x0]").as_str(), "ret x30"],
+                "{vector} {nothing}:\n{asm}"
+            );
+        }
+    }
+}
+
 /// `store i1` was refused ("promote operand" of a `Store` of `i1`): the pin
 /// stores the bit, zero-extended in the register, as a byte.
 #[test]
