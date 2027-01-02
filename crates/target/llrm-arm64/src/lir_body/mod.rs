@@ -34,6 +34,7 @@ use llrm_analysis::placealias::Object;
 use llrm_codegen::backend::lanes::{Lanes, enter};
 use llrm_codegen::model::lir::{Insn, LirBlock, LirBody};
 use llrm_codegen::model::memref::MemRef;
+use llrm_codegen::processimpdefs::IMPLICIT_DEF;
 use llrm_codegen::support::hash::IndexMap;
 use llrm_lir::registers::{RegId, Regs};
 use llrm_lir::{Addr as LirAddr, AddressRef, Held, Imm, Loc, Mem, Operation, Reg as LirRegLoc, Semantics, Space};
@@ -407,6 +408,9 @@ fn common(
                 None,
             )
         }
+        Op::ImplicitDef { dst } => {
+            semantics(Operation::Nothing, IMPLICIT_DEF, vec![vreg_loc(*dst, cx.bits(Reg::Fpr(*dst)))], vec![], None)
+        }
         Op::Imm { dst, bits, value } => {
             semantics(Operation::Move, "MOVImm", vec![loc(Reg::Gpr(*dst), *bits)], vec![imm(*value as i64)], None)
         }
@@ -458,6 +462,7 @@ fn common_back(
             let fpr = name == "COPY_FPR";
             Op::Copy { dst: reg_of(dest?, fpr), src: reg_of(source?, fpr) }
         }
+        IMPLICIT_DEF => Op::ImplicitDef { dst: vreg_of(dest?) },
         "MOVImm" => Op::Imm { dst: gpr_of(dest?), bits: bits_of(dest?), value: value_of(source?) as u64 },
         _ => return None,
     })
