@@ -634,16 +634,16 @@ pub struct Tuning {
     /// saves (`arms - 1` per column) outnumber the moves of its phis (one per
     /// arm each). 0: any sink (the pin).
     pub sink_common_phi_cost: usize,
-    /// DEVIATE SPILL-FOLD (owner x86-m16, review 2027-01-14, exit 2027-03-13):
+    /// DEVIATE SPILL-FOLD (owner x86-m16, exit 2027-03-13):
     /// the clocks a spilled value costs where its references fold into
     /// memory operands, which `tryRegionSplit` weighs against the split's
     /// copies. The pin splits any range with a compact region and never
     /// prices the spill, which charges a reload and a store per reference
     /// (`calcSpillCost`) even where `foldMemoryOperand` makes them memory
-    /// operands. none: the pin's. Re-measured 2026-12-18 against none: not
-    /// reached at -O1 or size (bytes strict); bench -O2 (C and BAS, 110
-    /// cells) priced clocks geomean 0.24% better, 30 cells changed; best grep
-    /// C -27.9%, worst lru C +8.7% (row SPILL-FOLD).
+    /// operands. none: the pin's. Re-measured 2026-12-29 against none: not
+    /// reached at size; bench -O2 (C, Nib and BASIC, 152 cells) clocks geomean
+    /// 0.29% better, 24 B smaller; best grep C -14.9%, worst queens BASIC
+    /// +4.9% (row SPILL-FOLD).
     pub spill_fold: Option<SpillFoldClocks>,
     /// DEVIATE SUBREG-SPILL (owner x87, exit 2027-03-13): a def of part of a
     /// spilled register folds into a store of that part. The pin's x86 never
@@ -1958,8 +1958,9 @@ pub struct OperationCosts {
     pub line_fill_clocks: i64,
     /// Block placement at -Os/-Oz is `MachineBlockPlacement`'s
     /// `-apply-ext-tsp-for-size` (Ext-TSP over unit counts), which the pin
-    /// ships off. DEVIATE EXT-TSP-SIZE (owner x86-m32, exit 2027-03-13; m16
-    /// since 2026-12-21; review 2027-01-14).
+    /// ships off. DEVIATE EXT-TSP-SIZE (owner x86-m32, exit 2027-03-13,
+    /// review of x86-32 and x86-64 2027-01-14; m16 since 2026-12-21,
+    /// re-measured 2026-12-29).
     pub ext_tsp_for_size: ExtTspForSize,
 }
 

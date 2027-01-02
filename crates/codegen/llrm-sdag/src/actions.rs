@@ -572,10 +572,9 @@ impl TargetLowering {
         self.libcall_for_small_variable_shift = true;
     }
 
-    /// DEVIATE FP3 (owner x86-m16, exit 2027-03-13, re-measure by 2027-01-14;
-    /// measured 2026-12-01 by ablation (the pin's value for this id, stamp
-    /// d41ccca1c3), the pin's minus ours: m16 +4 B in 2 files of 542 at
-    /// every level, m32 equal; goes when the pin's is no worse): gcc's
+    /// DEVIATE FP3 (owner x86-m16, exit 2027-03-13; measured 2026-12-29, the
+    /// pin's minus ours: m16 -Os +4 B in 2 of 248 programs, bench 0 B and -2
+    /// clocks in 1 of 152 cells at -O2; goes when the pin's is no worse): gcc's
     /// `negate_expr_p` calls only a negative real constant cheap to negate,
     /// so `a + y * -K` is `a
     /// - y * K` and a pool keeps one cell for `K` and `-K`.
