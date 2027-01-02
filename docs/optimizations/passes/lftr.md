@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/lftr.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/lftr.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/lftr.rs sha256:d4d6b985c7678795ed2bf22a145af45eab3d8883fd121ac98276c4a6066501c5 -->
+<!-- src: crates/opt/llrm-transforms/src/lftr.rs sha256:c45e5a77c1b73c7038de1428b874a7e7c6e89de648ab2eec1d6cd4e6b5747bb6 -->
 
 # lftr
 
@@ -14,7 +14,8 @@ conditional branch and belongs to the loop itself:
 - `needsLFTR`: the test is not already `==`/`!=` of a simple counter with a
   loop-invariant value.
 - The block's exact exit count is known, is not zero, is cheap to expand
-  (`isHighCostExpansion`, budget 4) and is safe to expand.
+  (`isHighCostExpansion`, `Tti::cheap_expansion_budget`) and is safe to
+  expand.
 - `FindLoopCounter` picks a header phi that is a counter (a unit stride, or
   a constant one that cannot wrap where the target sets
   `Tuning::lftr_any_stride`: DEVIATE LFTR1) at least as wide as the count,

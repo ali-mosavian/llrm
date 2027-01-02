@@ -1903,12 +1903,14 @@ impl<'a> Analyzer<'a> {
         }
     }
 
-    /// DEVIATE D11 (size units only): a load of a constant global at a constant
-    /// address is no code in the copy. The pin's `visitLoad` prices it
-    /// (`CallAnalyzer` does not fold loads), but `simplifyLoadInst`
-    /// (`ConstantFoldLoadFromConstPtr`) removes it right after the inline, so
-    /// the size guard must not count it: `control(cw)`'s `modes[cw >> 10 & 3]`
-    /// is a constant once `cw` is.
+    /// DEVIATE D11 (owner 6502, exit 2027-03-31), size units only: a load of a
+    /// constant global at a constant address is no code in the copy. The
+    /// pin's `visitLoad` prices it (`CallAnalyzer` does not fold loads),
+    /// but `simplifyLoadInst` (`ConstantFoldLoadFromConstPtr`) removes it
+    /// right after the inline, so the size guard must not count it:
+    /// `control(cw)`'s `modes[cw >> 10 & 3]` is a constant once `cw` is.
+    /// Without it QuickrBasic at -Os is +30 B on x86-32 (`control`)
+    /// and unchanged on x86-64, arm64 and m68k (2026-12-28).
     fn load_folds_after_inlining(
         &self,
         inst: InstId,

@@ -11,11 +11,11 @@
 //! loop itself reads the value in a way that cannot go away (an instruction
 //! with side effects reached from it: `hasHardUserWithinLoop`). The expansion
 //! is written before the defining instruction (the first non-phi of its block
-//! for a phi) and must be cheap (`isHighCostExpansion`, budget 4), unless the
-//! loop can then be deleted (`canLoopBeDeleted`: one exiting block, one exit,
-//! nothing in the loop with side effects, the exit's other phis invariant).
-//! The phi reads the expansion; a phi left with one incoming value is replaced
-//! by it.
+//! for a phi) and must be cheap (`isHighCostExpansion`,
+//! `Tti::cheap_expansion_budget`), unless the loop can then be deleted
+//! (`canLoopBeDeleted`: one exiting block, one exit, nothing in the loop with
+//! side effects, the exit's other phis invariant). The phi reads the expansion;
+//! a phi left with one incoming value is replaced by it.
 //!
 //! # Example
 //! `s = 0; for (i = 0; i < n; i++) s += 2; return s` returns `2 * n`: the exit
@@ -32,7 +32,7 @@
 use llrm_analysis::effects::Declarations;
 use llrm_analysis::occurrence::arms;
 use llrm_analysis::scev::analysis::ScevSession;
-use llrm_analysis::scev::expand_cost::{ExpansionTti, MachineCosts};
+use llrm_analysis::scev::expand_cost::MachineCosts;
 use llrm_analysis::scev::expander::Expander;
 use llrm_analysis::scev::expr::Scev;
 use llrm_mir::context::Context;
@@ -45,9 +45,6 @@ use llrm_mir::passes::{Declared, Outer};
 
 use crate::edges;
 use crate::local;
-
-/// `SCEVCheapExpansionBudget`: its `cl::opt` default.
-const CHEAP_EXPANSION_BUDGET: u32 = 4;
 
 /// `LLRM_NO_SCEV_EXITVALUES`, read once: the exit values come from
 /// ScalarEvolution; set, the step is skipped.
@@ -186,11 +183,12 @@ fn rewrite_loop_exit_values(
     outer: &Outer,
     session: &mut ScevSession,
     rewriter: &mut Expander,
-    tti: &dyn ExpansionTti,
+    tti: &MachineCosts,
     size: bool,
     header: BlockId,
     replace: Replace,
 ) -> usize {
+    let budget = tti.cheap_expansion_budget(size);
     // DEVIATE 15 is a 16-bit row (a pointer narrower than the widest legal
     // integer, and no legal `i64`; wasm32 and x86-64 follow the pin): the pin's
     // `rewriteLoopExitValues` reads no
@@ -294,15 +292,7 @@ fn rewrite_loop_exit_values(
                     }
                     // Check if expansions of this SCEV would count as being
                     // high cost.
-                    let high_cost = rewriter.is_high_cost_expansion(
-                        &cx,
-                        se,
-                        &[exit_value],
-                        header,
-                        CHEAP_EXPANSION_BUDGET,
-                        tti,
-                        inst,
-                    );
+                    let high_cost = rewriter.is_high_cost_expansion(&cx, se, &[exit_value], header, budget, tti, inst);
                     // DEVIATE 15: under `size` a loop that can be deleted is
                     // not rewritten aggressively when its closed form is more
                     // code than the loop: the expansion's code-size cost

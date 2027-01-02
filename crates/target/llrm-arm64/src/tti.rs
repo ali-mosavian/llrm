@@ -1468,6 +1468,28 @@ impl Tti for AArch64 {
         Cost::of(lt.count)
     }
 
+    /// `bic w0, w0, w0, asr #31` is `smax(w0, 0)`, `and` is `smin(w0, 0)`.
+    fn zero_clamp_cost(
+        &self,
+        ty: Ty,
+        kind: CostKind,
+    ) -> Cost {
+        match ty {
+            Ty::Int(32 | 64) => Cost::BASIC,
+            _ => Cost::of(
+                self.cmp_sel_cost(CmpSel::ICmp, ty, kind).value + self.cmp_sel_cost(CmpSel::Select, ty, kind).value,
+            ),
+        }
+    }
+
+    /// DEVIATE LFTR-SIZE: see `Tti::cheap_expansion_budget`.
+    fn cheap_expansion_budget(
+        &self,
+        optsize: bool,
+    ) -> u32 {
+        if optsize { 1 } else { llrm_mir::tti::SCEV_CHEAP_EXPANSION_BUDGET }
+    }
+
     /// `AArch64TTIImpl::getMemoryOpCost`, scalars:
     /// https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/AArch64/AArch64TargetTransformInfo.cpp#L5664
     fn memory_op_cost(

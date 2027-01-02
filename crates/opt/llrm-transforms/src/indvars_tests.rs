@@ -254,10 +254,18 @@ fn with_exit_values_sized(
     text: &str,
     size: bool,
 ) -> String {
+    with_exit_values_on(text, size, Rc::new(llrm_x86_m16::Dos::default()))
+}
+
+fn with_exit_values_on(
+    text: &str,
+    size: bool,
+    machine: Rc<dyn llrm_mir::target::Machine>,
+) -> String {
     let mut module = crate::testing::parsed(text);
     let mut manager = llrm_mir::passes::PassManager::default();
     manager.add(super::IndVars { lftr: true, size });
-    manager.run_module(&mut module, Rc::new(llrm_x86_m16::Dos::default())).unwrap();
+    manager.run_module(&mut module, machine).unwrap();
     crate::testing::printed(&module)
 }
 
@@ -988,6 +996,37 @@ exit:
         true,
     );
     assert!(!text.contains("%s2 = add"), "the loop is gone: {text}");
+}
+
+/// A scan down from `%n` that also stops on a byte, its counter read after the
+/// loop: `smin(%n, 0)` at the first exit. At size that is a compare and a
+/// select where the loop already holds the counter; every such loop of an -Os
+/// build paid for one (26 B on x86-m32 in one function with three loops).
+#[test]
+fn test_under_size_a_counter_read_after_the_loop_is_not_written_as_a_minimum() {
+    let scan = "define i16 @f(i16 %n, ptr %p) {
+entry:
+  br label %loop
+loop:
+  %i = phi i16 [ %n, %entry ], [ %dec, %next ]
+  %more = icmp sgt i16 %i, 0
+  br i1 %more, label %body, label %exit
+body:
+  %at = getelementptr i8, ptr %p, i16 %i
+  %byte = load i8, ptr %at
+  %space = icmp eq i8 %byte, 32
+  br i1 %space, label %next, label %exit
+next:
+  %dec = add nsw i16 %i, -1
+  br label %loop
+exit:
+  %last = phi i16 [ %i, %loop ], [ %i, %body ]
+  ret i16 %last
+}
+";
+    let (speed, size) = (with_exit_values_on(scan, false, m32()), with_exit_values_on(scan, true, m32()));
+    assert!(speed.contains("llvm.smin"), "the pin's budget of four pays for it: {speed}");
+    assert!(!size.contains("llvm.smin"), "{size}");
 }
 
 /// A counted loop with an add only the exit reads, which `indvars` sinks into

@@ -37,7 +37,7 @@
 //! read. The shuffle then lowers as a whole (x86: `packuswb`) where the lanes
 //! alone went through the stack.
 //!
-//! DEVIATE VEC-BV (owner x86-m64, exit 2026-12-31): of `visitBUILD_VECTOR`
+//! DEVIATE VEC-BV (owner x86-m64, exit 2027-03-31): of `visitBUILD_VECTOR`
 //! only the shuffle is made (not the splat-to-concat, extract-subvector,
 //! extend and truncate-to-bitcast forms), and of `reduceBuildVecToShuffle`
 //! neither `reduceBuildVecToShuffleWithZero` nor the inputs of a type other

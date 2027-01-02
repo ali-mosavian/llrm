@@ -408,7 +408,7 @@ fn sqrt(
 }
 
 /// `isLibFuncEmittable`: the runtime has `func`, and the module's global of
-/// its name, if any, is a function of its prototype. A routine this pass
+/// its symbol, if any, is a function of its prototype. A routine this pass
 /// formed has one.
 pub(super) fn emittable(
     unit: &mut Unit,
@@ -416,7 +416,8 @@ pub(super) fn emittable(
     func: LibFunc,
 ) -> bool {
     let Some(name) = site.info.name(func) else { return false };
-    let Some(id) = unit.declared.find(name) else { return true };
+    let stated = site.routines.iter().find(|one| one.standard == func.standard_name());
+    let Some(id) = unit.declared.find(stated.map_or(name, |one| &one.symbol)) else { return true };
     match site.env.globals.get(id.0 as usize) {
         None => true,
         Some(global) => global
@@ -489,8 +490,9 @@ pub(super) fn float_call(
     let params =
         args.iter().map(|arg| unit.function.operand_type(unit.context, *arg).expect("a typed argument")).collect();
     let new = NewCall { standard: func.standard_name(), args, returns, params };
-    let call = emit_carrying(unit, site.routines, site.info, new, carried, Position::Before(site.call))
-        .expect("a routine the compile states");
+    let call =
+        emit_carrying(unit, site.routines, site.info, site.env.globals, new, carried, Position::Before(site.call))
+            .expect("a routine the compile states");
     Operand::Value(unit.function.instruction(call).result.expect("a result"))
 }
 
