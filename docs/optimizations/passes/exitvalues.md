@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/exitvalues.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/exitvalues.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/exitvalues.rs sha256:9fa8b0113259e1a2a451191512eba8e0a77fa7a1b3eb4fe453d6a75b6aa8f7d9 -->
+<!-- src: crates/opt/llrm-transforms/src/exitvalues.rs sha256:176b1ec6fc8ac09a0ed41361c2f79ae7f5b8b7de2ef1c236a806f6f260b9c211 -->
 
 # exitvalues
 
@@ -16,11 +16,11 @@ rewritten when that is invariant in the loop and safe to expand, unless the
 loop itself reads the value in a way that cannot go away (an instruction
 with side effects reached from it: `hasHardUserWithinLoop`). The expansion
 is written before the defining instruction (the first non-phi of its block
-for a phi) and must be cheap (`isHighCostExpansion`, budget 4), unless the
-loop can then be deleted (`canLoopBeDeleted`: one exiting block, one exit,
-nothing in the loop with side effects, the exit's other phis invariant).
-The phi reads the expansion; a phi left with one incoming value is replaced
-by it.
+for a phi) and must be cheap (`isHighCostExpansion`,
+`Tti::cheap_expansion_budget`), unless the loop can then be deleted
+(`canLoopBeDeleted`: one exiting block, one exit, nothing in the loop with
+side effects, the exit's other phis invariant). The phi reads the expansion;
+a phi left with one incoming value is replaced by it.
 
 ## Example
 `s = 0; for (i = 0; i < n; i++) s += 2; return s` returns `2 * n`: the exit

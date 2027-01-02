@@ -5,7 +5,7 @@
 //! `createEdgeMask` L121, `createBlockInMask` L163, `convertPhisToBlends`
 //! L354) and the legality that admits it (`canVectorizeWithIfConvert`
 //! L1449, `blockCanBePredicated` L1398 of `LoopVectorizationLegality.cpp`).
-//! DEVIATE LV-D2 x86-m64 2026-12-31 (exit: the VPlan CFG, VP1): the pin keeps
+//! DEVIATE LV-D2 x86-m64 2027-03-31 (exit: the VPlan CFG, VP1): the pin keeps
 //! the blocks in its VPlan and masks them; here the loop is made one block in
 //! the IR first (the planner takes only a single block), and put back where the
 //! plan comes to nothing.
@@ -15,9 +15,9 @@
 //! ([`is_safe_to_speculate`]: no memory, no trap). Each block runs before the
 //! blocks it reaches; a phi outside the header becomes a `select` by the mask
 //! of the edge its second value comes in on (`VPBlendRecipe`: the first value
-//! is the default). DEVIATE LV-D2a x86-m64 2026-12-31 (exit: masked loads and
+//! is the default). DEVIATE LV-D2a x86-m64 2027-03-31 (exit: masked loads and
 //! stores): a block with a load, a store or a call is not flattened. DEVIATE
-//! LV-D2b x86-m64 2026-12-31 (exit: block frequencies in the plan): the scalar
+//! LV-D2b x86-m64 2027-03-31 (exit: block frequencies in the plan): the scalar
 //! loop's price of a flattened block is not divided by its frequency ratio
 //! (`getPredBlockCostDivisor`, 2 for a branch nothing predicts), so the scalar
 //! loop is priced higher than the pin's (jpeg_single's clamp: 54 against 49.5)

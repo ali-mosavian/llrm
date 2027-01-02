@@ -22,7 +22,7 @@ fn last_stage(dir: &Path) -> String {
     std::fs::read_to_string(&stages.last().expect("a stage was dumped").1).unwrap()
 }
 
-/// The assembly and the last dumped stage of `data/bench_shellsort.ll` at -Os,
+/// The assembly and the last dumped stage of `data/ipa_cp_queens.ll` at -Os,
 /// with the trials or, `trials` false, without.
 fn compiled(trials: bool) -> (String, String) {
     let dir = tempfile::tempdir().unwrap();
@@ -35,7 +35,7 @@ fn compiled(trials: bool) -> (String, String) {
     let said = command
         .args(["-S", "-Os", "-o"])
         .arg(&output)
-        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/bench_shellsort.ll"))
+        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/ipa_cp_queens.ll"))
         .output()
         .unwrap();
     assert!(said.status.success(), "{}", String::from_utf8_lossy(&said.stderr));

@@ -321,7 +321,7 @@ impl CombineHooks for X86Lowering<'_> {
 
     /// `X86TargetLowering::isVectorClearMaskLegal` is `isShuffleMaskLegal`, a
     /// legal type that is not 64 bits wide. DEVIATE X86V3 (owner x86-m64,
-    /// exit 2026-12-31 or when the port of `lowerVECTOR_SHUFFLE` lands):
+    /// exit 2027-03-31 or when the port of `lowerVECTOR_SHUFFLE` lands):
     /// refused, so the `and` stays a `pand`; a shuffle here goes through the
     /// stack (`VECTOR_SHUFFLE` is Expand).
     fn is_vector_clear_mask_legal(
