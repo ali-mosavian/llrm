@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/cgpfillpad.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/cgpfillpad.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/cgpfillpad.rs sha256:483d999e7a6532bfdbac3b69493c5c141c9c163fc159a6e2fd0d0421294d8472 -->
+<!-- src: crates/opt/llrm-transforms/src/cgpfillpad.rs sha256:90473d10eee5abfb67dc9413422e781cfc958dc4a3188f604b62557a3f93956e -->
 
 # cgpfillpad
 
@@ -22,10 +22,9 @@ The unit is the one that makes the fill fewer steps:
   where `rep stosd` is longer than `rep stosw`, a byte where the target has
   no wider fill.
 
-DEVIATE FILL-PAD (owner x86-m16, exit 2027-03-13, re-measure by 2027-01-14,
-row FILL-PAD): the pin pads no stack object; its
-`TargetTransformInfo::getNumBytesToPadGlobalArray` does this for a global
-array a `memcpy` reads, on ARM only.
+DEVIATE FILL-PAD (owner x86-m16, exit 2027-03-13, row FILL-PAD): the pin
+pads no stack object; its `TargetTransformInfo::getNumBytesToPadGlobalArray`
+does this for a global array a `memcpy` reads, on ARM only.
 
 ## Example
 In x86 real mode at speed,

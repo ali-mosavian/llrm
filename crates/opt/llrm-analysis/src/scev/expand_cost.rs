@@ -83,6 +83,14 @@ pub trait ExpansionTti {
         opcode: Opc,
         ty: Ty,
     ) -> i64;
+    /// `smax(x, 0)` or `smin(x, 0)`:
+    /// [`Tti::zero_clamp_cost`](llrm_mir::tti::Tti::zero_clamp_cost).
+    fn get_zero_clamp_cost(
+        &self,
+        ty: Ty,
+    ) -> i64 {
+        self.get_cmp_sel_instr_cost(Opc::ICmp, ty) + self.get_cmp_sel_instr_cost(Opc::Select, ty)
+    }
     /// `getCFInstrCost(Instruction::PHI, CostKind)`.
     fn get_cf_instr_cost_phi(&self) -> i64;
     /// `getIntImmCostInst(Opcode, Idx, Imm, Ty, CostKind)`.
@@ -404,6 +412,15 @@ fn cost_and_collect_operands(
             // The reduction tree.
             cost += cmp_sel(Opc::ICmp, count - 1, 0, 1, &mut operations);
             cost += cmp_sel(Opc::Select, count - 1, 0, 2, &mut operations);
+            let clamps_at_zero = matches!(se.node(s).kind, Kind::SMax(_) | Kind::SMin(_))
+                && count == 2
+                && matches!(
+                    &se.node(operands[0]).kind,
+                    Kind::Constant(low) if low.is_zero()
+                );
+            if clamps_at_zero {
+                cost = tti.get_zero_clamp_cost(ty);
+            }
             if matches!(se.node(s).kind, Kind::SequentialUMin(_)) {
                 // The safety net against poison.
                 cost += cmp_sel(Opc::ICmp, count - 1, 0, 0, &mut operations);
@@ -499,6 +516,15 @@ pub struct MachineCosts {
 }
 
 impl MachineCosts {
+    /// `SCEVCheapExpansionBudget`, the target's
+    /// ([`Tti::cheap_expansion_budget`](llrm_mir::tti::Tti::cheap_expansion_budget)).
+    pub fn cheap_expansion_budget(
+        &self,
+        optsize: bool,
+    ) -> u32 {
+        self.tti.as_ref().map_or(llrm_mir::tti::SCEV_CHEAP_EXPANSION_BUDGET, |tti| tti.cheap_expansion_budget(optsize))
+    }
+
     fn kind(&self) -> llrm_mir::tti::CostKind {
         if self.minimum_size { llrm_mir::tti::CostKind::CodeSize } else { llrm_mir::tti::CostKind::RecipThroughput }
     }
@@ -571,6 +597,13 @@ impl ExpansionTti for MachineCosts {
             _ => return 1,
         };
         tti.cmp_sel_cost(op, Self::ty(ty), self.kind()).value
+    }
+
+    fn get_zero_clamp_cost(
+        &self,
+        ty: Ty,
+    ) -> i64 {
+        self.tti.as_ref().map_or(2, |tti| tti.zero_clamp_cost(Self::ty(ty), self.kind()).value)
     }
 
     fn get_cf_instr_cost_phi(&self) -> i64 {

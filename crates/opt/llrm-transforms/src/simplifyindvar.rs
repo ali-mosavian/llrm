@@ -549,6 +549,7 @@ fn make_iv_comparison_invariant(
     iv_operand: InstId,
 ) -> bool {
     use llrm_analysis::scev::expand_cost::MachineCosts;
+    use llrm_mir::tti::SCEV_CHEAP_EXPANSION_BUDGET;
     let (invariant, preheader_term) = {
         let cx = e.env.cx(&*e.context, &*e.function);
         let Some(l) = cx.loops.get_loop_for(header) else { return false };
@@ -575,8 +576,15 @@ fn make_iv_comparison_invariant(
         let Some(term) = cx.function.terminator(preheader) else { return false };
         let tti = MachineCosts { tti: e.outer.target().tti(), minimum_size: false };
         let expander = llrm_analysis::scev::expander::Expander::new("indvars");
-        if expander.is_high_cost_expansion(&cx, e.se, &[found.lhs, found.rhs], header, 2 * 4, &tti, term)
-            || !expander.is_safe_to_expand_at(&cx, e.se, found.lhs, term)
+        if expander.is_high_cost_expansion(
+            &cx,
+            e.se,
+            &[found.lhs, found.rhs],
+            header,
+            2 * SCEV_CHEAP_EXPANSION_BUDGET,
+            &tti,
+            term,
+        ) || !expander.is_safe_to_expand_at(&cx, e.se, found.lhs, term)
             || !expander.is_safe_to_expand_at(&cx, e.se, found.rhs, term)
         {
             return false;

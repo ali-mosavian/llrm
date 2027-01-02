@@ -29,6 +29,38 @@ fn test_printf_of_a_plain_string_is_puts_when_int_is_sixteen_bits() {
     assert!(!after.contains("call i16 (ptr, ...) @printf"), "{after}");
 }
 
+/// A program's own `puts` that returns nothing is not the library's: a
+/// `printf` became a call of it and read a result it does not leave.
+#[test]
+fn test_printf_stays_where_the_module_has_another_puts() {
+    let after = run("@s = private constant [4 x i8] c\"hi\\0A\\00\"\n\
+         declare i16 @printf(ptr, ...)\n\
+         declare void @puts(ptr)\n\
+         define void @f() {\nb0:\n  %r = call i16 (ptr, ...) @printf(ptr @s)\n  ret void\n}\n");
+    assert!(after.contains("call i16 (ptr, ...) @printf"), "{after}");
+}
+
+/// A QB module, x86-64 -Os: `fprintf(stderr, "..\n")` became `fwrite`, 8 B
+/// more for its two more arguments. `fputs` takes the two there are.
+#[test]
+fn test_fprintf_of_a_plain_string_is_fputs_at_optsize() {
+    let after = |attribute: &str| {
+        let mut module = parsed(&format!(
+            "{HEAD}@s = private constant [4 x i8] c\"hi\\0A\\00\"\n\
+             declare i16 @fprintf(ptr, ptr, ...)\n\
+             define void @f(ptr %o) {attribute} {{\nb0:\n\
+             \x20 %r = call i16 (ptr, ptr, ...) @fprintf(ptr %o, ptr @s)\n  ret void\n}}\n"
+        ));
+        let routines = Routine::stated(["fwrite", "fputs"], str::to_owned, 0);
+        let mut manager = llrm_mir::passes::PassManager::default();
+        manager.add(SimplifyLibCalls::with_routines(routines));
+        manager.run_module(&mut module, std::rc::Rc::new(llrm_x86_m16::Dos::default())).unwrap();
+        printed(&module)
+    };
+    assert!(after("").contains("@fwrite(ptr @s, i16 3, i16 1, ptr %o)"), "{}", after(""));
+    assert!(after("optsize").contains("@fputs(ptr @s, ptr %o)"), "{}", after("optsize"));
+}
+
 /// A library that counts how often the table asks it about a function.
 struct Counting(std::rc::Rc<std::cell::Cell<usize>>);
 

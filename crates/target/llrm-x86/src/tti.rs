@@ -1814,11 +1814,11 @@ impl Tti for X86 {
         self.real_mode.is_none()
     }
 
-    fn lftr_expansion_budget(
+    fn cheap_expansion_budget(
         &self,
         optsize: bool,
     ) -> u32 {
-        if optsize { self.tuning.lftr_size_budget } else { 4 }
+        if optsize { self.tuning.size_expansion_budget } else { llrm_mir::tti::SCEV_CHEAP_EXPANSION_BUDGET }
     }
 
     fn opt_size_inline_outline_trial(&self) -> bool {
@@ -2568,7 +2568,7 @@ impl Tti for X86 {
 
     // X86TTIImpl::enableMemCmpExpansion
     // (https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/X86/X86TargetTransformInfo.cpp#L7513).
-    // DEVIATE X1-MEMCMP (owner x86-m64, exit 2026-12-31, same permalink): the
+    // DEVIATE X1-MEMCMP (owner x86-m64, exit 2027-03-31, same permalink): the
     // 16-, 32- and 64-byte vector load sizes of an equality compare are
     // left out: the pin's `combineVectorSizedSetCCEquality` (i128 equality
     // to `pcmpeqb` + `pmovmskb`) is not ported; the pin takes the sizes
@@ -3335,7 +3335,7 @@ impl Tti for X86 {
         self.real_mode.is_none()
     }
 
-    /// DEVIATE FOLD-HOIST (owner x86, exit 2026-12-31): the pin's X86 keeps the
+    /// DEVIATE FOLD-HOIST (owner x86, exit 2027-03-31): the pin's X86 keeps the
     /// base answer. A load that the arm's own user would take as a memory
     /// operand stays in its arm: hoisted, it has two users and neither
     /// folds it, and the register it holds across the branch is what spills

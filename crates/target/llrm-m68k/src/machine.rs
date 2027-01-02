@@ -880,7 +880,7 @@ impl Tti for M68k {
     /// 14 B. The same value serves every level, so no `optsize` split.
     /// A per-target table value, not a deviation with an exit: the pin's budget
     /// is 4.
-    fn lftr_expansion_budget(
+    fn cheap_expansion_budget(
         &self,
         _optsize: bool,
     ) -> u32 {

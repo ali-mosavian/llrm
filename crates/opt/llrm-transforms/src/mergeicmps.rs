@@ -20,17 +20,17 @@
 //! ```
 //! becomes one block calling `memcmp(a, b, 4)` and comparing it to zero.
 //!
-//! DEVIATE 1 (exit 2026-12-31,
+//! DEVIATE MERGEICMPS-DOMTREE (owner midend, exit 2027-01-31,
 //! [runImpl](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/Scalar/MergeICmps.cpp#L948)):
 //! the pin updates the dominator tree with a `DomTreeUpdater`; here a change
 //! invalidates it.
 //!
-//! DEVIATE 2 (exit 2026-12-31,
+//! DEVIATE MERGEICMPS-MODREF (owner midend, exit 2027-01-31,
 //! [canSinkBCECmpInst](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/Scalar/MergeICmps.cpp#L249)):
 //! `AA.getModRefInfo` is the store against load `alias` answer; any other
 //! writer (a call) is assumed to modify.
 //!
-//! DEVIATE 3 (exit 2026-12-31,
+//! DEVIATE MERGEICMPS-DEREF (owner midend, exit 2027-01-31,
 //! [isDereferenceable](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/Scalar/MergeICmps.cpp#L759)):
 //! `valuetracking::dereferenceable` has no context instruction, so what the
 //! pin proves from an assume or a free before it is not seen.
@@ -45,9 +45,9 @@
 //! refuse.
 //!
 //! # Parity slot
-//! `mergeicmps@1671` (PassBuilderPipelines.cpp#L1671), between `divrempairs`
-//! and `tailrec`. Not wired: `ExpandMemCmp` (L1676) is untranslated, and a
-//! `memcmp` call left in place is worse than the compares.
+//! `mergeicmps@1672` (PassBuilderPipelines.cpp#L1672), between `divrempairs`
+//! and `expandmemcmp`, which expands the `memcmp` made here.
+//! `LLRM_NO_MERGEICMPS=1` turns it off.
 //!
 //! # Keeps
 //! Nothing: blocks and edges change.
@@ -294,7 +294,7 @@ impl Env<'_> {
     }
 
     /// Whether `AA.getModRefInfo(inst, MemoryLocation::get(load))` is a mod
-    /// (DEVIATE 2).
+    /// (MERGEICMPS-MODREF).
     ///
     /// <https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/Scalar/MergeICmps.cpp#L249>
     fn may_modify(
@@ -613,6 +613,7 @@ fn merged_name(
 struct Emit<'a> {
     routines: &'a [Routine],
     info: &'a TargetLibraryInfo,
+    globals: &'a [llrm_mir::module::GlobalValue],
     int: TypeId,
     size: TypeId,
 }
@@ -671,6 +672,7 @@ fn merge_comparisons(
             unit,
             emitter.routines,
             emitter.info,
+            emitter.globals,
             NewCall {
                 standard: "memcmp",
                 args: vec![lhs, rhs, size],
@@ -822,14 +824,20 @@ impl FunctionPass for MergeICmps {
         let expands = outer.target().tti().is_some_and(|tti| {
             tti.enable_mem_cmp_expansion(opt_size, true).is_some_and(|options| !options.load_sizes.is_empty())
         });
-        if !expands || !self.routines.iter().any(|routine| routine.standard == "memcmp") {
+        let Some(memcmp) = self.routines.iter().find(|routine| routine.standard == "memcmp").filter(|_| expands) else {
             return PreservedAnalyses::all();
-        }
+        };
         let size_bits = unit.layout.pointer(0).index_bits;
         let info = target_library_info(&outer, size_bits);
         let int = unit.context.types.int(info.int_bits());
         let size = unit.context.types.int(size_bits);
-        let emitter = Emit { routines: &self.routines, info: &info, int, size };
+        let pointer = unit.context.types.ptr(0);
+        let parameters = vec![pointer, pointer, size];
+        let ty = unit.context.types.intern(Type::Function { returns: int, parameters, variadic: false });
+        if !unit.declared.is_emittable(&outer.globals, &memcmp.symbol, ty) {
+            return PreservedAnalyses::all();
+        }
+        let emitter = Emit { routines: &self.routines, info: &info, globals: &outer.globals, int, size };
         let mut changed = false;
         // The entry block has no phi worth looking at (`drop_begin(F)`).
         let blocks: Vec<BlockId> = unit.function.layout().iter().skip(1).copied().collect();

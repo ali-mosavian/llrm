@@ -24,8 +24,8 @@
 //! integer to the register that holds it. The pin leaves the address-space
 //! cast alone (a free one is a target's: x86 has none).
 //!
-//! DEVIATE SD220 (owner x86-m16, exit 2027-03-13, re-measure by 2027-01-14,
-//! cost +112 B Os m16; row SD220): a segment made a far pointer
+//! DEVIATE SD220 (owner x86-m16, exit 2027-03-13, cost +112 B Os m16;
+//! row SD220): a segment made a far pointer
 //! (`addrspacecast` from the segment space to the far or huge one) is sunk
 //! too. Far pointers are ours, the pin has no such cast: its offset is the
 //! constant 0, and left in one block the halves cross every block edge in
@@ -33,11 +33,13 @@
 //! 2026-12-28 at 3666dde7a6, off minus on: deedlines +183 B code. Goes when
 //! the target has a `isFreeAddrSpaceCast` hook.
 //!
-//! DEVIATE SD611 m16 2027-01-16 (exit: a pair `EVT`): a cast that makes a
-//! selector:offset pointer (`DataLayout::is_pair`) is not a noop, where the
-//! pin's `getValueType` reads it as the integer of its width. Isel splits it
-//! into its two registers where it is made, so sunk into a loop it set a
-//! segment register on every trip (corpus -Os -5.9 M clocks, -298 B). A cast
+//! DEVIATE SD611 (owner m16, exit 2027-03-31; goes with a pair `EVT`): a cast
+//! that makes a selector:offset pointer (`DataLayout::is_pair`) is not a noop,
+//! where the pin's `getValueType` reads it as the integer of its width. Isel
+//! splits it into its two registers where it is made, so sunk into a loop it
+//! set a segment register on every trip. Measured 2026-12-29, off minus on: m16
+//! -Os +1,200 B, 28 of 248 programs larger, all BASIC, none smaller; bench code
+//! and clocks equal, so the bytes are the BASIC runtime's. A cast
 //! out of a pair still sinks: its reader takes the halves (`push ss; push ax`).
 //!
 //! # Example

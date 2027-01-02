@@ -673,6 +673,19 @@ impl Declared {
         self.asked(name)
     }
 
+    /// `isLibFuncEmittable`, of the symbol `name` and the type `ty` it would be
+    /// declared with: the module, whose globals are `globals`, has no such
+    /// global, or it is a function of that type. One this pass declared is.
+    pub fn is_emittable(
+        &mut self,
+        globals: &[crate::module::GlobalValue],
+        name: &str,
+        ty: crate::types::TypeId,
+    ) -> bool {
+        let held = self.asked(name).and_then(|id| globals.get(id.0 as usize));
+        held.is_none_or(|global| global.function().is_some_and(|function| function.ty == ty))
+    }
+
     /// Whether the module or this pass declares a global named `prefix...`.
     pub fn declares_prefixed(
         &mut self,
