@@ -17,10 +17,9 @@
 //!   where `rep stosd` is longer than `rep stosw`, a byte where the target has
 //!   no wider fill.
 //!
-//! DEVIATE FILL-PAD (owner x86-m16, exit 2027-03-13, re-measure by 2027-01-14,
-//! row FILL-PAD): the pin pads no stack object; its
-//! `TargetTransformInfo::getNumBytesToPadGlobalArray` does this for a global
-//! array a `memcpy` reads, on ARM only.
+//! DEVIATE FILL-PAD (owner x86-m16, exit 2027-03-13, row FILL-PAD): the pin
+//! pads no stack object; its `TargetTransformInfo::getNumBytesToPadGlobalArray`
+//! does this for a global array a `memcpy` reads, on ARM only.
 //!
 //! # Example
 //! In x86 real mode at speed,

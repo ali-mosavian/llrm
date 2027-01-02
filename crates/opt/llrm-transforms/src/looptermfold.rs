@@ -59,14 +59,11 @@ use llrm_mir::loopinfo::Loop;
 use llrm_mir::module::{BlockId, Function, InstId, Operand};
 use llrm_mir::opcode::{Attribute, Flags, IntPredicate, Opcode};
 use llrm_mir::passes::{Analyses, Declared, FunctionPass, Outer, PreservedAnalyses, Unit};
-use llrm_mir::tti::Tti;
+use llrm_mir::tti::{SCEV_CHEAP_EXPANSION_BUDGET, Tti};
 use llrm_mir::valuetracking::guarantee::{Operator, has_poison_generating_flags, must_execute_ub_if_poison_on_path_to};
 use llrm_mir::valuetracking::pattern::match_simple_recurrence_of;
 
 use crate::lftr::{branch_of, def_of, is_almost_dead_iv};
-
-/// The pin's `SCEVCheapExpansionBudget` (`cl::opt`, default 4).
-const SCEV_CHEAP_EXPANSION_BUDGET: u32 = 4;
 
 /// The code a counter costs, in `TCC_Basic` units: its increment and the copy
 /// that starts it (gcc's `determine_iv_cost`, step and base).
