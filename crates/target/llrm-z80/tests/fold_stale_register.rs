@@ -1,8 +1,7 @@
 //! A byte stepped in its frame cell leaves the register it went through
 //! stale: nothing may read the register afterwards.
 
-use std::collections::HashMap;
-
+use llrm_support::hash::HashMap;
 use llrm_z80::compile::text;
 use llrm_z80::driver::{Level, Request};
 
@@ -77,7 +76,7 @@ define i32 @f(i32 %a, i32 %b) optsize {
 "#;
     let asm = text(ir, "f", 0, &Request::new(Level::Os)).expect("compiles");
     // the frame cell each register was last loaded from
-    let mut held: HashMap<&str, &str> = HashMap::new();
+    let mut held: HashMap<&str, &str> = HashMap::default();
     let (mut differ, mut common) = (Vec::new(), Vec::new());
     for line in asm.lines().map(str::trim) {
         let Some((name, operands)) = line.split_once(' ') else { continue };
